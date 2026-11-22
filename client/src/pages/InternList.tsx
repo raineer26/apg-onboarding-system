@@ -1,0 +1,683 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
+  ClipboardList,
+  Download,
+  FileWarning,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Users,
+  X,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  INTERNSHIP_STATUS_LABEL,
+  type InternSummary,
+  type InternshipStatus,
+  REQUIREMENTS,
+  REQUIREMENT_STATUS_LABEL,
+  type RequirementCell,
+  formatDateShort,
+  formatHours,
+  monthName,
+  todayIso,
+} from '@apg/shared';
+import { api } from '../api.ts';
+import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, StatTile, formatTimestampDate, useLoad } from '../components/ui.tsx';
+import { Link, useQueryState, useRouter } from '../router.tsx';
+import { useToast } from '../toasts.tsx';
+import { ProfileDialog } from './ProfileDialog.tsx';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Filters, kept in the address bar
+// ---------------------------------------------------------------------------------------------------------------
+
+const DEFAULTS = {
+  q: '',
+  show: 'current',
+  internship: 'any',
+  req: 'any',
+  school: '',
+  dept: '',
+  group: 'none',
+  sort: 'name',
+  dir: 'asc',
+  view: 'list',
+};
+type Filters = typeof DEFAULTS;
+
+const INTERNSHIP_OPTIONS: { value: string; label: string }[] = [
+  { value: 'any', label: 'Any internship status' },
+  { value: 'ongoing', label: 'Ongoing' },
+  { value: 'ending', label: 'Ending within 30 days' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'finished', label: 'Finished' },
+  { value: 'not_scheduled', label: 'No dates yet' },
+];
+
+const REQUIREMENT_OPTIONS: { value: string; label: string }[] = [
+  { value: 'any', label: 'Any requirements' },
+  { value: 'pending', label: 'Requirements pending' },
+  { value: 'complete', label: 'Requirements complete' },
+  { value: 'scan', label: 'Scanned copies pending' },
+  { value: 'physical', label: 'Physical copies pending' },
+  ...REQUIREMENTS.map((item) => ({ value: `missing:${item.key}`, label: `Missing: ${item.label}` })),
+];
+
+const SHOW_OPTIONS = [
+  { value: 'current', label: 'Current interns' },
+  { value: 'archived', label: 'Archived' },
+  { value: 'all', label: 'Current and archived' },
+];
+
+const GROUP_OPTIONS = [
+  { value: 'none', label: 'No grouping' },
+  { value: 'internship', label: 'Internship status' },
+  { value: 'school', label: 'School' },
+  { value: 'department', label: 'Department' },
+  { value: 'start', label: 'Start month' },
+  { value: 'requirements', label: 'Requirements progress' },
+];
+
+function addDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function endingSoon(intern: InternSummary, today: string): boolean {
+  return intern.internshipStatus === 'ongoing' && !!intern.endDate && intern.endDate <= addDays(today, 30);
+}
+
+function matches(intern: InternSummary, f: Filters, today: string): boolean {
+  if (f.show === 'current' && intern.archived) return false;
+  if (f.show === 'archived' && !intern.archived) return false;
+  if (f.internship === 'ending') {
+    if (!endingSoon(intern, today)) return false;
+  } else if (f.internship !== 'any' && intern.internshipStatus !== f.internship) return false;
+  const done = intern.requirementsComplete === intern.requirementsTotal;
+  if (f.req === 'complete' && !done) return false;
+  if (f.req === 'pending' && done) return false;
+  if (f.req === 'scan' && !intern.requirements.some((cell) => !cell.scan)) return false;
+  if (f.req === 'physical' && !intern.requirements.some((cell) => cell.physical === false)) return false;
+  if (f.req.startsWith('missing:')) {
+    const cell = intern.requirements.find((item) => item.key === f.req.slice(8));
+    if (!cell || cell.status === 'complete') return false;
+  }
+  if (f.school && intern.school !== f.school) return false;
+  if (f.dept && intern.department !== f.dept) return false;
+  const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) {
+    const haystack =
+      `${intern.fullName} ${intern.sortName} ${intern.school} ${intern.course} ${intern.department} ${intern.supervisor}`.toLowerCase();
+    if (!words.every((word) => haystack.includes(word))) return false;
+  }
+  return true;
+}
+
+const SORTS: Record<string, (a: InternSummary, b: InternSummary) => number> = {
+  name: (a, b) => a.sortName.localeCompare(b.sortName),
+  start: (a, b) => (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
+  end: (a, b) => (a.endDate ?? '9999').localeCompare(b.endDate ?? '9999'),
+  hours: (a, b) => ratio(a.completedHours, a.requiredHours) - ratio(b.completedHours, b.requiredHours),
+  requirements: (a, b) => a.requirementsComplete - b.requirementsComplete,
+  updated: (a, b) => a.updatedAt.localeCompare(b.updatedAt),
+};
+
+function ratio(value: number, max: number): number {
+  return max > 0 ? value / max : 0;
+}
+
+const STATUS_ORDER: InternshipStatus[] = ['ongoing', 'upcoming', 'finished', 'not_scheduled'];
+
+function groupKey(intern: InternSummary, group: string): { key: string; label: string; order: string } {
+  switch (group) {
+    case 'internship':
+      return {
+        key: intern.internshipStatus,
+        label: INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
+        order: String(STATUS_ORDER.indexOf(intern.internshipStatus)),
+      };
+    case 'school':
+      return { key: intern.school || '-', label: intern.school || 'School not set', order: intern.school || '~' };
+    case 'department':
+      return { key: intern.department || '-', label: intern.department || 'No department yet', order: intern.department || '~' };
+    case 'start':
+      return intern.startDate
+        ? { key: intern.startDate.slice(0, 7), label: `Started ${monthName(intern.startDate)} ${intern.startDate.slice(0, 4)}`, order: intern.startDate.slice(0, 7) }
+        : { key: '-', label: 'No start date', order: '9999' };
+    case 'requirements': {
+      const done = intern.requirementsComplete === intern.requirementsTotal;
+      return done
+        ? { key: 'done', label: 'Requirements complete', order: '2' }
+        : { key: 'pending', label: 'Requirements pending', order: '1' };
+    }
+    default:
+      return { key: 'all', label: '', order: '' };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cells
+// ---------------------------------------------------------------------------------------------------------------
+
+function shortLabel(key: string): string {
+  return REQUIREMENTS.find((item) => item.key === key)?.shortLabel ?? key;
+}
+
+function RequirementsCellSummary({ intern }: { intern: InternSummary }) {
+  const done = intern.requirementsComplete === intern.requirementsTotal;
+  const none = intern.requirementsComplete === 0;
+  return (
+    <>
+      <span className={`status ${done ? 'is-success' : none ? 'is-danger' : 'is-warning'}`}>
+        {done ? 'Complete' : `${intern.requirementsComplete} of ${intern.requirementsTotal} complete`}
+      </span>
+      {!done ? <span className="cell-sub">Pending: {intern.pendingRequirements.map(shortLabel).join(', ')}</span> : null}
+    </>
+  );
+}
+
+/** Two small marks per requirement: the scanned copy and the physical copy. */
+function CopyMarks({ cell }: { cell: RequirementCell }) {
+  const def = REQUIREMENTS.find((item) => item.key === cell.key)!;
+  const title = `${def.label}: ${REQUIREMENT_STATUS_LABEL[cell.status]}. Scanned copy ${cell.scan ? 'stored' : 'not yet'}${
+    cell.physical === null ? '; no physical copy needed' : `; physical copy ${cell.physical ? 'received' : 'not yet'}`
+  }.`;
+  return (
+    <span className="copy-marks" title={title}>
+      <span className={`copy-mark ${cell.scan ? 'is-done' : 'is-missing'}`}>
+        <span className="visually-hidden">Scanned copy </span>Scan
+        <span className="visually-hidden">{cell.scan ? ' stored' : ' missing'}</span>
+      </span>
+      {cell.physical === null ? (
+        <span className="copy-mark is-na">
+          <span className="visually-hidden">Physical copy </span>Not needed
+        </span>
+      ) : (
+        <span className={`copy-mark ${cell.physical ? 'is-done' : 'is-missing'}`}>
+          <span className="visually-hidden">Physical copy </span>Paper
+          <span className="visually-hidden">{cell.physical ? ' received' : ' missing'}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function SortButton({ column, label, filters, update }: { column: string; label: string; filters: Filters; update: (changes: Partial<Filters>) => void }) {
+  const active = filters.sort === column;
+  return (
+    <button
+      type="button"
+      className={`sort-button${active ? ' is-active' : ''}`}
+      onClick={() => update({ sort: column, dir: active && filters.dir === 'asc' ? 'desc' : 'asc' })}
+    >
+      {label}
+      {active ? filters.dir === 'asc' ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : null}
+    </button>
+  );
+}
+
+function ariaSort(filters: Filters, column: string): 'ascending' | 'descending' | undefined {
+  if (filters.sort !== column) return undefined;
+  return filters.dir === 'asc' ? 'ascending' : 'descending';
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// CSV export of what is on screen
+// ---------------------------------------------------------------------------------------------------------------
+
+function csvCell(value: string | number): string {
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function exportCsv(rows: InternSummary[]) {
+  const header = [
+    'Name', 'School', 'Course', 'Department', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
+    'Internship', 'Requirements complete',
+    ...REQUIREMENTS.map((item) => item.label),
+    'Archived',
+  ];
+  const lines = rows.map((intern) => [
+    intern.fullName, intern.school, intern.course, intern.department, intern.supervisor, intern.startDate ?? '',
+    intern.endDate ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
+    `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
+    ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
+    intern.archived ? 'Yes' : 'No',
+  ]);
+  const csv = [header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `APG interns ${todayIso()}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------------------------------------------
+
+export function InternList() {
+  const { navigate } = useRouter();
+  const toast = useToast();
+  const [filters, update, reset] = useQueryState(DEFAULTS, 'apg:intern-list');
+  const [adding, setAdding] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const { result, reload } = useLoad((signal) => api<InternSummary[]>('/interns', { signal }), []);
+  const today = todayIso();
+
+  // "/" jumps to the search box, as on most sites.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement;
+      if (target.closest('input, textarea, select, [contenteditable="true"], .dialog')) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const interns = result.state === 'ready' ? result.data : [];
+  const current = useMemo(() => interns.filter((intern) => !intern.archived), [interns]);
+  const schools = useMemo(() => [...new Set(interns.map((intern) => intern.school).filter(Boolean))].sort(), [interns]);
+  const departments = useMemo(() => [...new Set(interns.map((intern) => intern.department).filter(Boolean))].sort(), [interns]);
+
+  const stats = useMemo(() => {
+    const pending = current.filter((intern) => intern.requirementsComplete < intern.requirementsTotal).length;
+    const physicalCells = current.flatMap((intern) => intern.requirements.filter((cell) => cell.physical === false));
+    const physicalInterns = current.filter((intern) => intern.requirements.some((cell) => cell.physical === false)).length;
+    const ending = current.filter((intern) => endingSoon(intern, today)).length;
+    return { pending, physical: physicalCells.length, physicalInterns, ending };
+  }, [current, today]);
+
+  const visible = useMemo(() => {
+    const rows = interns.filter((intern) => matches(intern, filters, today));
+    const compare = SORTS[filters.sort] ?? SORTS.name;
+    rows.sort((a, b) => {
+      const order = compare(a, b) || SORTS.name(a, b);
+      return filters.dir === 'desc' ? -order : order;
+    });
+    return rows;
+  }, [interns, filters, today]);
+
+  const groups = useMemo(() => {
+    if (filters.group === 'none') return [{ key: 'all', label: '', rows: visible }];
+    const map = new Map<string, { key: string; label: string; order: string; rows: InternSummary[] }>();
+    for (const intern of visible) {
+      const group = groupKey(intern, filters.group);
+      const entry = map.get(group.key) ?? { ...group, rows: [] };
+      entry.rows.push(intern);
+      map.set(group.key, entry);
+    }
+    return [...map.values()].sort((a, b) => a.order.localeCompare(b.order));
+  }, [visible, filters.group]);
+
+  // The chips under the filters: one per filter that is not at its default, each with its own clear button.
+  const chips: { key: keyof Filters; label: string }[] = [];
+  if (filters.q) chips.push({ key: 'q', label: `"${filters.q}"` });
+  if (filters.show !== 'current') chips.push({ key: 'show', label: SHOW_OPTIONS.find((o) => o.value === filters.show)!.label });
+  if (filters.internship !== 'any') chips.push({ key: 'internship', label: INTERNSHIP_OPTIONS.find((o) => o.value === filters.internship)?.label ?? '' });
+  if (filters.req !== 'any') chips.push({ key: 'req', label: REQUIREMENT_OPTIONS.find((o) => o.value === filters.req)?.label ?? '' });
+  if (filters.school) chips.push({ key: 'school', label: filters.school });
+  if (filters.dept) chips.push({ key: 'dept', label: filters.dept });
+  const filtered = chips.length > 0;
+  const filterCount = chips.filter((chip) => chip.key !== 'q').length;
+  const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 6;
+
+  const quick = (changes: Partial<Filters>) => update({ ...DEFAULTS, view: filters.view, group: filters.group, ...changes });
+
+  return (
+    <Shell
+      title="Interns"
+      description={
+        result.state === 'ready'
+          ? `${current.length} current intern${current.length === 1 ? '' : 's'}${interns.length > current.length ? ` · ${interns.length - current.length} archived` : ''}`
+          : 'Onboarding requirements, profiles and certificates in one place.'
+      }
+      toolbar={
+        <>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={visible.length === 0}
+            onClick={() => {
+              exportCsv(visible);
+              toast(`Exported ${visible.length} intern${visible.length === 1 ? '' : 's'} as a spreadsheet file.`);
+            }}
+          >
+            <Download aria-hidden />
+            Export
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            Add intern
+          </button>
+        </>
+      }
+    >
+      {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
+
+      {result.state === 'ready' ? (
+        <div className="stat-row">
+          <StatTile
+            icon={<Users aria-hidden />}
+            label="Current interns"
+            value={current.length}
+            sub="Show everyone"
+            active={!filtered}
+            onClick={() => quick({})}
+          />
+          <StatTile
+            icon={<ClipboardList aria-hidden />}
+            label="Requirements pending"
+            value={stats.pending}
+            tone={stats.pending ? 'warning' : 'success'}
+            sub={stats.pending ? `of ${current.length} interns` : 'Everyone is complete'}
+            active={filters.req === 'pending' && chips.length === 1}
+            onClick={() => quick({ req: 'pending' })}
+          />
+          <StatTile
+            icon={<FileWarning aria-hidden />}
+            label="Physical copies to collect"
+            value={stats.physical}
+            tone={stats.physical ? 'warning' : 'success'}
+            sub={stats.physicalInterns ? `Signed papers from ${stats.physicalInterns} intern${stats.physicalInterns === 1 ? '' : 's'}` : 'All papers are in'}
+            active={filters.req === 'physical' && chips.length === 1}
+            onClick={() => quick({ req: 'physical' })}
+          />
+          <StatTile
+            icon={<CalendarClock aria-hidden />}
+            label="Ending within 30 days"
+            value={stats.ending}
+            sub="Prepare their certificates"
+            active={filters.internship === 'ending' && chips.length === 1}
+            onClick={() => quick({ internship: 'ending' })}
+          />
+        </div>
+      ) : null}
+
+      <section className={`filter-bar${filtersOpen ? ' is-open' : ''}`} aria-label="Search and filters">
+        <div className="filter-row">
+          <label className="search">
+            <span className="visually-hidden">Search interns</span>
+            <Search aria-hidden />
+            <input
+              ref={searchRef}
+              className="input"
+              type="search"
+              placeholder="Search name, school, course…"
+              value={filters.q}
+              onChange={(event) => update({ q: event.target.value })}
+            />
+            <kbd className="search-key" aria-hidden>
+              /
+            </kbd>
+          </label>
+          <button
+            type="button"
+            className={`btn btn-outline filter-toggle${filterCount ? ' has-filters' : ''}`}
+            aria-expanded={filtersOpen}
+            aria-controls="list-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal aria-hidden />
+            Filters{filterCount ? ` · ${filterCount}` : ''}
+          </button>
+          <Segmented
+            className="view-switch"
+            label="View"
+            value={filters.view}
+            onChange={(value) => update({ view: value })}
+            options={[
+              { value: 'list', label: 'List' },
+              { value: 'checklist', label: 'Checklist' },
+            ]}
+          />
+        </div>
+        {filtersOpen ? (
+          <div className="filter-panel" id="list-filters">
+            <FilterSelect label="Internship" value={filters.internship} onChange={(value) => update({ internship: value })} options={INTERNSHIP_OPTIONS} />
+            <FilterSelect label="Requirements" value={filters.req} onChange={(value) => update({ req: value })} options={REQUIREMENT_OPTIONS} />
+            <FilterSelect
+              label="School"
+              value={filters.school}
+              onChange={(value) => update({ school: value })}
+              options={[{ value: '', label: 'Any school' }, ...schools.map((school) => ({ value: school, label: school }))]}
+            />
+            <FilterSelect
+              label="Department"
+              value={filters.dept}
+              onChange={(value) => update({ dept: value })}
+              options={[{ value: '', label: 'Any department' }, ...departments.map((dept) => ({ value: dept, label: dept }))]}
+            />
+            <FilterSelect label="Show" value={filters.show} onChange={(value) => update({ show: value })} options={SHOW_OPTIONS} />
+            <FilterSelect label="Group by" value={filters.group} onChange={(value) => update({ group: value })} options={GROUP_OPTIONS} />
+          </div>
+        ) : null}
+        {filtered || filters.group !== 'none' ? (
+          <div className="filter-summary" aria-live="polite">
+            <span className="tabular">
+              {result.state === 'ready' ? `Showing ${visible.length} of ${filters.show === 'current' ? current.length : interns.length}` : 'Loading…'}
+            </span>
+            {chips.map((chip) => (
+              <button key={chip.key} type="button" className="chip" onClick={() => update({ [chip.key]: DEFAULTS[chip.key] })}>
+                {chip.label}
+                <X aria-label={`Clear ${chip.label}`} />
+              </button>
+            ))}
+            {filters.group !== 'none' ? (
+              <button type="button" className="chip" onClick={() => update({ group: 'none' })}>
+                Grouped by {GROUP_OPTIONS.find((o) => o.value === filters.group)?.label.toLowerCase()}
+                <X aria-label="Stop grouping" />
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-text btn-small" onClick={() => quick({ group: 'none' })}>
+              Clear all
+            </button>
+          </div>
+        ) : null}
+      </section>
+
+      {result.state !== 'failed' ? (
+        <div className={`table-wrap${filters.view === 'checklist' ? ' is-checklist' : ''}`}>
+          {filters.view === 'checklist' ? (
+            <p className="table-legend">
+              <span className="copy-mark is-done">Scan</span> scanned copy stored
+              <span className="copy-mark is-done">Paper</span> physical copy in the HR cabinet
+              <span className="copy-mark is-missing">Scan</span> still missing
+            </p>
+          ) : null}
+          <table className={`data-table${filters.view === 'checklist' ? ' checklist-table' : ''}`}>
+            <thead>
+              {filters.view === 'checklist' ? (
+                <tr>
+                  <th scope="col" aria-sort={ariaSort(filters, 'name')}>
+                    <SortButton column="name" label="Intern" filters={filters} update={update} />
+                  </th>
+                  {REQUIREMENTS.map((item) => (
+                    <th key={item.key} scope="col" title={item.label}>
+                      {item.shortLabel}
+                    </th>
+                  ))}
+                  <th scope="col" aria-sort={ariaSort(filters, 'requirements')}>
+                    <SortButton column="requirements" label="Done" filters={filters} update={update} />
+                  </th>
+                </tr>
+              ) : (
+                <tr>
+                  <th scope="col" aria-sort={ariaSort(filters, 'name')}>
+                    <SortButton column="name" label="Intern" filters={filters} update={update} />
+                  </th>
+                  <th scope="col" className="col-course">
+                    Course
+                  </th>
+                  <th scope="col" aria-sort={ariaSort(filters, 'start')}>
+                    <SortButton column="start" label="Internship" filters={filters} update={update} />
+                  </th>
+                  <th scope="col" aria-sort={ariaSort(filters, 'hours')}>
+                    <SortButton column="hours" label="OJT hours" filters={filters} update={update} />
+                  </th>
+                  <th scope="col" aria-sort={ariaSort(filters, 'requirements')}>
+                    <SortButton column="requirements" label="Requirements" filters={filters} update={update} />
+                  </th>
+                  <th scope="col" className="col-updated" aria-sort={ariaSort(filters, 'updated')}>
+                    <SortButton column="updated" label="Updated" filters={filters} update={update} />
+                  </th>
+                </tr>
+              )}
+            </thead>
+            {result.state === 'loading' ? (
+              <tbody>
+                {Array.from({ length: 5 }, (_, index) => (
+                  <tr key={index} className="skeleton-row" aria-hidden>
+                    {Array.from({ length: columns }, (_, cell) => (
+                      <td key={cell}>
+                        <span style={{ width: `${40 + ((index + cell) % 4) * 12}%` }} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ) : (
+              groups.map((group) => (
+                <tbody key={group.key}>
+                  {group.label ? (
+                    <tr className="group-row">
+                      <th colSpan={columns} scope="rowgroup">
+                        {group.label}
+                        <span className="group-count tabular">{group.rows.length}</span>
+                      </th>
+                    </tr>
+                  ) : null}
+                  {group.rows.map((intern) =>
+                    filters.view === 'checklist' ? (
+                      <ChecklistRow key={intern.id} intern={intern} onOpen={() => navigate(`/interns/${intern.id}`)} />
+                    ) : (
+                      <ListRow key={intern.id} intern={intern} onOpen={() => navigate(`/interns/${intern.id}`)} />
+                    ),
+                  )}
+                </tbody>
+              ))
+            )}
+          </table>
+          {result.state === 'ready' && visible.length === 0 ? (
+            <div className="empty-state">
+              {interns.length === 0 ? (
+                <>
+                  <p>No intern records yet.</p>
+                  <p>Use Add intern to create the first one.</p>
+                </>
+              ) : (
+                <>
+                  <p>No interns match these filters.</p>
+                  <button type="button" className="btn btn-text" onClick={() => quick({})}>
+                    Clear all filters
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {adding ? (
+        <ProfileDialog
+          onClose={() => setAdding(false)}
+          onSaved={(record) => {
+            setAdding(false);
+            navigate(`/interns/${record.id}`);
+          }}
+        />
+      ) : null}
+    </Shell>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <label className={`filter-select${value && value !== options[0]?.value ? ' is-set' : ''}`}>
+      <span className="filter-select-label">{label}</span>
+      <select className="select" value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function NameCell({ intern, children }: { intern: InternSummary; children?: ReactNode }) {
+  return (
+    <td className="cell-name">
+      <Link to={`/interns/${intern.id}`} onClick={(event) => event.stopPropagation()}>
+        {intern.fullName}
+      </Link>
+      {intern.archived ? <span className="archived-tag">Archived</span> : null}
+      <span className="cell-sub">{children ?? (intern.school || 'School not set')}</span>
+    </td>
+  );
+}
+
+function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void }) {
+  return (
+    <tr className="is-link" onClick={onOpen}>
+      <NameCell intern={intern} />
+      <td className="col-course muted" data-label="Course">
+        {intern.course || '—'}
+      </td>
+      <td data-label="Internship">
+        <InternshipStatusText status={intern.internshipStatus} />
+        <span className="cell-sub tabular nowrap">
+          {intern.startDate ? `${formatDateShort(intern.startDate)} – ${intern.endDate ? formatDateShort(intern.endDate) : 'no end date'}` : 'Dates not set'}
+        </span>
+      </td>
+      <td className="cell-hours tabular" data-label="OJT hours">
+        {formatHours(intern.completedHours)} / {intern.requiredHours ? formatHours(intern.requiredHours) : '—'}
+        <Progress value={intern.completedHours} max={intern.requiredHours} label={`${intern.fullName}'s OJT hours`} />
+      </td>
+      <td data-label="Requirements">
+        <RequirementsCellSummary intern={intern} />
+      </td>
+      <td className="col-updated muted tabular" data-label="Updated">
+        {formatTimestampDate(intern.updatedAt)}
+      </td>
+    </tr>
+  );
+}
+
+function ChecklistRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void }) {
+  return (
+    <tr className="is-link" onClick={onOpen}>
+      <NameCell intern={intern}>{intern.department || intern.school || ''}</NameCell>
+      {REQUIREMENTS.map((item) => (
+        <td key={item.key} data-label={item.shortLabel}>
+          <CopyMarks cell={intern.requirements.find((cell) => cell.key === item.key)!} />
+        </td>
+      ))}
+      <td className="tabular" data-label="Done">
+        <span className={`status ${intern.requirementsComplete === intern.requirementsTotal ? 'is-success' : intern.requirementsComplete === 0 ? 'is-danger' : 'is-warning'}`}>
+          {intern.requirementsComplete}/{intern.requirementsTotal}
+        </span>
+      </td>
+    </tr>
+  );
+}

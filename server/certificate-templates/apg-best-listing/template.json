@@ -1,0 +1,83 @@
+{
+  "key": "apg-best-listing",
+  "name": "Best in Listing",
+  "kind": "best_listing",
+  "default": true,
+  "description": "APG's Best in Listing award (from the Canva design).",
+  "width": 842,
+  "height": 595,
+  "background": "../apg-artwork/award.jpg",
+  "fonts": [
+    {
+      "key": "radley",
+      "file": "Radley-Regular.ttf"
+    },
+    {
+      "key": "alice",
+      "file": "Alice-Regular.ttf"
+    },
+    {
+      "key": "italianno",
+      "file": "Italianno-Regular.ttf"
+    },
+    {
+      "key": "arimo",
+      "file": "Arimo-Regular.ttf"
+    }
+  ],
+  "signatures": {
+    "y": 520.76,
+    "centerX": 425.2,
+    "spacing": [
+      0,
+      318.9,
+      288.1,
+      186
+    ],
+    "lineLength": [
+      195.6,
+      182.8,
+      171.1,
+      146
+    ],
+    "scale": [
+      1.145,
+      1.07,
+      1,
+      0.92
+    ],
+    "name": {
+      "font": "radley",
+      "size": 10.47,
+      "color": "#000000",
+      "uppercase": true
+    },
+    "role": {
+      "font": "radley",
+      "size": 11.35,
+      "color": "#000000",
+      "letterSpacing": 0.39,
+      "offset": 16.69
+    },
+    "line": {
+      "color": "#855d25",
+      "width": 0.9,
+      "offset": 3.61
+    }
+  },
+  "defaultSignatories": [
+    {
+      "key": "hr_marketing_officer",
+      "role": "HR Officer"
+    }
+  ],
+  "fields": [
+    {"key":"certificateNo","label":"Certificate number","group":"more","source":"{certificateNo}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
+    {"key":"heading","label":"Heading","group":"more","source":"CERTIFICATE OF RECOGNITION","x":229.61,"y":119.27,"width":392.35,"align":"center","font":"radley","size":19.65,"minSize":12.76,"color":"#000000","letterSpacing":0.61},
+    {"key":"award","label":"Award","group":"more","source":"BEST IN LISTING","x":48.9,"y":179.33,"width":744.09,"align":"center","font":"radley","size":63.81,"minSize":31.89,"color":"#bf9f49"},
+    {"key":"presentedTo","label":"Opening line","group":"more","source":"This Certificate is proudly presented to","x":253.52,"y":207.6,"width":318.9,"align":"center","font":"radley","size":12.01,"minSize":9.04,"color":"#000000"},
+    {"key":"recipientName","label":"Intern's name","group":"main","source":"{fullName}","x":127.77,"y":263.09,"width":588.15,"align":"center","font":"italianno","size":52.3,"minSize":31.89,"color":"#000000","letterSpacing":1.59},
+    {"key":"citation","label":"Citation","group":"main","source":"In recognition of your **outstanding performance, dedication, and excellence** in **creating high-quality property listings**. Your\ncommitment to accuracy, consistency, and professionalism has significantly contributed to the success of our marketing efforts.\nYour hard work and exceptional performance are truly appreciated and serve as an inspiration to the entire team.","x":52.3,"y":307.2,"width":737.61,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":3},
+    {"key":"given","label":"Date and place","group":"more","source":"Given this **{issueDay} day of {issueMonth} {issueYear}**, at {companyAddress}.","x":114.59,"y":394.37,"width":597.08,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":2}
+  ]
+}

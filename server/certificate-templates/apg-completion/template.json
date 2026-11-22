@@ -1,0 +1,89 @@
+{
+  "key": "apg-completion",
+  "name": "Certificate of Completion",
+  "kind": "completion",
+  "default": true,
+  "description": "APG's Certificate of Completion (from the Canva design).",
+  "width": 842,
+  "height": 595,
+  "background": "../apg-artwork/completion.jpg",
+  "fonts": [
+    {
+      "key": "radley",
+      "file": "Radley-Regular.ttf"
+    },
+    {
+      "key": "alice",
+      "file": "Alice-Regular.ttf"
+    },
+    {
+      "key": "italianno",
+      "file": "Italianno-Regular.ttf"
+    },
+    {
+      "key": "arimo",
+      "file": "Arimo-Regular.ttf"
+    }
+  ],
+  "signatures": {
+    "y": 522.89,
+    "centerX": 425.2,
+    "spacing": [
+      0,
+      318.9,
+      288.1,
+      186
+    ],
+    "lineLength": [
+      195.6,
+      182.8,
+      171.1,
+      146
+    ],
+    "scale": [
+      1.145,
+      1.07,
+      1,
+      0.92
+    ],
+    "name": {
+      "font": "radley",
+      "size": 10.47,
+      "color": "#000000",
+      "uppercase": true
+    },
+    "role": {
+      "font": "radley",
+      "size": 11.35,
+      "color": "#000000",
+      "letterSpacing": 0.39,
+      "offset": 16.69
+    },
+    "line": {
+      "color": "#855d25",
+      "width": 0.9,
+      "offset": 3.61
+    }
+  },
+  "defaultSignatories": [
+    {
+      "key": "hr_marketing_officer"
+    },
+    {
+      "key": "president"
+    },
+    {
+      "key": "hr_marketing_associate"
+    }
+  ],
+  "fields": [
+    {"key":"certificateNo","label":"Certificate number","group":"more","source":"{certificateNo}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
+    {"key":"title","label":"Title","group":"more","source":"CERTIFICATE","x":160.3,"y":103.43,"width":505.13,"align":"center","font":"radley","size":54.01,"minSize":31.89,"color":"#000000","letterSpacing":1.65},
+    {"key":"subtitle","label":"Subtitle","group":"more","source":"OF COMPLETION","x":143.72,"y":139.68,"width":554.67,"align":"center","font":"radley","size":31.63,"minSize":19.13,"color":"#7a6200"},
+    {"key":"recipientName","label":"Intern's name","group":"main","source":"{fullName}","x":21.05,"y":219.19,"width":801.82,"align":"center","font":"italianno","size":68.83,"minSize":38.27,"color":"#000000","letterSpacing":2.07},
+    {"key":"body","label":"Completion statement","group":"main","source":"has successfully completed the **On-the-Job Training (OJT) Program** at **{companyName}** from\n**{startDate}** to **{endDate}** with a total of **{hours} training hours.**","x":53.26,"y":276.8,"width":737.61,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":2},
+    {"key":"course","label":"Course and department","group":"main","source":"{He} is a **{course}** student and was assigned to the\n**{department} Department** during {his} training.","x":57.72,"y":325.49,"width":728.79,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":2},
+    {"key":"closing","label":"Closing","group":"more","source":"This certificate is awarded in recognition of {his} dedication, hard work, and the valuable contributions {he} made throughout the OJT program, while enhancing {his} skills and gaining real-world experience in the industry.","x":111.4,"y":374.6,"width":635.14,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":2},
+    {"key":"given","label":"Date and place","group":"more","source":"Given this **{issueDay} day of {issueMonth} {issueYear}**, at {companyAddress}.","x":130.43,"y":423.18,"width":597.08,"align":"center","font":"alice","size":12,"minSize":9.04,"color":"#000000","letterSpacing":0.29,"lineHeight":1.506,"maxLines":2}
+  ]
+}

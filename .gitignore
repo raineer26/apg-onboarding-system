@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Runtime data: the database and every uploaded scan. Never commit it (it holds interns' personal information).
+data/
+
+.env
+.env.local
+*.log
+.DS_Store
+.claude/settings.local.json

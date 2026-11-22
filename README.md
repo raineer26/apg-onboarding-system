@@ -1,0 +1,189 @@
+# APG Internship Onboarding and Records System
+
+One place for APG HR to keep each intern's onboarding records, instead of Drive folders and Sheets:
+
+- **Intern profile**: name, school, course, contact details, emergency contact, department, supervisor, required and
+  completed OJT hours, and start and end dates. The profile also supplies the details printed on the Certificate of
+  Completion.
+- **Requirements checklist**: Medical Certificate, NBI or Police Clearance, MOU, Recommendation or Endorsement Letter, and
+  CV or Résumé. The checklist is split into **Signed documents** (scanned copy and physical copy) and **Soft copy only**
+  (the CV), with a column for each copy:
+  - **Scanned copy**: a "Received" box and the stored file, which opens from the row (or drop a file on the row to
+    upload it).
+  - **Physical copy**: a "Received" box for the signed paper filed in the HR cabinet.
+
+  Each item shows its status: Complete, Physical copy pending, Scanned copy pending or Not submitted. There are no
+  "date received" fields. Upload times are recorded automatically.
+- **Intern list**:
+  - Summary tiles that double as one-click filters (requirements pending, physical copies to collect, ending within
+    30 days).
+  - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
+    school, department and archived.
+  - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
+  - Export of what's on screen to a spreadsheet (CSV).
+  - Filters are kept in the address bar, so a filtered list can be bookmarked.
+- **Intern record**: the profile on the left, and two tabs on the right: **Requirements** and **Documents &
+  certificates**.
+- **Company-issued documents**: the Internship Work Plan, the Certificate of Completion and the intern's awards live in
+  the same record.
+- **Certificates**: four kinds, using APG's own Canva designs (same artwork, fonts and layout).
+  - **Certificate of Completion**: one per intern.
+  - **Best in Listing** and **Best in Inquiries**: awards, given per period (e.g. "October 2026").
+  - **Custom certificate**: free-hand, for events such as "Mr. and Ms. APG" or "Mr. Valentine". Pick the individual
+    layout (award title, one name, citation) or the group layout (group name and its members). It can go to an intern
+    or to anyone typed in, and every line starts as lorem ipsum to replace.
+
+  They are made from the intern's record or from the **Certificates** page, which lists every certificate with filters
+  (for example "finished, not issued yet"). In the editor the text fills itself in from the profile and Settings,
+  including he/she wording from the intern's pronouns. HR can click any text to change it, make words bold, see the
+  result live on the template, download the PDF, and save it to the record. For the Certificate of Completion, a signed
+  scan can be uploaded instead.
+- **Signatories**: HR-Marketing Officer, PRESIDENT/CEO, HR-Marketing Associate and IT Admin. Their names and roles are
+  set once in Settings. Each certificate has a tick box per signatory, and the signature row spreads itself out for one
+  to four of them. Names, roles and order can also be changed for one certificate only.
+- **Certificate numbers**: new certificates are numbered automatically (e.g. `APG - 2026 - 001`). The prefix and the
+  next number are in Settings.
+- **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
+  screens. Columns stack on tablets, and tables turn into cards on phones.
+- **Intern submission links**: HR can send an intern a private link. The intern opens a phone-friendly page to fill in
+  their own details and upload their requirement scans. A link reaches only that intern's record, never shows any stored
+  file, expires on a set date, and HR can turn it off at any time.
+- **History**: every record keeps a log of who uploaded, ticked or changed what, and when.
+
+Only HR accounts can sign in. The look follows [DESIGN.md](DESIGN.md), the Alpha Premier gold-and-black design used
+by the attendance system.
+
+## Stack
+
+This uses the same tools as the Alpha Premier attendance system, minus the desktop shell:
+
+| Layer | Technology |
+| --- | --- |
+| Screens | React 18, TypeScript, Vite, lucide-react (`client/`) |
+| Server | Node.js, Express, helmet, express-rate-limit, multer (`server/`) |
+| Database | SQLite built into Node (`node:sqlite`), WAL mode, numbered migrations (`server/src/db/migrations`) |
+| PDFs | pdf-lib with @pdf-lib/fontkit, using the same font files as the on-screen preview |
+| Shared rules | Requirement list, status rules, certificate text and layout (`shared/`), used by both the server and the screens |
+
+The attendance system is a Tauri desktop app tied to one PC. This system runs as a small web server instead, for two
+reasons:
+
+- Intern links need an address that interns' phones can reach.
+- More than one HR staff member can use it at the same time.
+
+It could still be wrapped in Tauri later if that is ever needed.
+
+## Run it
+
+Needs **Node.js 22.13 or newer** (built and tested on Node 24).
+
+```powershell
+npm install
+npm run seed      # optional: adds a demo HR account and six made-up interns
+npm run dev       # opens the server on :4310 and the screens on http://localhost:5180
+```
+
+On a fresh install with no seed, the first visit asks you to create the first HR account. After `npm run seed`, the
+sign-in page shows the demo account's email and password, with a button that fills them in (they are set in
+[server/src/demo.ts](server/src/demo.ts)). That box disappears by itself once the demo account's password is changed or
+the account is turned off in Settings. Do one of those before real use.
+
+### On the office PC
+
+```powershell
+npm install
+npm run build
+npm start         # http://localhost:4310, and http://<this-PC's-IP>:4310 on the office network
+```
+
+1. In **Settings → Intern submission links**, set the link address to this PC's network address. The page lists the
+   addresses it can see. Without it, links start with `localhost` and only open on that PC.
+2. Allow port 4310 through Windows Firewall for the private network.
+3. To keep it running after sign-out or a restart, start `npm start` from Task Scheduler at startup, or install it as a
+   service with a tool such as NSSM.
+4. If interns must reach the links from outside the office, the system needs to sit behind HTTPS on a public address
+   (reverse proxy or hosting). In that case, set `APG_SECURE_COOKIES=1`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `APG_PORT` | `4310` | Port the server listens on |
+| `APG_HOST` | `0.0.0.0` | Network interface (`127.0.0.1` keeps it to this PC) |
+| `APG_DATA_DIR` | `./data` | Where the database and uploaded files are kept |
+| `APG_SECURE_COOKIES` | off | Set to `1` when the system is served over HTTPS |
+
+## Data, backups and privacy
+
+Everything lives in the **`data/` folder**: `app.db` (the database) and `uploads/` (every scan and issued document).
+Back up the whole folder regularly, for example a nightly copy to the company drive. Stop the server first, or copy
+`app.db`, `app.db-wal` and `app.db-shm` together. The folder is in `.gitignore` and must never be committed.
+
+Medical certificates and clearances count as sensitive personal information under the Data Privacy Act (RA 10173).
+The system is built around that:
+
+- Only signed-in HR accounts can open records and files. Passwords are stored as salted scrypt hashes, and sessions end
+  after 12 hours.
+- Files are never served as public links. Each one is checked by its real content (PDF, JPG, PNG, Word) before it is
+  stored under a random name.
+- Intern links can only add information and upload scans. They never send files back.
+- Sign-in attempts and intern-link requests are rate-limited, and writes from other websites are blocked.
+- Deleting an intern record deletes all of its files. Archiving hides the record but keeps it.
+
+## Certificate templates
+
+A template is a folder in [server/certificate-templates/](server/certificate-templates). The five templates there are
+rebuilt from APG's Canva certificate design:
+
+| Folder | Kind | Canva page |
+| --- | --- | --- |
+| `apg-completion` | `completion` | Certificate of Completion |
+| `apg-best-listing` | `best_listing` | Best in Listing |
+| `apg-best-inquiries` | `best_inquiries` | Best in Inquiries |
+| `apg-custom-individual` | `custom` | Same layout as the award pages, with lorem ipsum text |
+| `apg-custom-group` | `custom` | Group recognition |
+
+The Canva pages are A4 landscape, so the templates are too (842 × 595 PDF points). The artwork in `apg-artwork/` is
+each Canva page with its text and signature lines taken out; the system draws those on top.
+
+Each `template.json` names the certificate it is for in `"kind"`. `"default": true` marks the template used for new
+certificates of that kind. It holds:
+
+- `background`: the artwork file. Use A4 landscape, at least 2526 × 1785 px.
+- `fields`: the text drawn on top. Each field sets its position (in points from the top left; `y` is the baseline of
+  the first line), width, alignment, font, size, colour, letter spacing, and how many lines it may wrap to. Long text
+  shrinks down to `minSize` before it is flagged as too long. `**double asterisks**` in the text make words bold, and
+  `"group": "more"` tucks a field under "More text" in the editor.
+- `signatures`: where the signature row sits and how it spreads out for one to four signatories.
+- `defaultSignatories`: which signatories are ticked on a new certificate, optionally with a different role (the
+  award pages print "HR Officer").
+
+A field's `source` text can use these tokens, which fill in from the profile, the issue date and Settings:
+
+`{fullName}`, `{firstName}`, `{lastName}`, `{school}`, `{course}`, `{department}`, `{supervisor}`, `{requiredHours}`,
+`{completedHours}`, `{hours}` (completed hours, or the required hours if no completed hours are entered yet),
+`{startDate}`, `{endDate}`, `{He}`, `{he}`, `{His}`, `{his}`, `{him}` (from the intern's pronouns), `{issueDate}`,
+`{issueDay}` (e.g. 22nd), `{issueMonth}`, `{issueYear}`, `{awardPeriod}`, `{awardTitle}`, `{certificateNo}`,
+`{companyName}`, `{companyAddress}`.
+
+The fonts in `certificate-templates/fonts/` are the ones the Canva design uses (Radley, Alice, Italianno and Arimo),
+all under the SIL Open Font License.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Server and screens with live reload |
+| `npm run build` | Builds the screens into `client/dist` |
+| `npm start` | Runs the server, which also serves the built screens |
+| `npm run seed` | Adds demo data to an empty database |
+| `npm test` | Shared-rule tests and API tests (sign-in, checklist, uploads, links, certificates) |
+| `npm run typecheck` | TypeScript checks for all three packages |
+
+## Layout
+
+```text
+client/    React screens: sign-in, intern list, intern record, certificate editor, settings, intern submission page
+server/    Express API, SQLite, file storage, PDF generation, certificate templates
+shared/    Requirement list, statuses, certificate tokens and text layout used by both sides
+scripts/   Dev launcher
+data/      Database and uploaded files (created at runtime, not committed)
+```
