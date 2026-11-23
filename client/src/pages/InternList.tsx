@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type AttentionKey,
   INTERNSHIP_STATUS_LABEL,
   type InternSummary,
   type InternshipStatus,
@@ -23,7 +24,6 @@ import {
 } from '@apg/shared';
 import { api } from '../api.ts';
 import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
-import { GuideCard } from '../components/Guide.tsx';
 import { AttentionPanel } from './AttentionPanel.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
@@ -46,6 +46,8 @@ const DEFAULTS = {
   view: 'list',
 };
 type Filters = typeof DEFAULTS;
+/** How the list is shown, as opposed to which interns are in it. */
+const LAYOUT_KEYS = new Set<keyof Filters>(['group', 'sort', 'dir', 'view']);
 
 const INTERNSHIP_OPTIONS: { value: string; label: string }[] = [
   { value: 'any', label: 'Any' },
@@ -329,6 +331,18 @@ export function InternList() {
   const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 6;
 
   const quick = (changes: Partial<Filters>) => update({ ...DEFAULTS, view: filters.view, group: filters.group, ...changes });
+  // The "Needs attention" count whose filter is on (only when it is the one filter in use; sorting and view don't count).
+  const onlyFilter = (changes: Partial<Filters>) =>
+    (Object.keys(DEFAULTS) as (keyof Filters)[]).every((key) => LAYOUT_KEYS.has(key) || filters[key] === (changes[key] ?? DEFAULTS[key]));
+  const attentionFilter: AttentionKey | null = onlyFilter({ req: 'physical' })
+    ? 'physical'
+    : onlyFilter({ req: 'scan' })
+      ? 'scan'
+      : onlyFilter({ internship: 'behind' })
+        ? 'behind'
+        : onlyFilter({ internship: 'ending' })
+          ? 'ending'
+          : null;
 
   return (
     <Shell
@@ -361,18 +375,21 @@ export function InternList() {
     >
       {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
 
-      <GuideCard />
-
       {result.state === 'ready' ? (
         <AttentionPanel
           version={interns}
+          active={attentionFilter}
           onAction={(key) => {
-            if (key === 'certificate') navigate('/certificates?kind=completion&status=ready');
+            if (key === 'certificate') return navigate('/certificates?kind=completion&status=ready');
+            // Pressing the count that is already on shows everyone again.
+            if (key === attentionFilter) update(key === 'physical' || key === 'scan' ? { req: 'any' } : { internship: 'any' });
             else if (key === 'physical') quick({ req: 'physical' });
             else if (key === 'scan') quick({ req: 'scan' });
             else if (key === 'behind') quick({ internship: 'behind' });
             else if (key === 'ending') quick({ internship: 'ending' });
-            document.querySelector('.filter-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            // Bring the list into view only when it is off the screen.
+            const bar = document.querySelector('.filter-bar');
+            if (bar && bar.getBoundingClientRect().top > window.innerHeight - 160) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }}
         />
       ) : null}

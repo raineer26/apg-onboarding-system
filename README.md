@@ -17,9 +17,10 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to check before
   uploading.
 - **Intern list**:
-  - A **Needs attention** panel, most urgent first: finished interns without a certificate, paper copies to collect,
-    missing scans, intern links about to stop, interns behind on hours, and internships ending within 30 days. Each
-    line names the interns and opens the matching filter.
+  - A one-line **Needs attention** strip, most urgent first: finished interns without a certificate, paper copies to
+    collect, missing scans, intern links about to stop, interns behind on hours, and internships ending within 30
+    days. Each count filters the list (press it again to show everyone); **Show names** opens the full lines with the
+    interns' names and stays open or closed as left.
   - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
     school, department and archived.
   - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
@@ -37,7 +38,8 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   course), a school or coordinator, a certificate, or a page.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
   with the link, and shows a QR code the intern can scan (also saved as an image for printing).
-- **Easy to use**: a "How it works" guide on first visit (Help reopens it), "?" tips that explain statuses, a Larger
+- **Easy to use**: a "New here?" tip under Help on first visit, which opens the five "How it works" steps (Help shows
+  them any time), "?" tips that explain statuses, a Larger
   text switch, a Back link on inner pages, counts on the menu (e.g. certificate drafts), Undo after removing a file or
   deleting a certificate, and a warning with "Stay signed in" before the 12-hour sign-in ends.
 - **Admin and staff accounts**: staff do the daily work. Only admins can delete intern records, change Settings, manage

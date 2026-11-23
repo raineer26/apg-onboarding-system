@@ -1,4 +1,4 @@
-import { Award, CircleHelp, ClipboardCheck, Link2, Timer, UserPlus, X } from 'lucide-react';
+import { Award, CircleHelp, ClipboardCheck, Link2, Timer, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog } from './Dialog.tsx';
 
@@ -52,76 +52,57 @@ function GuideSteps() {
   );
 }
 
-type GuideState = 'open' | 'collapsed' | 'hidden';
-
-function readState(): GuideState {
+/** Whether to point a newcomer at Help: until they press Help, "Show the steps" or "Got it" in this browser. */
+function hintWanted(): boolean {
   try {
+    // Earlier versions saved "open", "collapsed" or "1" for the guide card on the Interns page; those still get the hint.
     const saved = localStorage.getItem(GUIDE_KEY);
-    // "1" was the old "dismissed" value.
-    return saved === 'hidden' ? 'hidden' : saved === 'collapsed' || saved === '1' ? 'collapsed' : 'open';
+    return saved !== 'seen' && saved !== 'hidden';
   } catch {
-    return 'open';
+    return false; // Storage blocked: better no hint than one on every page.
   }
 }
 
 /**
- * The five steps, open on the first visit. "Got it" folds it to one line so the list stays in view; × hides it
- * (Help at the top still opens it).
+ * Help in the header: opens the five steps in a dialog. For someone new, a small "New here?" bubble points at it
+ * until they open the steps or press "Got it".
  */
-export function GuideCard() {
-  const [state, setState] = useState<GuideState>(readState);
-  const change = (next: GuideState) => {
-    setState(next);
-    try {
-      localStorage.setItem(GUIDE_KEY, next);
-    } catch {
-      // Storage blocked: it shows again next visit.
-    }
-  };
-  if (state === 'hidden') return null;
-  if (state === 'collapsed') {
-    return (
-      <div className="guide-line">
-        <CircleHelp aria-hidden />
-        <span>New here? Five steps take an intern from day one to their certificate.</span>
-        <button type="button" className="btn btn-text btn-small" onClick={() => change('open')}>
-          Show the steps
-        </button>
-        <button type="button" className="icon-btn" onClick={() => change('hidden')} aria-label="Hide this line" title="Hide (Help at the top still has the steps)">
-          <X aria-hidden />
-        </button>
-      </div>
-    );
-  }
-  return (
-    <section className="guide-card" aria-labelledby="guide-heading">
-      <div className="guide-card-head">
-        <div>
-          <h2 id="guide-heading">How it works</h2>
-          <p>Five steps from a new intern to their certificate. Open this again any time with Help at the top.</p>
-        </div>
-        <button type="button" className="icon-btn" onClick={() => change('collapsed')} aria-label="Fold the guide">
-          <X aria-hidden />
-        </button>
-      </div>
-      <GuideSteps />
-      <div className="guide-card-foot">
-        <button type="button" className="btn btn-outline btn-small" onClick={() => change('collapsed')}>
-          Got it
-        </button>
-      </div>
-    </section>
-  );
-}
-/** Header button that opens the same guide in a dialog. */
 export function HelpButton() {
   const [open, setOpen] = useState(false);
+  const [hint, setHint] = useState(hintWanted);
+  const dismiss = () => {
+    setHint(false);
+    try {
+      localStorage.setItem(GUIDE_KEY, 'seen');
+    } catch {
+      // Storage blocked: the hint is gone for this visit.
+    }
+  };
+  const showSteps = () => {
+    dismiss();
+    setOpen(true);
+  };
   return (
-    <>
-      <button type="button" className="header-help" onClick={() => setOpen(true)}>
+    <span className="help-anchor">
+      <button type="button" className="header-help" onClick={showSteps} aria-describedby={hint ? 'help-hint' : undefined}>
         <CircleHelp aria-hidden />
         Help
       </button>
+      {hint ? (
+        <span className="help-hint" id="help-hint" role="note">
+          <span>
+            <strong>New here?</strong> Five steps take an intern from day one to their certificate.
+          </span>
+          <span className="help-hint-actions">
+            <button type="button" className="btn btn-text btn-small" onClick={dismiss}>
+              Got it
+            </button>
+            <button type="button" className="btn btn-primary btn-small" onClick={showSteps}>
+              Show the steps
+            </button>
+          </span>
+        </span>
+      ) : null}
       {open ? (
         <Dialog
           title="How it works"
@@ -140,6 +121,6 @@ export function HelpButton() {
           </p>
         </Dialog>
       ) : null}
-    </>
+    </span>
   );
 }
