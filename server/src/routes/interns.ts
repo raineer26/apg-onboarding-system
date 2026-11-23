@@ -18,6 +18,11 @@ import {
   storeRequirementFile,
 } from '../actions.ts';
 import { requireAdmin } from '../auth.ts';
+
+/** "a", "a and b", "a, b and c" */
+function listWords(words: string[]): string {
+  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
 import { LINK_DEFAULT_DAYS, LINK_MAX_DAYS } from '../config.ts';
 import { type AppContext, upload } from '../context.ts';
 import { nowIso, run } from '../db/index.ts';
@@ -97,14 +102,14 @@ export function internRoutes(ctx: AppContext): Router {
       const changed = (Object.keys(changes) as ProfileField[]).filter((field) => changes[field] !== before[field]);
       if (changed.length > 0) {
         updateIntern(db, id, changes);
-        const names = changed.map((field) => PROFILE_FIELD_LABELS[field].toLowerCase());
+        const names = changed.map((field) => (field === 'gender' ? 'pronouns' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
         logActivity(
           db,
           id,
           user.name,
           changed.length === 1 && changed[0] === 'completedHours'
             ? `Set hours rendered to ${formatHoursMinutes(changes.completedHours ?? 0)} (was ${formatHoursMinutes(before.completedHours)})`
-            : `Updated ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`,
+            : `Updated the ${listWords(names.length > 4 ? [...names.slice(0, 4), `${names.length - 4} more`] : names)}`,
         );
       }
       const archived = (req.body as { archived?: unknown }).archived;
@@ -162,13 +167,13 @@ export function internRoutes(ctx: AppContext): Router {
       let variant = row.variant;
       if (typeof body.submitted === 'boolean' && body.submitted !== submitted) {
         submitted = body.submitted;
-        notes.push(submitted ? `Marked ${def.label} as submitted` : `Marked ${def.label} as not submitted`);
+        notes.push(submitted ? `Ticked received for the scanned copy of ${def.label}` : `Unticked received for the scanned copy of ${def.label}`);
       }
       if (typeof body.originalReceived === 'boolean' && body.originalReceived !== originalReceived) {
         if (!def.needsOriginal) throw badRequest('This item has no paper original to receive.');
         originalReceived = body.originalReceived;
         notes.push(
-          originalReceived ? `Received the original ${def.label}` : `Marked the original ${def.label} as not received`,
+          originalReceived ? `Ticked received for the physical copy of ${def.label}` : `Unticked received for the physical copy of ${def.label}`,
         );
       }
       if (body.variant !== undefined) {
@@ -260,7 +265,7 @@ export function internRoutes(ctx: AppContext): Router {
         throw badRequest(`Choose between 1 and ${LINK_MAX_DAYS} days.`, 'days');
       }
       const link = createLink(db, id, requested);
-      logActivity(db, id, user.name, `Made a new submission link, open until ${formatDateShort(link.expiresAt.slice(0, 10))}`);
+      logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(link.expiresAt.slice(0, 10))}`);
       res.json(loadRecord(db, id));
     }),
   );
@@ -272,7 +277,7 @@ export function internRoutes(ctx: AppContext): Router {
       const id = idParam(req);
       getInternRow(db, id);
       revokeLink(db, id);
-      logActivity(db, id, user.name, 'Turned off the submission link');
+      logActivity(db, id, user.name, 'Turned off the intern link');
       res.json(loadRecord(db, id));
     }),
   );

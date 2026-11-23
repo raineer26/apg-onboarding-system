@@ -1,5 +1,6 @@
-import { Award, LogOut, RefreshCw, Settings, Type, Users } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Award, GraduationCap, LogOut, RefreshCw, Settings, Type, Users } from 'lucide-react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   type CertificateStatus,
   type InternshipStatus,
@@ -14,6 +15,7 @@ import logo from '../assets/logo-phoenix.png';
 import { api, errorMessage } from '../api.ts';
 import { BackLink } from './BackLink.tsx';
 import { HelpButton } from './Guide.tsx';
+import { SearchPalette } from './SearchPalette.tsx';
 import { Link, useRouter } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -29,9 +31,24 @@ const SECTIONS = [
     icon: Award,
     match: (path: string) => path.startsWith('/certificates'),
     count: (overview: Overview) => overview.certificateDrafts,
-    countLabel: 'drafts not saved yet',
+    countLabel: 'draft',
   },
-  { to: '/settings', label: 'Settings', icon: Settings, match: (path: string) => path.startsWith('/settings'), count: () => 0, countLabel: '' },
+  {
+    to: '/schools',
+    label: 'Schools',
+    icon: GraduationCap,
+    match: (path: string) => path.startsWith('/schools'),
+    count: () => 0,
+    countLabel: '',
+  },
+  {
+    to: '/settings',
+    label: 'Settings',
+    icon: Settings,
+    match: (path: string) => path.startsWith('/settings') || path.startsWith('/activity'),
+    count: () => 0,
+    countLabel: '',
+  },
 ];
 
 /** Counts next to the section names, refreshed on every page change. */
@@ -78,9 +95,9 @@ function SectionTabs() {
             <section.icon aria-hidden />
             {section.label}
             {count ? (
-              <span className="nav-count tabular" title={`${count} ${section.countLabel}`}>
+              <span className="nav-count tabular" title={`${count} ${section.countLabel}${count === 1 ? '' : 's'} not issued yet`}>
                 {count}
-                <span className="visually-hidden"> {section.countLabel}</span>
+                <span className="nav-count-word"> {section.countLabel}{count === 1 ? '' : 's'}</span>
               </span>
             ) : null}
           </Link>
@@ -125,7 +142,7 @@ function TextSizeToggle() {
       }}
     >
       <Type aria-hidden />
-      Larger text
+      <span className="text-size-label">Larger text</span>
     </button>
   );
 }
@@ -144,7 +161,7 @@ export function Brand({ sub = 'Internship Records' }: { sub?: string }) {
 
 interface ShellProps {
   kicker?: string;
-  /** A "Back" link above the title for inner pages; allback is used when the page was opened directly. */
+  /** A "Back" link above the title for inner pages; `fallback` is used when the page was opened directly. */
   back?: { fallback: string; label: string };
   title: ReactNode;
   description?: ReactNode;
@@ -153,12 +170,27 @@ interface ShellProps {
   children: ReactNode;
 }
 
-export function Shell({ kicker = 'Intern records', back, title, description, toolbar, toolbarNote, children }: ShellProps) {
+/** Places in the frame where the current page puts its title, buttons and note. */
+interface FrameSlots {
+  title: HTMLElement | null;
+  toolbar: HTMLElement | null;
+  note: HTMLElement | null;
+}
+
+const FrameContext = createContext<FrameSlots | null>(null);
+
+/**
+ * The header and section menu, kept on screen while moving between pages, so only the content below changes (no
+ * reload feel, and the gold highlight slides to the new section).
+ */
+export function AppFrame({ children }: { children: ReactNode }) {
   const { user, signOut } = useSession();
-  useEffect(() => {
-    const text = typeof title === 'string' ? title : '';
-    document.title = text ? `${text} · APG Internship Records` : 'APG Internship Records';
-  }, [title]);
+  const [slots, setSlots] = useState<FrameSlots>({ title: null, toolbar: null, note: null });
+  const slotRef = (name: keyof FrameSlots) => (element: HTMLElement | null) =>
+    setSlots((current) => (current[name] === element ? current : { ...current, [name]: element }));
+  const titleRef = useCallback(slotRef('title'), []);
+  const toolbarRef = useCallback(slotRef('toolbar'), []);
+  const noteRef = useCallback(slotRef('note'), []);
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -167,12 +199,10 @@ export function Shell({ kicker = 'Intern records', back, title, description, too
             <img src={logo} alt="" />
             <span className="brand-name">ALPHA PREMIER</span>
           </Link>
-          {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
-          <p className="kicker">{kicker}</p>
-          <h1>{title}</h1>
-          {description ? <p className="description">{description}</p> : null}
+          <div className="header-title-slot" ref={titleRef} />
         </div>
         <div className="header-links">
+          <SearchPalette />
           <HelpButton />
           <TextSizeToggle />
           <span className="header-user" title={user.email}>
@@ -186,14 +216,50 @@ export function Shell({ kicker = 'Intern records', back, title, description, too
       </header>
       <div className="app-toolbar">
         <SectionTabs />
-        {toolbar ? <div className="toolbar-actions">{toolbar}</div> : null}
-        {toolbarNote ? <p className="toolbar-note">{toolbarNote}</p> : null}
+        <div className="toolbar-actions" ref={toolbarRef} />
+        <div className="toolbar-note" ref={noteRef} />
       </div>
-      <main>{children}</main>
+      <FrameContext.Provider value={slots}>
+        <main>{children}</main>
+      </FrameContext.Provider>
     </div>
   );
 }
 
+/** A page: its title and buttons go into the frame above; its content fades in below. */
+export function Shell({ kicker = 'Intern records', back, title, description, toolbar, toolbarNote, children }: ShellProps) {
+  const slots = useContext(FrameContext);
+  useEffect(() => {
+    const text = typeof title === 'string' ? title : '';
+    document.title = text ? `${text} · APG Internship Records` : 'APG Internship Records';
+  }, [title]);
+  if (!slots) {
+    // Not inside the frame (should not happen): give the page its own.
+    return (
+      <AppFrame>
+        <Shell kicker={kicker} back={back} title={title} description={description} toolbar={toolbar} toolbarNote={toolbarNote}>
+          {children}
+        </Shell>
+      </AppFrame>
+    );
+  }
+  const head = (
+    <>
+      {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
+      <p className="kicker">{kicker}</p>
+      <h1>{title}</h1>
+      {description ? <p className="description">{description}</p> : null}
+    </>
+  );
+  return (
+    <>
+      {slots.title ? createPortal(head, slots.title) : null}
+      {slots.toolbar && toolbar ? createPortal(toolbar, slots.toolbar) : null}
+      {slots.note && toolbarNote ? createPortal(toolbarNote, slots.note) : null}
+      <div className="page-content">{children}</div>
+    </>
+  );
+}
 // ---------------------------------------------------------------------------------------------------------------
 // Status words
 // ---------------------------------------------------------------------------------------------------------------
@@ -371,21 +437,44 @@ export function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => 
 export type Loadable<T> = { state: 'loading' } | { state: 'ready'; data: T } | { state: 'failed'; error: unknown };
 
 /** Loads data, keeps what is on screen while it reloads, and gives a retry. */
-export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[]) {
-  const [result, setResult] = useState<Loadable<T>>({ state: 'loading' });
+/** Last results of loads that asked to be kept, so a page opened again shows them at once while it refreshes. */
+const loadCache = new Map<string, unknown>();
+
+/** Forgets kept results (on sign-out, so the next person never sees them). */
+export function clearLoadCache(): void {
+  loadCache.clear();
+}
+
+/**
+ * Loads data for a page. With cacheKey, the last result shows straight away when the page is opened again, and the
+ * fresh data replaces it quietly when it arrives.
+ */
+export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[], cacheKey?: string) {
+  const [result, setResult] = useState<Loadable<T>>(() =>
+    cacheKey && loadCache.has(cacheKey) ? { state: 'ready', data: loadCache.get(cacheKey) as T } : { state: 'loading' },
+  );
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal)
-      .then((data) => setResult({ state: 'ready', data }))
+      .then((data) => {
+        if (cacheKey) loadCache.set(cacheKey, data);
+        setResult({ state: 'ready', data });
+      })
       .catch((error) => {
         if ((error as Error).name !== 'AbortError') setResult({ state: 'failed', error });
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
-  const setData = useCallback((data: T) => setResult({ state: 'ready', data }), []);
+  const setData = useCallback(
+    (data: T) => {
+      if (cacheKey) loadCache.set(cacheKey, data);
+      setResult({ state: 'ready', data });
+    },
+    [cacheKey],
+  );
   return { result, reload, setData };
 }
 

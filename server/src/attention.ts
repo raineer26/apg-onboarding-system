@@ -1,0 +1,94 @@
+import { type AttentionItem, REQUIREMENTS, formatDateShort, hoursProgress, todayIso } from '@apg/shared';
+import { type Db, all } from './db/index.ts';
+import { listSummaries } from './records.ts';
+
+function addDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+const shortLabel = (key: string) => REQUIREMENTS.find((item) => item.key === key)?.shortLabel ?? key;
+
+/**
+ * What HR should look at next, most urgent first: finished interns without a certificate, papers to collect, scans
+ * still missing, intern links about to stop, interns behind on hours, and internships ending soon. Lines with nothing
+ * in them are left out.
+ */
+export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
+  const interns = listSummaries(db).filter((intern) => !intern.archived);
+  const issued = new Set(all<{ intern_id: number }>(db, "SELECT intern_id FROM issued_documents WHERE doc_key = 'coc'").map((row) => row.intern_id));
+  const links = new Map(
+    all<{ intern_id: number; expires_at: string; revoked_at: string | null }>(db, 'SELECT intern_id, expires_at, revoked_at FROM intern_links').map(
+      (row) => [row.intern_id, row],
+    ),
+  );
+  const items: AttentionItem[] = [];
+  const push = (key: AttentionItem['key'], tone: AttentionItem['tone'], list: AttentionItem['interns']) => {
+    if (list.length) items.push({ key, tone, count: list.length, interns: list });
+  };
+
+  push(
+    'certificate',
+    'danger',
+    interns
+      .filter((intern) => intern.internshipStatus === 'finished' && !issued.has(intern.id))
+      .map((intern) => ({ id: intern.id, name: intern.fullName, note: intern.endDate ? `Finished ${formatDateShort(intern.endDate)}` : 'Finished' })),
+  );
+  push(
+    'physical',
+    'warning',
+    interns
+      .filter((intern) => intern.requirements.some((cell) => cell.physical === false))
+      .map((intern) => ({
+        id: intern.id,
+        name: intern.fullName,
+        note: intern.requirements.filter((cell) => cell.physical === false).map((cell) => shortLabel(cell.key)).join(', '),
+      })),
+  );
+  push(
+    'scan',
+    'warning',
+    interns
+      .filter((intern) => intern.requirements.some((cell) => !cell.scan))
+      .map((intern) => ({
+        id: intern.id,
+        name: intern.fullName,
+        note: intern.requirements.filter((cell) => !cell.scan).map((cell) => shortLabel(cell.key)).join(', '),
+      })),
+  );
+  push(
+    'links',
+    'warning',
+    interns
+      .filter((intern) => {
+        const link = links.get(intern.id);
+        const day = link?.expires_at.slice(0, 10);
+        return link && !link.revoked_at && day && day >= today && day <= addDays(today, 3) && intern.requirementsComplete < intern.requirementsTotal;
+      })
+      .map((intern) => ({ id: intern.id, name: intern.fullName, note: `Link stops ${formatDateShort(links.get(intern.id)!.expires_at.slice(0, 10))}` })),
+  );
+  push(
+    'behind',
+    'info',
+    interns
+      .filter((intern) => {
+        if (intern.internshipStatus !== 'ongoing') return false;
+        const progress = hoursProgress(intern, today);
+        return progress.percent !== null && progress.calendarPercent !== null && progress.percent + 5 < progress.calendarPercent;
+      })
+      .map((intern) => {
+        const progress = hoursProgress(intern, today);
+        return { id: intern.id, name: intern.fullName, note: `${Math.round(progress.percent!)}% of hours, ${Math.round(progress.calendarPercent!)}% of the time` };
+      }),
+  );
+  push(
+    'ending',
+    'info',
+    interns
+      .filter((intern) => intern.internshipStatus === 'ongoing' && intern.endDate && intern.endDate <= addDays(today, 30))
+      .sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? ''))
+      .map((intern) => ({ id: intern.id, name: intern.fullName, note: `Ends ${formatDateShort(intern.endDate!)}` })),
+  );
+  return items;
+}

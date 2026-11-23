@@ -9,6 +9,7 @@ import {
   formatFullName,
   formatHoursCompact,
   formatHoursMinutes,
+  guessRequirement,
   hoursFromParts,
   hoursProgress,
   missingItems,
@@ -42,6 +43,22 @@ describe('requirement status', () => {
 
   it('needs no paper original for the CV', () => {
     expect(requirementStatus(resume, { submitted: true, hasFile: true, originalReceived: false })).toBe('complete');
+  });
+
+  it('matches files to requirements by their names', () => {
+    expect(guessRequirement('Medical Certificate - Ana Reyes.pdf')).toEqual({ key: 'medical_certificate' });
+    expect(guessRequirement('medcert_ana.jpg')).toEqual({ key: 'medical_certificate' });
+    expect(guessRequirement('NBI_Clearance_2026.pdf')).toEqual({ key: 'clearance', variant: 'nbi' });
+    expect(guessRequirement('police clearance.png')).toEqual({ key: 'clearance', variant: 'police' });
+    expect(guessRequirement('Barangay Clearance.pdf')).toEqual({ key: 'clearance', variant: undefined });
+    expect(guessRequirement('MOA signed.pdf')).toEqual({ key: 'mou' });
+    expect(guessRequirement('Endorsement Letter.pdf')).toEqual({ key: 'endorsement_letter' });
+    expect(guessRequirement('Reyes_CV.docx')).toEqual({ key: 'resume' });
+    expect(guessRequirement('Résumé 2026.pdf')).toEqual({ key: 'resume' });
+    // Short words inside other words are not matches.
+    expect(guessRequirement('Mount Carmel College endorsement.pdf')).toEqual({ key: 'endorsement_letter' });
+    expect(guessRequirement('CvSU letter.pdf')).toBeNull();
+    expect(guessRequirement('IMG_20260101.jpg')).toBeNull();
   });
 });
 

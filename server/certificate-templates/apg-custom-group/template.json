@@ -2,7 +2,7 @@
   "key": "apg-custom-group",
   "name": "Group recognition",
   "kind": "custom",
-  "description": "Like the \"Group 1\" certificate: a group or team name in large letters and its members.",
+  "description": "For a group or team: its name in large letters, then its members.",
   "width": 842,
   "height": 595,
   "background": "../apg-artwork/group.jpg",

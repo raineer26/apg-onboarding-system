@@ -33,9 +33,13 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     if (to === window.location.pathname + window.location.search) return;
+    const before = window.location.pathname;
     if (options?.replace) window.history.replaceState({ depth: historyDepth() }, '', to);
     else window.history.pushState({ depth: historyDepth() + 1 }, '', to);
-    setPath(new URL(to, window.location.origin).pathname);
+    const next = new URL(to, window.location.origin).pathname;
+    setPath(next);
+    // Same page with other filters (e.g. a search result for the page that is open): let its filters re-read the address.
+    if (next === before) window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
     window.scrollTo({ top: 0 });
   }, []);
 

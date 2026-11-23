@@ -2,13 +2,14 @@ import { Clock } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AuthState } from '@apg/shared';
 import { UNAUTHORIZED_EVENT, api, errorMessage } from './api.ts';
-import { LoadFailed } from './components/ui.tsx';
+import { AppFrame, LoadFailed, clearLoadCache } from './components/ui.tsx';
 import { ActivityPage } from './pages/Activity.tsx';
 import { CertificateEditor, CompletionRedirect } from './pages/CertificateEditor.tsx';
 import { CertificatesPage } from './pages/Certificates.tsx';
 import { InternList } from './pages/InternList.tsx';
 import { InternRecordPage } from './pages/InternRecord.tsx';
 import { PrintSheet } from './pages/PrintSheet.tsx';
+import { SchoolsPage } from './pages/Schools.tsx';
 import { SettingsPage } from './pages/Settings.tsx';
 import { SignIn } from './pages/SignIn.tsx';
 import { SubmitPage } from './pages/Submit.tsx';
@@ -56,6 +57,7 @@ function HrApp() {
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    clearLoadCache();
     navigate('/', { replace: true });
     loadAuth();
   }, [navigate, loadAuth]);
@@ -76,6 +78,7 @@ function HrApp() {
   else if (path === '/settings') page = <SettingsPage />;
   else if (path === '/certificates') page = <CertificatesPage />;
   else if (path === '/activity') page = <ActivityPage />;
+  else if (path === '/schools') page = <SchoolsPage />;
   else if ((params = matchPath('/certificates/:id', path))) page = <CertificateEditor certificateId={Number(params.id)} />;
   else if ((params = matchPath('/interns/:id/certificate', path))) page = <CompletionRedirect internId={Number(params.id)} />;
   else if ((params = matchPath('/interns/:id/print', path))) page = <PrintSheet internId={Number(params.id)} />;
@@ -83,7 +86,8 @@ function HrApp() {
 
   return (
     <SessionContext.Provider value={{ user: auth.user, signOut, settings, setSettings }}>
-      {page}
+      {/* The print sheet and the not-found page have no header or menu; every other page shares one frame. */}
+      {page.type === PrintSheet || page.type === NotFound ? page : <AppFrame>{page}</AppFrame>}
       {expiresAt ? <SessionWarning key={expiresAt} expiresAt={expiresAt} onExtended={setExpiresAt} onEnded={loadAuth} /> : null}
     </SessionContext.Provider>
   );

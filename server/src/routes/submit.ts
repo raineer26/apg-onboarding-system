@@ -5,11 +5,13 @@ import {
   type InternEditableField,
   PROFILE_FIELD_LABELS,
   type SubmissionView,
+  getRequirement,
   isRequirementKey,
 } from '@apg/shared';
 import { storeRequirementFile } from '../actions.ts';
 import { INTERN_ACTOR, type AppContext, upload } from '../context.ts';
 import { HttpError, handle, notFound } from '../http.ts';
+import { MAX_PHOTO_PAGES, photoUpload, photosToPdf } from '../photos.ts';
 import {
   getInternRow,
   getSettings,
@@ -111,6 +113,32 @@ export function submitRoutes(ctx: AppContext): Router {
       if (!isRequirementKey(req.params.key)) throw notFound('Unknown requirement.');
       const variant = typeof req.body?.variant === 'string' && req.body.variant ? req.body.variant : undefined;
       storeRequirementFile(ctx, internId, req.params.key, req.file, INTERN_ACTOR, variant);
+      res.json(view(internId, expiresAt));
+    }),
+  );
+
+  // Photos of a paper document taken on the intern's phone, joined into one PDF for the requirement.
+  router.put(
+    '/submit/:token/requirements/:key/photos',
+    (req, res, next) => {
+      try {
+        internFromLink(req);
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
+    photoUpload.array('photos', MAX_PHOTO_PAGES),
+    handle(async (req, res) => {
+      const { internId, expiresAt } = internFromLink(req);
+      if (!isRequirementKey(req.params.key)) throw notFound('Unknown requirement.');
+      const def = getRequirement(req.params.key)!;
+      const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      const name = rowToProfile(getInternRow(db, internId));
+      const fileName = `${def.label} - ${name.firstName} ${name.lastName} (photos).pdf`;
+      const pdf = await photosToPdf(files, fileName.replace(/\.pdf$/, ''));
+      const variant = typeof req.body?.variant === 'string' && req.body.variant ? req.body.variant : undefined;
+      storeRequirementFile(ctx, internId, req.params.key, { buffer: pdf, originalname: fileName, size: pdf.length }, INTERN_ACTOR, variant);
       res.json(view(internId, expiresAt));
     }),
   );

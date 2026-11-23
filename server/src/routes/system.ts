@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { ActivityLogEntry, ActivityLogPage } from '@apg/shared';
+import { type ActivityLogEntry, type ActivityLogPage, formatFullName } from '@apg/shared';
 import { requireAdmin } from '../auth.ts';
 import { backupFileName, backupStatus, checkBackupFolder, runFolderBackup, saveBackupSettings, writeBackup } from '../backup.ts';
 import type { AppContext } from '../context.ts';
@@ -52,10 +52,12 @@ export function systemRoutes(ctx: AppContext): Router {
         created_at: string;
         intern_id: number | null;
         first_name: string | null;
+        middle_name: string | null;
         last_name: string | null;
+        suffix: string | null;
       }>(
         db,
-        `SELECT a.id, a.actor, a.action, a.created_at, a.intern_id, i.first_name, i.last_name
+        `SELECT a.id, a.actor, a.action, a.created_at, a.intern_id, i.first_name, i.middle_name, i.last_name, i.suffix
            FROM activity a LEFT JOIN interns i ON i.id = a.intern_id
           ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
           ORDER BY a.id DESC LIMIT :limit`,
@@ -67,7 +69,9 @@ export function systemRoutes(ctx: AppContext): Router {
         action: row.action,
         createdAt: row.created_at,
         internId: row.intern_id,
-        internName: row.first_name ? `${row.first_name} ${row.last_name ?? ''}`.trim() : null,
+        internName: row.first_name
+          ? formatFullName({ firstName: row.first_name, middleName: row.middle_name ?? '', lastName: row.last_name ?? '', suffix: row.suffix ?? '' })
+          : null,
       }));
       const page: ActivityLogPage = {
         entries,

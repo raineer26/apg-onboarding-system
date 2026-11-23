@@ -6,11 +6,11 @@ import {
   type InternRecord,
   PROFILE_FIELD_LABELS,
   type ProfileField,
+  type SchoolEntry,
   normalizeEmployeeId,
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
-import { useSession } from '../session.tsx';
-import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { Dialog } from '../components/Dialog.tsx';
 import { LockedField } from '../components/LockedField.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -53,8 +53,8 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
   {
     title: 'School',
     fields: [
-      { key: 'school', span: 2 },
-      { key: 'course', span: 1 },
+      { key: 'school', span: 3, autoComplete: 'off', hint: 'Suggestions come from the school directory, so the coordinator shows on the record.' },
+      { key: 'course', span: 3 },
     ],
   },
   {
@@ -66,7 +66,6 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
       { key: 'requiredHours', type: 'number' },
       { key: 'startDate', type: 'date' },
       { key: 'endDate', type: 'date' },
-      { key: 'completedHours', type: 'number', hint: 'Update as the internship goes.' },
     ],
   },
 ];
@@ -75,44 +74,25 @@ interface Props {
   record?: InternRecord;
   onClose: () => void;
   onSaved: (record: InternRecord) => void;
-  onDeleted?: () => void;
 }
 
-/** Add or edit an intern's profile. Editing also has Archive and Delete. */
-export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
+/** Add or edit an intern's profile. Archive and Delete are in the record's More menu. */
+export function ProfileDialog({ record, onClose, onSaved }: Props) {
   const toast = useToast();
   const [values, setValues] = useState<FormValues>(() => toForm(record?.profile ?? EMPTY_PROFILE));
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<'delete' | null>(null);
-  const { user } = useSession();
-
-  // Archiving is easy to reverse, so it happens at once with Undo in the message.
-  async function toggleArchive() {
-    if (!record) return;
-    const archive = !record.archived;
-    setBusy(true);
-    try {
-      const saved = await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: archive } });
-      onSaved(saved);
-      toast(archive ? `${record.fullName} moved to the archive.` : 'Record restored.', 'success', {
-        action: {
-          label: 'Undo',
-          onClick: async () => {
-            try {
-              onSaved(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: !archive } }));
-            } catch (error) {
-              toast(errorMessage(error), 'error');
-            }
-          },
-        },
-      });
-    } catch (error) {
-      toast(errorMessage(error), 'error');
-      setBusy(false);
-    }
-  }
   const formId = 'profile-form';
+  const [schoolNames, setSchoolNames] = useState<string[]>([]);
+
+  // Names from the school directory, offered as the school is typed.
+  useEffect(() => {
+    const controller = new AbortController();
+    api<SchoolEntry[]>('/schools', { signal: controller.signal })
+      .then((list) => setSchoolNames(list.map((school) => school.name)))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   // Put the cursor on the field that has the problem.
   useEffect(() => {
@@ -142,27 +122,6 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
     }
   }
 
-  if (confirm && record) {
-    return (
-      <ConfirmDialog
-        title="Delete this intern record?"
-        message={
-          <p className="field-hint" style={{ color: 'var(--muted)' }}>
-            {record.fullName}'s profile, every uploaded scan and the issued documents are deleted for good. This cannot be
-            undone. To keep the record but hide it from the list, archive it instead.
-          </p>
-        }
-        confirmLabel="Delete record and files"
-        onConfirm={async () => {
-          await api(`/interns/${record.id}`, { method: 'DELETE' });
-          toast(`${record.fullName}'s record was deleted.`);
-          onDeleted?.();
-        }}
-        onClose={() => setConfirm(null)}
-      />
-    );
-  }
-
   return (
     <Dialog
       title={record ? 'Edit profile' : 'Add intern'}
@@ -171,24 +130,7 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
       onClose={onClose}
       footer={
         <>
-          {record ? (
-            <div className="foot-start">
-              <button
-                type="button"
-                className="btn btn-text"
-                onClick={() => void toggleArchive()}
-                disabled={busy}
-                title={record.archived ? undefined : 'Hides the record from the list. Nothing is deleted.'}
-              >
-                {record.archived ? 'Restore from archive' : 'Archive'}
-              </button>
-              {user.role === 'admin' ? (
-                <button type="button" className="btn btn-danger-text" onClick={() => setConfirm('delete')} disabled={busy}>
-                  Delete record
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
             Cancel
           </button>
@@ -200,7 +142,7 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
     >
       <form id={formId} onSubmit={submit} noValidate>
         {SECTIONS.map((section) => (
-          <fieldset key={section.title} style={{ border: 0, margin: 0, padding: 0 }}>
+          <fieldset key={section.title} className="profile-section">
             <legend className="section-label">{section.title}</legend>
             <div className="form-grid">
               {section.fields.map((field) => {
@@ -227,7 +169,7 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
                   <div key={field.key} className={`field${field.span === 2 ? ' span-2' : field.span === 3 ? ' span-3' : ''}`}>
                     <label htmlFor={id}>
                       {PROFILE_FIELD_LABELS[field.key]}
-                      {field.required ? null : <span className="optional"> (optional)</span>}
+                      {field.required ? <span className="required-mark"> (needed)</span> : null}
                     </label>
                     {field.type === 'gender' ? (
                       <select
@@ -251,6 +193,7 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
                         min={field.type === 'number' ? 0 : undefined}
                         step={field.type === 'number' ? 'any' : undefined}
                         autoComplete={field.autoComplete}
+                        list={field.key === 'school' && schoolNames.length ? 'profile-school-names' : undefined}
                         value={values[field.key]}
                         aria-invalid={invalid}
                         aria-describedby={invalid ? 'profile-error' : undefined}
@@ -270,6 +213,11 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
             </div>
           </fieldset>
         ))}
+        <datalist id="profile-school-names">
+          {schoolNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         {error && !error.field ? (
           <p className="field-error" role="alert" style={{ marginTop: 12 }}>
             {error.message}

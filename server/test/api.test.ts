@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import type { InternRecord, SubmissionView } from '@apg/shared';
+import { PDFDocument } from 'pdf-lib';
+import { type AttentionItem, type InternRecord, type SchoolEntry, type SubmissionView, todayIso } from '@apg/shared';
 import { createApp, createContext } from '../src/app.ts';
 import { hashPassword } from '../src/auth.ts';
 import { DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD } from '../src/demo.ts';
@@ -13,6 +15,30 @@ import { purgeTrash } from '../src/trash.ts';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+/** A real (tiny, grey) PNG picture, for routes that open the image. */
+function photo(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8); // 8-bit greyscale
+  const rows = Buffer.alloc((width + 1) * height, 0x80);
+  for (let y = 0; y < height; y += 1) rows[y * (width + 1)] = 0; // no filter on each row
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 let ctx: AppContext;
 let app: ReturnType<typeof createApp>;
@@ -222,6 +248,37 @@ describe('intern records and the checklist', () => {
       expect(up.status).toBe(200);
       const clearance = (up.body as SubmissionView).requirements.find((r) => r.key === 'clearance')!;
       expect(clearance).toMatchObject({ submitted: true, variant: 'nbi', fileName: 'nbi.pdf' });
+    });
+
+    it('joins photos of a paper document into one PDF, one page per photo', async () => {
+      const sent = await request(app)
+        .put(`/api/submit/${token}/requirements/medical_certificate/photos`)
+        .attach('photos', photo(30, 40), 'page1.png')
+        .attach('photos', photo(40, 30), 'page2.png');
+      expect(sent.status).toBe(200);
+      const medical = (sent.body as SubmissionView).requirements.find((r) => r.key === 'medical_certificate')!;
+      expect(medical.submitted).toBe(true);
+      expect(medical.fileName).toMatch(/photos\)\.pdf$/);
+
+      const record = (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
+      const file = record.requirements.find((r) => r.key === 'medical_certificate')!.file!;
+      const pdf = await agent.get(`/api/files/${file.id}`).buffer(true).parse((res, done) => {
+        const parts: Buffer[] = [];
+        res.on('data', (part: Buffer) => parts.push(part));
+        res.on('end', () => done(null, Buffer.concat(parts)));
+      });
+      const doc = await PDFDocument.load(pdf.body as Buffer);
+      // Upright photo on an upright page, sideways photo on a sideways page.
+      expect(doc.getPages().map((page) => (page.getWidth() < page.getHeight() ? 'upright' : 'sideways'))).toEqual(['upright', 'sideways']);
+
+      // Only pictures, and not too many pages.
+      const notPhoto = await request(app).put(`/api/submit/${token}/requirements/medical_certificate/photos`).attach('photos', PDF, 'scan.pdf');
+      expect(notPhoto.status).toBe(400);
+      let tooMany = request(app).put(`/api/submit/${token}/requirements/medical_certificate/photos`);
+      for (let i = 0; i < 11; i += 1) tooMany = tooMany.attach('photos', photo(4, 4), `p${i}.png`);
+      const refused = await tooMany;
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/10 pages/);
     });
 
     it('stops working once HR turns it off', async () => {
@@ -548,6 +605,75 @@ describe('admins, staff, the activity log and backups', () => {
     expect((await agent.delete('/api/signatories/hr_marketing_officer/signature')).status).toBe(200);
     expect((await staff.get('/api/signatories/hr_marketing_officer/signature')).status).toBe(404);
     await agent.delete(`/api/certificates/${made.body.id}`);
+  });
+
+  it('lists what needs attention, most urgent first', async () => {
+    const shift = (days: number) => {
+      const date = new Date(`${todayIso()}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const finished = await agent
+      .post('/api/interns')
+      .send({ firstName: 'Fina', lastName: 'Lopez', startDate: shift(-120), endDate: shift(-2), requiredHours: '100' });
+    const behind = await agent
+      .post('/api/interns')
+      .send({ firstName: 'Paolo', lastName: 'Ramos', startDate: shift(-60), endDate: shift(20), requiredHours: '486' });
+
+    const items = (await staff.get('/api/attention')).body as AttentionItem[];
+    const names = (key: AttentionItem['key']) => items.find((item) => item.key === key)?.interns.map((intern) => intern.name) ?? [];
+    expect(names('certificate')).toContain('Fina Lopez');
+    expect(names('behind')).toContain('Paolo Ramos');
+    expect(names('ending')).toContain('Paolo Ramos');
+    expect(names('scan')).toEqual(expect.arrayContaining(['Fina Lopez', 'Paolo Ramos']));
+    expect(names('ending')).not.toContain('Fina Lopez');
+    const keys = items.map((item) => item.key);
+    expect(keys.indexOf('certificate')).toBeLessThan(keys.indexOf('ending'));
+    expect(items.every((item) => item.count === item.interns.length && item.count > 0)).toBe(true);
+
+    await agent.delete(`/api/interns/${finished.body.id}`);
+    await agent.delete(`/api/interns/${behind.body.id}`);
+  });
+
+  it('keeps a school directory, linked to interns by the school name', async () => {
+    const a = await agent.post('/api/interns').send({ firstName: 'Mara', lastName: 'Santos', school: 'Rizal  Technological University' });
+    const b = await agent.post('/api/interns').send({ firstName: 'Jun', lastName: 'Dela Cruz', school: 'Unlisted College' });
+
+    // Schools that interns list show up even before they are in the directory.
+    const listed = (await staff.get('/api/schools')).body as SchoolEntry[];
+    expect(listed.find((s) => s.name === 'Unlisted College')).toMatchObject({ id: null, interns: [{ name: 'Jun Dela Cruz', archived: false }] });
+
+    const added = await staff
+      .post('/api/schools')
+      .send({ name: 'rizal technological university', coordinator: 'Prof. Lim', email: 'ojt@school.example.test', phone: '02 8000 0000' });
+    expect(added.status).toBe(201);
+    expect((await staff.post('/api/schools').send({ name: 'RIZAL TECHNOLOGICAL UNIVERSITY' })).status).toBe(400);
+    expect((await staff.post('/api/schools').send({ name: 'Another', email: 'not-an-email' })).body.field).toBe('email');
+    expect((await staff.post('/api/schools').send({ name: '  ' })).body.field).toBe('name');
+
+    // Capital letters and extra spaces do not matter for the link.
+    const school = (added.body as SchoolEntry[]).find((s) => s.coordinator === 'Prof. Lim')!;
+    expect(school.interns.map((i) => i.name)).toEqual(['Mara Santos']);
+    const record = (await agent.get(`/api/interns/${a.body.id}`)).body as InternRecord;
+    expect(record.school).toMatchObject({ id: school.id, coordinator: 'Prof. Lim', email: 'ojt@school.example.test' });
+    expect(((await agent.get(`/api/interns/${b.body.id}`)).body as InternRecord).school).toBeNull();
+
+    // Renaming the school renames it on its interns' profiles, so they stay linked.
+    const renamed = await staff.patch(`/api/schools/${school.id}`).send({ ...school, name: 'Rizal Tech University' });
+    expect(renamed.status).toBe(200);
+    const moved = (await agent.get(`/api/interns/${a.body.id}`)).body as InternRecord;
+    expect(moved.profile.school).toBe('Rizal Tech University');
+    expect(moved.school?.coordinator).toBe('Prof. Lim');
+
+    // Only admins remove a school; its interns keep the school name.
+    expect((await staff.delete(`/api/schools/${school.id}`)).status).toBe(403);
+    expect((await agent.delete(`/api/schools/${school.id}`)).status).toBe(200);
+    const after = (await agent.get(`/api/interns/${a.body.id}`)).body as InternRecord;
+    expect(after.school).toBeNull();
+    expect(after.profile.school).toBe('Rizal Tech University');
+
+    await agent.delete(`/api/interns/${a.body.id}`);
+    await agent.delete(`/api/interns/${b.body.id}`);
   });
 
   it('always keeps one admin', async () => {

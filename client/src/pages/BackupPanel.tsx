@@ -11,7 +11,7 @@ const KEEP_CHOICES = [7, 14, 30, 60];
 /** Admins only: download everything as one ZIP, and keep a daily copy in a folder (ideally a synced or shared drive). */
 export function BackupPanel() {
   const toast = useToast();
-  const load = useLoad((signal) => api<BackupStatus>('/backup/status', { signal }), []);
+  const load = useLoad((signal) => api<BackupStatus>('/backup/status', { signal }), [], 'backup-status');
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [folder, setFolder] = useState('');
   const [keep, setKeep] = useState(14);

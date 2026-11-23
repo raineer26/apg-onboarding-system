@@ -23,7 +23,7 @@ export function handle(fn: (req: Request, res: Response) => unknown | Promise<un
   };
 }
 
-export function errorHandler(error: unknown, _req: Request, res: Response, next: NextFunction): void {
+export function errorHandler(error: unknown, req: Request, res: Response, next: NextFunction): void {
   if (res.headersSent) {
     next(error);
     return;
@@ -37,7 +37,15 @@ export function errorHandler(error: unknown, _req: Request, res: Response, next:
     res.status(413).json({ error: 'That file is larger than 15 MB. Scan it at a lower resolution and try again.' });
     return;
   }
-  if (code === 'LIMIT_UNEXPECTED_FILE' || code === 'LIMIT_FILE_COUNT') {
+  if ((code === 'LIMIT_FILE_COUNT' || code === 'LIMIT_UNEXPECTED_FILE') && req.path.endsWith('/photos')) {
+    res.status(400).json({ error: 'Too many pages at once. Send up to 10 pages at a time.' });
+    return;
+  }
+  if (code === 'LIMIT_FILE_COUNT') {
+    res.status(400).json({ error: 'Upload one file at a time.' });
+    return;
+  }
+  if (code === 'LIMIT_UNEXPECTED_FILE') {
     res.status(400).json({ error: 'Upload one file at a time.' });
     return;
   }

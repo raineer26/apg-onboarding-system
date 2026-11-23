@@ -14,6 +14,7 @@ import { destroyUserSessions, hashPassword, parseRole, requireAdmin, toHrUser, v
 import { type AppContext, upload } from '../context.ts';
 import { all, nowIso, one, run } from '../db/index.ts';
 import { HttpError, badRequest, currentUser, handle, idParam, notFound, str } from '../http.ts';
+import { attentionItems } from '../attention.ts';
 import { listCertificates } from '../certificateService.ts';
 import { getSettings, logActivity, saveSettings } from '../records.ts';
 import { parseEmail, parseName } from './auth.ts';
@@ -41,6 +42,13 @@ export function adminRoutes(ctx: AppContext): Router {
         certificateDrafts: listCertificates(db).filter((item) => item.status === 'draft').length,
       };
       res.json(overview);
+    }),
+  );
+
+  router.get(
+    '/attention',
+    handle((_req, res) => {
+      res.json(attentionItems(db));
     }),
   );
 

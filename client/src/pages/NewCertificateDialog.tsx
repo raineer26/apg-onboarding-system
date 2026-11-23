@@ -213,7 +213,7 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
               onChange={(event) => setAwardTitle(event.target.value)}
             />
             {fieldError('awardTitle')}
-            <span className="field-hint">{copyFrom ? 'Change it for the next event, e.g. "Mr. Valentine 2027".' : 'The text starts as lorem ipsum. You change it in the editor.'}</span>
+            <span className="field-hint">{copyFrom ? 'Change it for the next event, e.g. "Mr. Valentine 2027".' : 'It starts with sample words that you replace in the editor.'}</span>
           </div>
         </fieldset>
       ) : null}
@@ -230,6 +230,13 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
       {!internId ? (
         <fieldset className="intern-picker">
           <legend className="section-label">{copyFrom ? 'Who receives it' : info.freeHand ? '3. Who receives it' : '2. Intern'}</legend>
+          {kind === 'completion' && !copyFrom ? (
+            <p className="field-hint intern-picker-note">
+              {batch
+                ? 'Each intern has one Certificate of Completion. Ones started before are kept as they are.'
+                : 'Each intern has one Certificate of Completion. If it was started before, it opens where it was left.'}
+            </p>
+          ) : null}
           {info.freeHand ? (
             <Segmented
               label="Who receives it"
@@ -332,13 +339,7 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
         </fieldset>
       ) : null}
 
-      {kind === 'completion' && !copyFrom ? (
-        <p className="field-hint" style={{ marginTop: 10 }}>
-          {batch
-            ? 'Each intern has one Certificate of Completion. Ones started before are kept as they are.'
-            : 'Each intern has one Certificate of Completion. If it was started before, the editor opens it where it was left.'}
-        </p>
-      ) : null}
+
       {error && !['awardTitle', 'intern', 'recipientName', 'period'].includes(error.field ?? '') ? (
         <p className="field-error" role="alert" style={{ marginTop: 10 }}>
           {error.message}

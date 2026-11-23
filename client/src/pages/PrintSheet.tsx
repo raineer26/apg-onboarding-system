@@ -45,10 +45,11 @@ export function PrintSheet({ internId }: { internId: number }) {
   const awards = record.certificates.filter((item) => item.kind !== 'completion');
 
   const rows: [string, string][] = [
-    ['Full name', record.fullName],
+    ['Full name', [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ')],
     ['Employee ID', p.employeeId],
     ['School', p.school],
     ['Course or program', p.course],
+    ['OJT coordinator', record.school ? [record.school.coordinator, record.school.email, record.school.phone].filter(Boolean).join(' · ') : ''],
     ['Department', p.department],
     ['Supervisor', p.supervisor],
     ['Email', p.email],
@@ -61,7 +62,7 @@ export function PrintSheet({ internId }: { internId: number }) {
   return (
     <div className="sheet-page">
       <div className="sheet-toolbar">
-        <BackLink fallback={`/interns/${record.id}`} label="Back to the record" />
+        <BackLink fallback={`/interns/${record.id}`} label="Back" />
         <button type="button" className="btn btn-primary" onClick={() => window.print()}>
           <Printer aria-hidden />
           Print
@@ -92,7 +93,7 @@ export function PrintSheet({ internId }: { internId: number }) {
               {rows.map(([label, value]) => (
                 <tr key={label}>
                   <th scope="row">{label}</th>
-                  <td>{value || '—'}</td>
+                  <td>{value || 'Not given'}</td>
                 </tr>
               ))}
             </tbody>

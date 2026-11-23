@@ -80,6 +80,22 @@ export const REQUIREMENTS: readonly RequirementDefinition[] = [
   },
 ];
 
+/**
+ * Guesses which requirement a file is from its name, e.g. "NBI Clearance - Ana.pdf" → clearance (NBI),
+ * "CV_Ana.docx" → resume. Null when the name gives no clue.
+ */
+export function guessRequirement(fileName: string): { key: RequirementKey; variant?: string } | null {
+  const name = ` ${fileName.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9é]+/g, ' ')} `;
+  // Short words must stand alone, so "Mount Carmel" is not an MOU and "CvSU" is not a CV.
+  if (/ (medical|med ?cert|health|fit to work)/.test(name)) return { key: 'medical_certificate' };
+  if (/ nbi(?![a-z])/.test(name)) return { key: 'clearance', variant: 'nbi' };
+  if (/ (police|clearance)/.test(name)) return { key: 'clearance', variant: /police/.test(name) ? 'police' : undefined };
+  if (/ (mou|moa)(?![a-z])| (memorandum|agreement)/.test(name)) return { key: 'mou' };
+  if (/ (endorse|recommend|referral)/.test(name)) return { key: 'endorsement_letter' };
+  if (/ (cv|resume|résumé)(?![a-z])| curriculum vitae/.test(name)) return { key: 'resume' };
+  return null;
+}
+
 export function getRequirement(key: string): RequirementDefinition | undefined {
   return REQUIREMENTS.find((item) => item.key === key);
 }

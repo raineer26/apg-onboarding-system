@@ -1,9 +1,11 @@
 import {
+  Archive,
   Award,
   Briefcase,
   CalendarRange,
   ClipboardCheck,
   Eye,
+  Files,
   FileBadge,
   FileText,
   GraduationCap,
@@ -45,7 +47,9 @@ import {
   INTERNSHIP_STATUS_LABEL,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
+import { ConfirmDialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
+import { MoreMenu } from '../components/MoreMenu.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
 import {
   CertificateStatusText,
@@ -59,16 +63,18 @@ import {
   useLoad,
 } from '../components/ui.tsx';
 import { useQueryState, useRouter } from '../router.tsx';
+import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
 import { undoAction } from '../undo.ts';
-import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
-
 import { HoursPanel } from './HoursPanel.tsx';
+import { MultiUploadDialog } from './MultiUploadDialog.tsx';
+import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
+import { ProfileDialog } from './ProfileDialog.tsx';
 import { HistoryDialog, LinkDialog } from './RecordDialogs.tsx';
+import { SchoolContactLines, SchoolDialog } from './Schools.tsx';
 
 const TAB_DEFAULTS = { tab: 'requirements' };
 type RecordTab = 'requirements' | 'hours' | 'documents';
-import { ProfileDialog } from './ProfileDialog.tsx';
 
 type Viewing = { file: FileInfo; title: string } | null;
 
@@ -115,8 +121,11 @@ function useFilePicker(kind: FileKind, onFile: (file: File) => void) {
       },
       onDragLeave: () => setDragging(false),
       onDrop: (event: DragEvent) => {
-        event.preventDefault();
         setDragging(false);
+        // Several files go to the whole tab, which matches each one to a requirement.
+        if ((event.dataTransfer.files?.length ?? 0) > 1) return;
+        event.preventDefault();
+        event.stopPropagation();
         accept(event.dataTransfer.files?.[0]);
       },
     },
@@ -291,8 +300,29 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
 function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps, 'def' | 'state'> & { onRemind: () => void }) {
   const complete = record.requirements.filter((item) => item.status === 'complete').length;
   const allDone = complete === record.requirements.length;
+  const [several, setSeveral] = useState<File[] | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const severalRef = useRef<HTMLInputElement>(null);
   return (
-    <section className="panel req-panel" aria-labelledby="requirements-heading">
+    <section
+      className={`panel req-panel${dropping ? ' is-dropping' : ''}`}
+      aria-labelledby="requirements-heading"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        const files = [...(event.dataTransfer.files ?? [])];
+        if (!files.length) return;
+        event.preventDefault();
+        setSeveral(files);
+      }}
+    >
       <div className="panel-head">
         <div>
           <h2 id="requirements-heading">Requirements</h2>
@@ -302,10 +332,26 @@ function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps
           <span className={`status ${allDone ? 'is-success' : 'is-warning'} tabular`}>
             {allDone ? 'All complete' : `${complete} of ${record.requirements.length} complete`}
           </span>
+          <button type="button" className="btn btn-outline btn-small" onClick={() => severalRef.current?.click()} title="Pick several scans; each is matched to a requirement by its name">
+            <Files aria-hidden />
+            Upload several
+          </button>
+          <input
+            ref={severalRef}
+            type="file"
+            multiple
+            hidden
+            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = '';
+              if (files.length) setSeveral(files);
+            }}
+          />
           {allDone || record.archived ? null : (
             <button type="button" className="btn btn-outline btn-small" onClick={onRemind}>
               <MessageSquareText aria-hidden />
-              Send a reminder
+              Remind intern
             </button>
           )}
         </div>
@@ -355,6 +401,8 @@ function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps
           );
         })}
       </table>
+      <p className="req-drop-hint">Tip: drop several files here at once. Each one is matched to a requirement by its name.</p>
+      {several ? <MultiUploadDialog record={record} files={several} onRecord={onRecord} onClose={() => setSeveral(null)} /> : null}
     </section>
   );
 }
@@ -417,7 +465,7 @@ function DocumentRow({
           {isCoc ? <FileBadge aria-hidden /> : <Briefcase aria-hidden />}
           <h3>{meta.label}</h3>
           <span className={`status${doc.file ? ' is-success' : draft ? ' is-warning' : ''}`}>
-            {doc.file ? (doc.source === 'generated' ? 'Issued from the editor' : 'Issued') : draft ? 'Draft in the editor' : 'Not issued yet'}
+            {doc.file ? (doc.source === 'generated' ? 'Issued' : 'Issued (signed copy)') : draft ? 'Draft' : 'Not issued yet'}
           </span>
         </div>
         {doc.file ? (
@@ -441,7 +489,7 @@ function DocumentRow({
             className="btn btn-outline btn-small"
             onClick={() => void openCompletionCertificate(record.id, navigate).catch((error) => toast(errorMessage(error), 'error'))}
           >
-            <FileBadge aria-hidden />
+            <Pencil aria-hidden />
             {draft ? 'Open in editor' : 'Prepare in editor'}
           </button>
         ) : null}
@@ -500,7 +548,7 @@ function DocumentsPanel({
     <section className="panel" aria-labelledby="documents-heading">
       <div className="panel-head">
         <div>
-          <h2 id="documents-heading">Documents and certificates</h2>
+          <h2 id="documents-heading">Documents & certificates</h2>
           <p className="panel-sub">Issued by APG and kept with this record.</p>
         </div>
       </div>
@@ -554,7 +602,39 @@ function ProfileSection({ icon, title, children }: { icon: ReactNode; title: str
   );
 }
 
-function ProfilePanel({ record }: { record: InternRecord }) {
+/** The intern's school coordinator from the school directory, or a button to add the school to it. */
+function SchoolCoordinator({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const school = record.school;
+  if (!record.profile.school.trim()) return null;
+  const hasContact = school && (school.coordinator || school.email || school.phone || school.address);
+  return (
+    <div className="wide school-coordinator">
+      <dt>
+        OJT coordinator
+        <button type="button" className="btn btn-text btn-small" onClick={() => setEditing(true)}>
+          {school ? (hasContact ? 'Edit' : 'Add details') : 'Add to directory'}
+        </button>
+      </dt>
+      <dd>
+        {hasContact ? <SchoolContactLines school={school} /> : <span className="is-empty">{school ? 'No details yet' : 'Not in the school directory'}</span>}
+      </dd>
+      {editing ? (
+        <SchoolDialog
+          school={school ?? undefined}
+          defaultName={record.profile.school.trim()}
+          onSaved={() => {
+            setEditing(false);
+            onChanged();
+          }}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ProfilePanel({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
   const p = record.profile;
   return (
     <section className="panel profile-panel" aria-labelledby="profile-heading">
@@ -571,6 +651,7 @@ function ProfilePanel({ record }: { record: InternRecord }) {
       <ProfileSection icon={<GraduationCap aria-hidden />} title="School">
         <Item label="School" value={p.school} wide />
         <Item label="Course or program" value={p.course} wide />
+        <SchoolCoordinator record={record} onChanged={onChanged} />
       </ProfileSection>
       <ProfileSection icon={<Briefcase aria-hidden />} title="Internship at APG">
         <Item label="Employee ID" value={p.employeeId} />
@@ -591,10 +672,35 @@ function ProfilePanel({ record }: { record: InternRecord }) {
 
 export function InternRecordPage({ internId }: { internId: number }) {
   const { navigate } = useRouter();
-  const { result, reload, setData } = useLoad((signal) => api<InternRecord>(`/interns/${internId}`, { signal }), [internId]);
+  const { result, reload, setData } = useLoad((signal) => api<InternRecord>(`/interns/${internId}`, { signal }), [internId], `intern-${internId}`);
   const [dialog, setDialog] = useState<'edit' | 'link' | 'history' | null>(null);
   const [viewing, setViewing] = useState<Viewing>(null);
   const [tab, setTab] = useQueryState(TAB_DEFAULTS);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const { user } = useSession();
+  const toast = useToast();
+
+  // Archiving is easy to reverse, so it happens at once with Undo in the message.
+  async function toggleArchive(record: InternRecord) {
+    const archive = !record.archived;
+    try {
+      setData(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: archive } }));
+      toast(archive ? `${record.fullName} moved to the archive.` : 'Record restored.', 'success', {
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            try {
+              setData(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: !archive } }));
+            } catch (error) {
+              toast(errorMessage(error), 'error');
+            }
+          },
+        },
+      });
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
 
   if (result.state !== 'ready') {
     return (
@@ -617,7 +723,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
 
   return (
     <Shell
-      back={{ fallback: '/', label: 'All interns' }}
+      back={{ fallback: '/', label: 'Back' }}
       kicker={record.archived ? 'Intern record · archived' : 'Intern record'}
       title={record.fullName}
       description={[p.course, p.school].filter(Boolean).join(' · ') || 'School and course not set yet'}
@@ -625,16 +731,28 @@ export function InternRecordPage({ internId }: { internId: number }) {
         <>
           <button type="button" className="btn btn-outline" onClick={() => setDialog('link')}>
             <Link2 aria-hidden />
-            {linkActive ? 'Submission link' : 'Make submission link'}
+            Intern link
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => setDialog('history')}>
-            <History aria-hidden />
-            History
-          </button>
-          <a className="btn btn-outline" href={`/interns/${record.id}/print`} target="_blank" rel="noopener" title="A one-page sheet for the intern's folder">
-            <Printer aria-hidden />
-            Print sheet
-          </a>
+          <MoreMenu
+            items={[
+              { label: 'History', icon: <History aria-hidden />, hint: 'Who changed what', onSelect: () => setDialog('history') },
+              {
+                label: 'Print sheet',
+                icon: <Printer aria-hidden />,
+                hint: 'One page for the paper folder',
+                onSelect: () => window.open(`/interns/${record.id}/print`, '_blank', 'noopener'),
+              },
+              {
+                label: record.archived ? 'Restore from archive' : 'Archive',
+                icon: <Archive aria-hidden />,
+                hint: record.archived ? 'Back on the list of current interns' : 'Hide from the list; nothing is deleted',
+                onSelect: () => void toggleArchive(record),
+              },
+              ...(user.role === 'admin'
+                ? [{ label: 'Delete record', icon: <Trash2 aria-hidden />, danger: true, onSelect: () => setConfirmDelete(true) }]
+                : []),
+            ]}
+          />
           <button type="button" className="btn btn-primary" onClick={() => setDialog('edit')}>
             <Pencil aria-hidden />
             Edit profile
@@ -642,22 +760,16 @@ export function InternRecordPage({ internId }: { internId: number }) {
         </>
       }
     >
-      <div className="stat-row">
+      <div className="stat-row is-three">
         <StatTile
           icon={<ClipboardCheck aria-hidden />}
           label="Requirements"
-          value={`${complete} of ${record.requirements.length}`}
+          value={`${complete} of ${record.requirements.length} complete`}
           tone={complete === record.requirements.length ? 'success' : 'warning'}
-          sub={`${scansIn} scanned copies stored`}
+          sub={`Scans ${scansIn} of ${record.requirements.length} · Paper copies ${physicalIn} of ${physicalDefs.length}`}
           progress={{ value: complete, max: record.requirements.length }}
-        />
-        <StatTile
-          icon={<FileText aria-hidden />}
-          label="Physical copies"
-          value={`${physicalIn} of ${physicalDefs.length}`}
-          tone={physicalIn === physicalDefs.length ? 'success' : 'warning'}
-          sub="Signed papers in the HR cabinet"
-          progress={{ value: physicalIn, max: physicalDefs.length }}
+          active={currentTab === 'requirements'}
+          onClick={() => setTab({ tab: 'requirements' })}
         />
         <StatTile
           icon={<Timer aria-hidden />}
@@ -687,7 +799,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
       </div>
 
       <div className="record-grid">
-        <ProfilePanel record={record} />
+        <ProfilePanel record={record} onChanged={reload} />
         <div className="record-main">
           <Segmented
             className="record-tabs"
@@ -695,9 +807,9 @@ export function InternRecordPage({ internId }: { internId: number }) {
             value={currentTab}
             onChange={(value) => setTab({ tab: value })}
             options={[
-              { value: 'requirements', label: `Requirements · ${complete}/${record.requirements.length}` },
-              { value: 'hours', label: `OJT hours${hours.percent === null ? '' : ` · ${Math.floor(hours.percent)}%`}` },
-              { value: 'documents', label: `Documents & certificates · ${documentCount}` },
+              { value: 'requirements', label: 'Requirements' },
+              { value: 'hours', label: 'OJT hours' },
+              { value: 'documents', label: `Documents & certificates${documentCount ? ` · ${documentCount}` : ''}` },
             ]}
           />
           {currentTab === 'documents' ? (
@@ -718,12 +830,29 @@ export function InternRecordPage({ internId }: { internId: number }) {
             setData(saved);
             setDialog(null);
           }}
-          onDeleted={() => navigate('/', { replace: true })}
         />
       ) : null}
       {dialog === 'link' ? <LinkDialog record={record} onRecord={setData} onClose={() => setDialog(null)} /> : null}
       {dialog === 'history' ? <HistoryDialog record={record} onClose={() => setDialog(null)} /> : null}
       {viewing ? <FileViewer file={viewing.file} title={viewing.title} onClose={() => setViewing(null)} /> : null}
+      {confirmDelete ? (
+        <ConfirmDialog
+          title="Delete this intern record?"
+          message={
+            <p className="field-hint" style={{ color: 'var(--muted)' }}>
+              {record.fullName}'s profile, every uploaded scan and the issued documents are deleted for good. This cannot be
+              undone. To keep the record but hide it from the list, choose Archive instead.
+            </p>
+          }
+          confirmLabel="Delete record and files"
+          onConfirm={async () => {
+            await api(`/interns/${record.id}`, { method: 'DELETE' });
+            toast(`${record.fullName}'s record was deleted.`);
+            navigate('/', { replace: true });
+          }}
+          onClose={() => setConfirmDelete(false)}
+        />
+      ) : null}
     </Shell>
   );
 }

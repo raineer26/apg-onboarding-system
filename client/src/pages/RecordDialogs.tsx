@@ -1,6 +1,6 @@
 import { Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { type ActivityEntry, type InternRecord, formatDateLong, missingItems, reminderMessage } from '@apg/shared';
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, reminderMessage } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { QrCode, downloadQrPng } from '../components/QrCode.tsx';
@@ -43,13 +43,22 @@ async function copyText(text: string, fallbackInput: HTMLInputElement | HTMLText
   }
 }
 
-/** A ready-to-send message listing what the intern still owes, which HR can edit, then copy into Viber or Messenger. */
-function ReminderMessage({ record, url, expiresOn }: { record: InternRecord; url: string; expiresOn: string }) {
-  const toast = useToast();
-  const textRef = useRef<HTMLTextAreaElement>(null);
-  const initial = reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: expiresOn });
-  const [text, setText] = useState(initial);
-  const missing = missingItems(record.requirements).length;
+/** A ready-to-send message listing what the intern still owes. HR can edit it; the dialog's main button copies it. */
+function ReminderMessage({
+  record,
+  text,
+  initial,
+  onChange,
+  textRef,
+}: {
+  record: InternRecord;
+  text: string;
+  initial: string;
+  onChange: (text: string) => void;
+  textRef: RefObject<HTMLTextAreaElement>;
+}) {
+  // Each missing requirement, plus one line for any details still empty: the same lines as the message.
+  const missing = missingItems(record.requirements).length + (missingDetails(record.profile).length ? 1 : 0);
   return (
     <div className="reminder">
       <div className="reminder-head">
@@ -57,7 +66,7 @@ function ReminderMessage({ record, url, expiresOn }: { record: InternRecord; url
           <MessageSquareText aria-hidden />
           Message for {record.profile.firstName}
         </label>
-        <span className="field-hint">{missing ? `${missing} ${missing === 1 ? 'item' : 'items'} still missing` : 'Nothing missing'}</span>
+        <span className="field-hint">{missing ? `${missing} ${missing === 1 ? 'thing' : 'things'} still missing` : 'Nothing missing'}</span>
       </div>
       <textarea
         id="reminder-text"
@@ -65,31 +74,19 @@ function ReminderMessage({ record, url, expiresOn }: { record: InternRecord; url
         className="textarea"
         rows={Math.min(10, text.split('\n').length + 1)}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => onChange(event.target.value)}
       />
-      <div className="reminder-actions">
-        {text !== initial ? (
-          <button type="button" className="btn btn-text btn-small" onClick={() => setText(initial)}>
-            Start over
+      {text !== initial ? (
+        <div className="reminder-actions">
+          <button type="button" className="btn btn-text btn-small" onClick={() => onChange(initial)}>
+            Undo my changes to the message
           </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn btn-outline btn-small"
-          onClick={async () => {
-            const ok = await copyText(text, textRef.current);
-            toast(ok ? 'Message copied. Paste it in Viber, Messenger or a text.' : 'Select the message and copy it.', ok ? 'success' : 'info');
-          }}
-        >
-          <Copy aria-hidden />
-          Copy message
-        </button>
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
-
-/** The intern's private submission link: make it, copy it, replace it or turn it off. */
+/** The intern's private link and reminder: make it, send it, replace it or turn it off. */
 export function LinkDialog({
   record,
   onRecord,
@@ -110,6 +107,10 @@ export function LinkDialog({
   const active = Boolean(link && !link.revoked && !link.expired);
   const base = linkBase(settings?.linkBaseUrl);
   const url = link ? `${base}/submit/${link.token}` : '';
+  const initialMessage = link ? reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: link.expiresAt.slice(0, 10) }) : '';
+  const [message, setMessage] = useState(initialMessage);
+  useEffect(() => setMessage(initialMessage), [initialMessage]);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
 
   async function make() {
     setBusy(true);
@@ -141,7 +142,7 @@ export function LinkDialog({
 
   const daysPicker = (
     <div className="field" style={{ maxWidth: 220 }}>
-      <label htmlFor="link-days">Link works for</label>
+      <label htmlFor="link-days">{active ? 'New link works for' : 'Link works for'}</label>
       <select id="link-days" className="select" value={days} onChange={(event) => setDays(Number(event.target.value))}>
         {DAY_CHOICES.map((choice) => (
           <option key={choice} value={choice}>
@@ -154,31 +155,26 @@ export function LinkDialog({
 
   return (
     <Dialog
-      title="Submission link"
+      title="Intern link"
       description={`A private page where ${record.profile.firstName} can fill in their details and upload scans of their requirements. It cannot show any stored file.`}
       onClose={onClose}
       size="wide"
       footer={
         active ? (
           <>
-            <div className="foot-start">
-              <button type="button" className="btn btn-danger-text" onClick={() => setConfirmOff(true)} disabled={busy}>
-                Turn off link
-              </button>
-            </div>
-            <button type="button" className="btn btn-outline" onClick={() => void make()} disabled={busy}>
-              {busy ? 'Working…' : 'Make a new link'}
+            <button type="button" className="btn btn-outline" onClick={onClose}>
+              Done
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={async () => {
-                const ok = await copyText(url, inputRef.current);
-                toast(ok ? 'Link copied. Send it to the intern by email or chat.' : 'Select the link and copy it.', ok ? 'success' : 'info');
+                const ok = await copyText(message, messageRef.current);
+                toast(ok ? 'Message copied. Paste it in Viber, Messenger or a text.' : 'Select the message and copy it.', ok ? 'success' : 'info');
               }}
             >
               <Copy aria-hidden />
-              Copy link
+              Copy message
             </button>
           </>
         ) : (
@@ -202,20 +198,30 @@ export function LinkDialog({
         <>
           <div className="link-share">
             <div className="link-share-main">
-              <div className="link-box">
-                <label className="visually-hidden" htmlFor="link-url">
-                  Submission link
-                </label>
-                <input id="link-url" ref={inputRef} className="input" readOnly value={url} onFocus={(event) => event.target.select()} />
+              <ReminderMessage record={record} text={message} initial={initialMessage} onChange={setMessage} textRef={messageRef} />
+              <div className="field" style={{ marginTop: 14 }}>
+                <label htmlFor="link-url">Or send just the link</label>
+                <div className="link-box">
+                  <input id="link-url" ref={inputRef} className="input" readOnly value={url} onFocus={(event) => event.target.select()} />
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-small"
+                    onClick={async () => {
+                      const ok = await copyText(url, inputRef.current);
+                      toast(ok ? 'Link copied.' : 'Select the link and copy it.', ok ? 'success' : 'info');
+                    }}
+                  >
+                    <Copy aria-hidden />
+                    Copy link
+                  </button>
+                </div>
+                <span className="field-hint">
+                  Works until {formatDateLong(link.expiresAt.slice(0, 10))} · {link.lastUsedAt ? `last opened ${formatTimestamp(link.lastUsedAt)}` : 'not opened yet'}
+                </span>
               </div>
-              <div className="meta-list">
-                <span>Works until {formatDateLong(link.expiresAt.slice(0, 10))}.</span>
-                <span>{link.lastUsedAt ? `Last opened ${formatTimestamp(link.lastUsedAt)}.` : 'Not opened yet.'}</span>
-              </div>
-              <ReminderMessage record={record} url={url} expiresOn={link.expiresAt.slice(0, 10)} />
             </div>
             <figure className="link-qr">
-              <QrCode text={url} label={`QR code for ${record.profile.firstName}'s submission link`} />
+              <QrCode text={url} label={`QR code for ${record.profile.firstName}'s intern link`} />
               <figcaption>Scan with a phone camera to open the link.</figcaption>
               <button
                 type="button"
@@ -236,10 +242,21 @@ export function LinkDialog({
               </span>
             </div>
           ) : null}
-          <div style={{ marginTop: 16 }}>{daysPicker}</div>
-          <p className="field-hint" style={{ marginTop: 6 }}>
-            Making a new link stops the current one from working.
-          </p>
+          <details className="link-options">
+            <summary>Link options</summary>
+            <div className="link-options-body">
+              <p className="field-hint">Make a new link if the old one was shared by mistake or is about to stop working. The current link stops working.</p>
+              <div className="link-options-row">
+                {daysPicker}
+                <button type="button" className="btn btn-outline btn-small" onClick={() => void make()} disabled={busy}>
+                  {busy ? 'Working…' : 'Make a new link'}
+                </button>
+                <button type="button" className="btn btn-danger-text btn-small" onClick={() => setConfirmOff(true)} disabled={busy}>
+                  Turn off link
+                </button>
+              </div>
+            </div>
+          </details>
         </>
       ) : (
         <>
@@ -264,7 +281,17 @@ export function LinkDialog({
 export function HistoryDialog({ record, onClose }: { record: InternRecord; onClose: () => void }) {
   const { result, reload } = useLoad((signal) => api<ActivityEntry[]>(`/interns/${record.id}/activity`, { signal }), [record.id]);
   return (
-    <Dialog title="History" description={record.fullName} size="wide" onClose={onClose}>
+    <Dialog
+      title="History"
+      description={record.fullName}
+      size="wide"
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
       {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
       {result.state === 'loading' ? <p className="field-hint">Loading…</p> : null}
       {result.state === 'ready' ? (

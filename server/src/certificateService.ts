@@ -400,7 +400,7 @@ export async function issueCertificate(ctx: AppContext, id: number, actor: strin
   if (replaced) ctx.files.unlink(replaced.storage_name);
   if (row.intern_id) {
     const info = certificateKindInfo(row.kind);
-    logActivity(ctx.db, row.intern_id, actor, `Saved the ${info.freeHand ? `"${row.award_title}"` : info.label} certificate`);
+    logActivity(ctx.db, row.intern_id, actor, `Issued the ${info.freeHand ? `"${row.award_title}"` : info.label} certificate`);
   }
 }
 

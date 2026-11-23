@@ -13,10 +13,13 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   - **Physical copy**: a "Received" box for the signed paper filed in the HR cabinet.
 
   Each item shows its status: Complete, Physical copy pending, Scanned copy pending or Not submitted. There are no
-  "date received" fields. Upload times are recorded automatically.
+  "date received" fields. Upload times are recorded automatically. **Upload several** (or dropping several files on the
+  checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to check before
+  uploading.
 - **Intern list**:
-  - Summary tiles that double as one-click filters (requirements pending, physical copies to collect, ending within
-    30 days).
+  - A **Needs attention** panel, most urgent first: finished interns without a certificate, paper copies to collect,
+    missing scans, intern links about to stop, interns behind on hours, and internships ending within 30 days. Each
+    line names the interns and opens the matching filter.
   - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
     school, department and archived.
   - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
@@ -26,6 +29,12 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
   intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
   minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+- **School directory** (the **Schools** tab): each school's OJT coordinator, email, phone, office address and notes, with
+  the school's interns. Interns are linked by the school name on their profile (capital letters and extra spaces don't
+  matter), and the coordinator shows on the intern's record and print sheet. Schools that interns list but that have no
+  details yet are flagged. Renaming a school updates its interns' profiles.
+- **Search everything**: press Ctrl+K (or Search at the top) to jump to an intern (by name, employee ID, school or
+  course), a school or coordinator, a certificate, or a page.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
   with the link, and shows a QR code the intern can scan (also saved as an image for printing).
 - **Easy to use**: a "How it works" guide on first visit (Help reopens it), "?" tips that explain statuses, a Larger
@@ -46,7 +55,7 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   They are made from the intern's record or from the **Certificates** page, which lists every certificate with filters
   (for example "finished, not issued yet"). In the editor the text fills itself in from the profile and Settings,
   including he/she wording from the intern's pronouns. HR can click any text to change it, make words bold, see the
-  result live on the template, download the PDF, and save it to the record. For the Certificate of Completion, a signed
+  result live on the template, download the PDF, and issue it (save it to the record). For the Certificate of Completion, a signed
   scan can be uploaded instead. The editor also has Undo/Redo (Ctrl+Z / Ctrl+Y) and zoom.
 
   Working with several at once:
@@ -54,7 +63,7 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
     event (e.g. next year's "Mr. Valentine").
   - **New certificate → Several interns** starts the same certificate for many interns in one go ("Tick finished
     interns" for Certificates of Completion).
-  - On the Certificates page, tick rows to **Prepare** them, **Save** them to the records (any that still need a detail
+  - On the Certificates page, tick rows to **Prepare** them, **Issue** them (any that still need a detail
     are listed), or **Download** them as one ZIP.
 - **Signature pictures**: admins can upload each signatory's signature in Settings (a PNG with a clear background is
   best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
@@ -67,8 +76,9 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   are kept on the profile; each intern's Employee ID is unique and is how the attendance connection will find them.
 - **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
   screens. Columns stack on tablets, and tables turn into cards on phones.
-- **Intern submission links**: HR can send an intern a private link. The intern opens a phone-friendly page to fill in
-  their own details and upload their requirement scans. A link reaches only that intern's record, never shows any stored
+- **Intern links**: HR can send an intern a private link (the **Intern link** button on their record). The intern opens a phone-friendly page to fill in
+  their own details and upload their requirement scans. On a phone, **Take photos** snaps each page of a paper document
+  and sends them as one PDF (up to 10 pages). A link reaches only that intern's record, never shows any stored
   file, expires on a set date, and HR can turn it off at any time.
 - **History**: every record keeps a log of who uploaded, ticked or changed what, and when.
 
@@ -118,7 +128,7 @@ npm run build
 npm start         # http://localhost:4310, and http://<this-PC's-IP>:4310 on the office network
 ```
 
-1. In **Settings → Intern submission links**, set the link address to this PC's network address. The page lists the
+1. In **Settings → IT setup → Intern link address**, set the link address to this PC's network address. The page lists the
    addresses it can see. Without it, links start with `localhost` and only open on that PC.
 2. Allow port 4310 through Windows Firewall for the private network.
 3. To keep it running after sign-out or a restart, start `npm start` from Task Scheduler at startup, or install it as a

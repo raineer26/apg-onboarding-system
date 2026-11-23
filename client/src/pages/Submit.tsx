@@ -1,4 +1,4 @@
-import { CircleCheck, Info, Upload } from 'lucide-react';
+import { Camera, CircleCheck, Info, Upload } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
@@ -22,13 +22,13 @@ const FIELDS: { key: InternEditableField; span?: 2 | 3; type?: string; autoCompl
   { key: 'lastName', autoComplete: 'family-name', required: true },
   { key: 'suffix', autoComplete: 'honorific-suffix' },
   { key: 'email', type: 'email', autoComplete: 'email' },
-  { key: 'phone', type: 'tel', autoComplete: 'tel' },
+  { key: 'phone', type: 'tel', autoComplete: 'tel', required: true },
   { key: 'gender', type: 'gender', autoComplete: 'off' },
   { key: 'address', span: 2, autoComplete: 'street-address' },
-  { key: 'emergencyContactName', span: 2, autoComplete: 'off' },
+  { key: 'emergencyContactName', span: 2, autoComplete: 'off', required: true },
   { key: 'emergencyContactPhone', type: 'tel', autoComplete: 'off' },
-  { key: 'school', span: 2, autoComplete: 'organization' },
-  { key: 'course', autoComplete: 'off' },
+  { key: 'school', span: 3, autoComplete: 'organization', required: true },
+  { key: 'course', span: 3, autoComplete: 'off', required: true },
 ];
 
 function RequirementUpload({
@@ -46,6 +46,43 @@ function RequirementUpload({
   const inputRef = useRef<HTMLInputElement>(null);
   const [variant, setVariant] = useState(item.variant ?? def.variants?.[0]?.value ?? '');
   const [busy, setBusy] = useState(false);
+  // Photos of a paper document, one per page, sent together as one PDF.
+  const [pages, setPages] = useState<{ blob: Blob; url: string }[]>([]);
+  const cameraRef = useRef<HTMLInputElement>(null);
+
+  async function addPhotos(files: File[]) {
+    for (const file of files) {
+      try {
+        const blob = await shrinkPhoto(file);
+        setPages((current) => [...current, { blob, url: URL.createObjectURL(blob) }]);
+      } catch {
+        toast(`${file.name} could not be read as a photo.`, 'error');
+      }
+    }
+  }
+
+  function clearPages() {
+    setPages((current) => {
+      current.forEach((page) => URL.revokeObjectURL(page.url));
+      return [];
+    });
+  }
+
+  async function sendPages() {
+    setBusy(true);
+    const form = new FormData();
+    pages.forEach((page, index) => form.append('photos', page.blob, `page-${index + 1}.jpg`));
+    if (def.variants && variant) form.append('variant', variant);
+    try {
+      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/photos`, { method: 'PUT', form, quiet401: true }));
+      toast(`${def.label} sent to HR as one PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+      clearPages();
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function upload(file: File) {
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -99,8 +136,25 @@ function RequirementUpload({
         ) : null}
         <button type="button" className="btn btn-outline" onClick={() => inputRef.current?.click()} disabled={busy}>
           <Upload aria-hidden />
-          {busy ? 'Uploading…' : sent ? 'Send a new file' : 'Upload'}
+          {busy ? 'Uploading…' : sent ? 'Send a new file' : 'Upload a file'}
         </button>
+        <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy}>
+          <Camera aria-hidden />
+          {pages.length ? 'Add a page' : 'Take photos'}
+        </button>
+        <input
+          ref={cameraRef}
+          type="file"
+          hidden
+          accept="image/*"
+          capture="environment"
+          multiple
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = '';
+            if (files.length) void addPhotos(files);
+          }}
+        />
         <input
           ref={inputRef}
           type="file"
@@ -113,8 +167,65 @@ function RequirementUpload({
           }}
         />
       </div>
+      {pages.length ? (
+        <div className="photo-pages">
+          <p className="hint">
+            {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready. Take a photo of each page, then send them together.
+          </p>
+          <ol className="photo-thumbs">
+            {pages.map((page, index) => (
+              <li key={page.url}>
+                <img src={page.url} alt={`Page ${index + 1}`} />
+                <button
+                  type="button"
+                  className="photo-remove"
+                  aria-label={`Remove page ${index + 1}`}
+                  onClick={() =>
+                    setPages((current) => {
+                      URL.revokeObjectURL(current[index].url);
+                      return current.filter((_, i) => i !== index);
+                    })
+                  }
+                  disabled={busy}
+                >
+                  ×
+                </button>
+                <span>Page {index + 1}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="photo-actions">
+            <button type="button" className="btn btn-text" onClick={clearPages} disabled={busy}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void sendPages()} disabled={busy}>
+              {busy ? 'Sending…' : `Send as one PDF`}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** Makes a phone photo smaller (longest side 1800px, JPEG) so it uploads quickly and fits in the PDF. */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('empty'))), 'image/jpeg', 0.82),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** The page an intern opens from their private link. Phones first. */

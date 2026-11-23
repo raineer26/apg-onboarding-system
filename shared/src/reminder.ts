@@ -20,6 +20,11 @@ export interface ReminderInput {
   linkExpiresOn?: string | null;
 }
 
+/** Profile details still empty that the intern can fill in on their page. */
+export function missingDetails(profile: ReminderInput['profile']): string[] {
+  return DETAIL_FIELDS.filter((field) => !String(profile[field.key] ?? '').trim()).map((field) => field.label);
+}
+
 /** What the intern still owes HR, one line each. Empty when everything is in. */
 export function missingItems(requirements: readonly RequirementState[]): string[] {
   const lines: string[] = [];
@@ -39,7 +44,7 @@ export function missingItems(requirements: readonly RequirementState[]): string[
 /** A ready-to-send chat or text message listing what is still missing. HR can edit it before sending. */
 export function reminderMessage({ profile, requirements, url, linkExpiresOn }: ReminderInput): string {
   const items = missingItems(requirements);
-  const details = DETAIL_FIELDS.filter((field) => !String(profile[field.key] ?? '').trim()).map((field) => field.label);
+  const details = missingDetails(profile);
   const name = profile.firstName.trim() || 'there';
   const lines: string[] = [];
   if (items.length === 0 && details.length === 0) {

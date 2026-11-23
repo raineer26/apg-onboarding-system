@@ -300,8 +300,8 @@ export function SettingsPage() {
   const { user: me, setSettings } = useSession();
   const isAdmin = me.role === 'admin';
   const toast = useToast();
-  const settingsLoad = useLoad((signal) => api<{ settings: AppSettings; lanAddresses: string[] }>('/settings', { signal }), []);
-  const usersLoad = useLoad((signal) => api<HrUser[]>('/users', { signal }), []);
+  const settingsLoad = useLoad((signal) => api<{ settings: AppSettings; lanAddresses: string[] }>('/settings', { signal }), [], 'settings');
+  const usersLoad = useLoad((signal) => api<HrUser[]>('/users', { signal }), [], 'users');
   const [values, setValues] = useState<AppSettings | null>(null);
   const [error, setError] = useState<FieldError>(null);
   const [saving, setSaving] = useState(false);
@@ -333,6 +333,7 @@ export function SettingsPage() {
     try {
       const data = await api<{ settings: AppSettings }>('/settings', { method: 'PUT', body: values });
       setValues(data.settings);
+      setSaved(data.settings);
       setSettings(data.settings);
       toast('Settings saved.');
     } catch (err) {
@@ -344,20 +345,44 @@ export function SettingsPage() {
 
   const lanAddresses = settingsLoad.result.state === 'ready' ? settingsLoad.result.data.lanAddresses : [];
 
+  // What is saved, to show "Save changes" only where something was changed. Signature pictures save on their own.
+  const comparable = (settings: AppSettings) =>
+    JSON.stringify({ ...settings, signatories: settings.signatories.map((item) => ({ key: item.key, name: item.name, role: item.role })) });
+  const [saved, setSaved] = useState<AppSettings | null>(null);
+  useEffect(() => {
+    if (settingsLoad.result.state === 'ready') setSaved(settingsLoad.result.data.settings);
+  }, [settingsLoad.result]);
+  const changed = (pick: (settings: AppSettings) => unknown) =>
+    Boolean(isAdmin && values && saved && JSON.stringify(pick(values)) !== JSON.stringify(pick(saved)));
+  const dirty = Boolean(isAdmin && values && saved && comparable(values) !== comparable(saved));
+  const detailsChanged = changed((settings) => [settings.companyName, settings.companyAddress]);
+  const signatoriesChanged = changed((settings) => settings.signatories.map((item) => [item.key, item.name, item.role]));
+  const linkChanged = changed((settings) => settings.linkBaseUrl);
+  const saveBar = (show: boolean) =>
+    show ? (
+      <div className="panel-save">
+        <span>Not saved yet</span>
+        <button type="submit" form="settings-form" className="btn btn-primary btn-small" disabled={saving}>
+          <Save aria-hidden />
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+      </div>
+    ) : null;
+
   return (
     <Shell
       kicker="Settings"
       title="Settings"
-      description="Certificate details and signatories, the intern link address, HR accounts and backups."
+      description="Certificate details, signatories, HR accounts, and IT setup."
       toolbar={
-        isAdmin ? (
-          <button type="submit" form="settings-form" className="btn btn-primary" disabled={!values || saving}>
+        dirty ? (
+          <button type="submit" form="settings-form" className="btn btn-primary" disabled={saving}>
             <Save aria-hidden />
-            {saving ? 'Saving…' : 'Save settings'}
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         ) : null
       }
-      toolbarNote={isAdmin ? null : 'You can look at the settings. Only an admin can change them.'}
+      toolbarNote={isAdmin ? (dirty ? 'You have changes that are not saved yet.' : null) : 'You can look at the settings. Only an admin can change them.'}
     >
       <div className="settings-grid">
         <div>
@@ -384,6 +409,7 @@ export function SettingsPage() {
                     />
                   </div>
                 </div>
+                {saveBar(detailsChanged)}
               </section>
               <section className="panel" aria-labelledby="signatory-settings">
                 <div className="panel-head">
@@ -472,9 +498,10 @@ export function SettingsPage() {
                   <span className="field-hint">
                     {values.signatories.length >= MAX_SIGNATORIES
                       ? `The list is full (${MAX_SIGNATORIES}).`
-                      : 'Added people appear, unticked, in every certificate. Press Save settings to keep changes. Signature pictures save at once.'}
+                      : 'Added people appear, unticked, in every certificate. Press Save changes to keep new names and roles; signature pictures save at once.'}
                   </span>
                 </div>
+                {saveBar(signatoriesChanged)}
               </section>
               </fieldset>
               {error && !error.field ? (
@@ -489,33 +516,6 @@ export function SettingsPage() {
         </div>
 
         <div>
-          {values ? (
-            <fieldset className="plain-fieldset" disabled={!isAdmin}>
-            <section className="panel" aria-labelledby="link-settings">
-              <div className="panel-head">
-                <h2 id="link-settings">Intern submission links</h2>
-              </div>
-              <SettingsInput
-                name="linkBaseUrl"
-                values={values}
-                error={error}
-                onChange={update}
-                placeholder={window.location.origin}
-                hint="The address interns' devices use to reach this system. Leave empty to use the address in your browser."
-              />
-              {lanAddresses.length ? (
-                <div className="suggestions">
-                  <span className="field-hint">This computer on the office network:</span>
-                  {lanAddresses.map((address) => (
-                    <button key={address} type="button" className="btn btn-text btn-small" onClick={() => update('linkBaseUrl', address)}>
-                      {address}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </section>
-            </fieldset>
-          ) : null}
           <section className="panel" aria-labelledby="accounts-heading">
             <div className="panel-head">
               <div>
@@ -595,7 +595,6 @@ export function SettingsPage() {
               </ul>
             ) : null}
           </section>
-          {isAdmin ? <BackupPanel /> : null}
           <section className="panel" aria-labelledby="activity-heading">
             <div className="panel-head">
               <div>
@@ -608,8 +607,44 @@ export function SettingsPage() {
               </Link>
             </div>
           </section>
+          <p className="settings-group-label">IT setup</p>
+          {values ? (
+            <fieldset className="plain-fieldset" disabled={!isAdmin}>
+            <section className="panel" aria-labelledby="link-settings">
+              <div className="panel-head">
+                <h2 id="link-settings">Intern link address</h2>
+              </div>
+              <SettingsInput
+                name="linkBaseUrl"
+                values={values}
+                error={error}
+                onChange={update}
+                placeholder={window.location.origin}
+                hint="The address interns' devices use to reach this system. Leave empty to use the address in your browser."
+              />
+              {lanAddresses.length ? (
+                <div className="suggestions">
+                  <span className="field-hint">This computer on the office network:</span>
+                  {lanAddresses.map((address) => (
+                    <button key={address} type="button" className="btn btn-text btn-small" onClick={() => update('linkBaseUrl', address)}>
+                      {address}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {saveBar(linkChanged)}
+            </section>
+            </fieldset>
+          ) : null}
         </div>
       </div>
+
+      {isAdmin ? (
+        <section className="settings-wide" aria-label="Backups">
+          <p className="settings-group-label">Backups and data</p>
+          <BackupPanel />
+        </section>
+      ) : null}
 
       {dialog?.kind === 'add' || dialog?.kind === 'reset' ? (
         <AccountDialog

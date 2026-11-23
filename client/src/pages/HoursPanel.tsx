@@ -146,7 +146,7 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
         <HoursTile icon={<TrendingUp />} tone="amber" value={formatHoursMinutes(progress.remaining)} label="Remaining" />
         <HoursTile
           icon={<CalendarDays />}
-          tone="violet"
+          tone="gold"
           value={progress.percent === null ? '—' : `${progress.percent.toFixed(1)}%`}
           label="Progress"
         />
@@ -191,7 +191,7 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
           <span>{formatHoursMinutes(progress.remaining)} remaining</span>
         </div>
         <p className="hours-dates tabular">
-          {progress.startDate ? formatDateShort(progress.startDate) : 'No start date'} —{' '}
+          {progress.startDate ? formatDateShort(progress.startDate) : 'No start date'} –{' '}
           {progress.endDate ? formatDateShort(progress.endDate) : 'no end date'}
         </p>
         <p className="hours-pace">{pace}</p>

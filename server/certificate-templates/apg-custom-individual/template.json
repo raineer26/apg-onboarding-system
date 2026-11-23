@@ -3,7 +3,7 @@
   "name": "Individual award",
   "kind": "custom",
   "default": true,
-  "description": "Like Best in Listing: an award title, one person's name and a citation. For example \"Mr. Valentine\".",
+  "description": "For one person: the award title, their name and a few lines about why. For example \"Mr. Valentine\".",
   "width": 842,
   "height": 595,
   "background": "../apg-artwork/award.jpg",

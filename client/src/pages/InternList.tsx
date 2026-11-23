@@ -1,14 +1,10 @@
 import {
   ArrowDown,
   ArrowUp,
-  CalendarClock,
-  ClipboardList,
   Download,
-  FileWarning,
   Plus,
   Search,
   SlidersHorizontal,
-  Users,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,12 +17,14 @@ import {
   type RequirementCell,
   formatDateShort,
   formatHoursCompact,
+  hoursProgress,
   monthName,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
-import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, StatTile, formatTimestampDate, useLoad } from '../components/ui.tsx';
+import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
 import { GuideCard } from '../components/Guide.tsx';
+import { AttentionPanel } from './AttentionPanel.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
@@ -50,26 +48,26 @@ const DEFAULTS = {
 type Filters = typeof DEFAULTS;
 
 const INTERNSHIP_OPTIONS: { value: string; label: string }[] = [
-  { value: 'any', label: 'Any internship status' },
+  { value: 'any', label: 'Any' },
   { value: 'ongoing', label: 'Ongoing' },
   { value: 'ending', label: 'Ending within 30 days' },
+  { value: 'behind', label: 'Behind on hours' },
   { value: 'upcoming', label: 'Upcoming' },
   { value: 'finished', label: 'Finished' },
   { value: 'not_scheduled', label: 'No dates yet' },
 ];
 
 const REQUIREMENT_OPTIONS: { value: string; label: string }[] = [
-  { value: 'any', label: 'Any requirements' },
-  { value: 'pending', label: 'Requirements pending' },
-  { value: 'complete', label: 'Requirements complete' },
-  { value: 'scan', label: 'Scanned copies pending' },
-  { value: 'physical', label: 'Physical copies pending' },
-  ...REQUIREMENTS.map((item) => ({ value: `missing:${item.key}`, label: `Missing: ${item.label}` })),
+  { value: 'any', label: 'Any' },
+  { value: 'pending', label: 'Something still missing' },
+  { value: 'complete', label: 'All complete' },
+  { value: 'scan', label: 'Waiting for a scanned copy' },
+  { value: 'physical', label: 'Waiting for a paper copy' },
 ];
 
 const SHOW_OPTIONS = [
-  { value: 'current', label: 'Current interns' },
-  { value: 'archived', label: 'Archived' },
+  { value: 'current', label: 'Current only' },
+  { value: 'archived', label: 'Archived only' },
   { value: 'all', label: 'Current and archived' },
 ];
 
@@ -97,6 +95,10 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   if (f.show === 'archived' && !intern.archived) return false;
   if (f.internship === 'ending') {
     if (!endingSoon(intern, today)) return false;
+  } else if (f.internship === 'behind') {
+    if (intern.internshipStatus !== 'ongoing') return false;
+    const progress = hoursProgress(intern, today);
+    if (progress.percent === null || progress.calendarPercent === null || progress.percent + 5 >= progress.calendarPercent) return false;
   } else if (f.internship !== 'any' && intern.internshipStatus !== f.internship) return false;
   const done = intern.requirementsComplete === intern.requirementsTotal;
   if (f.req === 'complete' && !done) return false;
@@ -190,6 +192,7 @@ function CopyMarks({ cell }: { cell: RequirementCell }) {
   return (
     <span className="copy-marks" title={title}>
       <span className={`copy-mark ${cell.scan ? 'is-done' : 'is-missing'}`}>
+        <span aria-hidden>{cell.scan ? '✓' : '✗'}</span>
         <span className="visually-hidden">Scanned copy </span>Scan
         <span className="visually-hidden">{cell.scan ? ' stored' : ' missing'}</span>
       </span>
@@ -199,6 +202,7 @@ function CopyMarks({ cell }: { cell: RequirementCell }) {
         </span>
       ) : (
         <span className={`copy-mark ${cell.physical ? 'is-done' : 'is-missing'}`}>
+          <span aria-hidden>{cell.physical ? '✓' : '✗'}</span>
           <span className="visually-hidden">Physical copy </span>Paper
           <span className="visually-hidden">{cell.physical ? ' received' : ' missing'}</span>
         </span>
@@ -269,7 +273,7 @@ export function InternList() {
   const [adding, setAdding] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const { result, reload } = useLoad((signal) => api<InternSummary[]>('/interns', { signal }), []);
+  const { result, reload } = useLoad((signal) => api<InternSummary[]>('/interns', { signal }), [], 'interns');
   const today = todayIso();
 
   // "/" jumps to the search box, as on most sites.
@@ -289,14 +293,6 @@ export function InternList() {
   const current = useMemo(() => interns.filter((intern) => !intern.archived), [interns]);
   const schools = useMemo(() => [...new Set(interns.map((intern) => intern.school).filter(Boolean))].sort(), [interns]);
   const departments = useMemo(() => [...new Set(interns.map((intern) => intern.department).filter(Boolean))].sort(), [interns]);
-
-  const stats = useMemo(() => {
-    const pending = current.filter((intern) => intern.requirementsComplete < intern.requirementsTotal).length;
-    const physicalCells = current.flatMap((intern) => intern.requirements.filter((cell) => cell.physical === false));
-    const physicalInterns = current.filter((intern) => intern.requirements.some((cell) => cell.physical === false)).length;
-    const ending = current.filter((intern) => endingSoon(intern, today)).length;
-    return { pending, physical: physicalCells.length, physicalInterns, ending };
-  }, [current, today]);
 
   const visible = useMemo(() => {
     const rows = interns.filter((intern) => matches(intern, filters, today));
@@ -368,44 +364,18 @@ export function InternList() {
       <GuideCard />
 
       {result.state === 'ready' ? (
-        <div className="stat-row">
-          <StatTile
-            icon={<Users aria-hidden />}
-            label="Current interns"
-            value={current.length}
-            sub="Show everyone"
-            active={!filtered}
-            onClick={() => quick({})}
-          />
-          <StatTile
-            icon={<ClipboardList aria-hidden />}
-            label="Requirements pending"
-            value={stats.pending}
-            tone={stats.pending ? 'warning' : 'success'}
-            sub={stats.pending ? `of ${current.length} interns` : 'Everyone is complete'}
-            active={filters.req === 'pending' && chips.length === 1}
-            onClick={() => quick({ req: 'pending' })}
-          />
-          <StatTile
-            icon={<FileWarning aria-hidden />}
-            label="Physical copies to collect"
-            value={stats.physical}
-            tone={stats.physical ? 'warning' : 'success'}
-            sub={stats.physicalInterns ? `Signed papers from ${stats.physicalInterns} intern${stats.physicalInterns === 1 ? '' : 's'}` : 'All papers are in'}
-            active={filters.req === 'physical' && chips.length === 1}
-            onClick={() => quick({ req: 'physical' })}
-          />
-          <StatTile
-            icon={<CalendarClock aria-hidden />}
-            label="Ending within 30 days"
-            value={stats.ending}
-            sub="Prepare their certificates"
-            active={filters.internship === 'ending' && chips.length === 1}
-            onClick={() => quick({ internship: 'ending' })}
-          />
-        </div>
+        <AttentionPanel
+          version={interns}
+          onAction={(key) => {
+            if (key === 'certificate') navigate('/certificates?kind=completion&status=ready');
+            else if (key === 'physical') quick({ req: 'physical' });
+            else if (key === 'scan') quick({ req: 'scan' });
+            else if (key === 'behind') quick({ internship: 'behind' });
+            else if (key === 'ending') quick({ internship: 'ending' });
+            document.querySelector('.filter-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
       ) : null}
-
       <section className={`filter-bar${filtersOpen ? ' is-open' : ''}`} aria-label="Search and filters">
         <div className="filter-row">
           <label className="search">
@@ -460,7 +430,7 @@ export function InternList() {
               onChange={(value) => update({ dept: value })}
               options={[{ value: '', label: 'Any department' }, ...departments.map((dept) => ({ value: dept, label: dept }))]}
             />
-            <FilterSelect label="Show" value={filters.show} onChange={(value) => update({ show: value })} options={SHOW_OPTIONS} />
+            <FilterSelect label="Records" value={filters.show} onChange={(value) => update({ show: value })} options={SHOW_OPTIONS} />
             <FilterSelect label="Group by" value={filters.group} onChange={(value) => update({ group: value })} options={GROUP_OPTIONS} />
           </div>
         ) : null}
@@ -673,7 +643,7 @@ function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void
 function ChecklistRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void }) {
   return (
     <tr className="is-link" onClick={onOpen}>
-      <NameCell intern={intern}>{intern.department || intern.school || ''}</NameCell>
+      <NameCell intern={intern} />
       {REQUIREMENTS.map((item) => (
         <td key={item.key} data-label={item.shortLabel}>
           <CopyMarks cell={intern.requirements.find((cell) => cell.key === item.key)!} />

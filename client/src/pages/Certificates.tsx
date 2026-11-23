@@ -48,6 +48,7 @@ function useCertificateData() {
       return { interns, certificates };
     },
     [],
+    'certificates-page',
   );
 }
 
@@ -64,13 +65,13 @@ interface BatchSaveResult {
   error?: string;
 }
 
-/** After "Save to records": which ones were saved, and what the others still need. */
+/** After "Issue": which ones were issued, and what the others still need. */
 function SaveResultsDialog({ results, onClose, onOpen }: { results: BatchSaveResult[]; onClose: () => void; onOpen: (id: number) => void }) {
   const saved = results.filter((item) => item.ok).length;
   const failed = results.filter((item) => !item.ok);
   return (
     <Dialog
-      title={`Saved ${saved} of ${results.length}`}
+      title={`Issued ${saved} of ${results.length}`}
       description="These still need a detail before they can be saved. Open each one to fix it."
       onClose={onClose}
       footer={
@@ -243,7 +244,7 @@ export function CertificatesPage() {
     try {
       const result = await api<{ created: number }>('/certificates/batch', { method: 'POST', body: { kind: 'completion', internIds: toPrepare } });
       reload();
-      toast(`${result.created} ${result.created === 1 ? 'certificate' : 'certificates'} prepared. Check each one, then save them to the records.`);
+      toast(`${result.created} ${result.created === 1 ? 'certificate' : 'certificates'} prepared. Check each one, then issue them.`);
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -258,7 +259,7 @@ export function CertificatesPage() {
       reload();
       const failed = results.filter((item) => !item.ok);
       if (failed.length) setSaveResults(results);
-      else toast(`${results.length} ${results.length === 1 ? 'certificate' : 'certificates'} saved to the records.`);
+      else toast(`${results.length} ${results.length === 1 ? 'certificate' : 'certificates'} issued.`);
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -312,14 +313,14 @@ export function CertificatesPage() {
       : [
           { value: 'any', label: 'Any status' },
           { value: 'draft', label: 'Draft' },
-          { value: 'issued', label: 'Saved to record' },
+          { value: 'issued', label: 'Issued' },
         ];
 
   return (
     <Shell
       kicker="Certificates"
       title="Certificates"
-      description="Certificates of Completion and awards for every intern. Open one to edit its text and save the PDF."
+      description="Certificates of Completion and awards for every intern. Open one to check its text and issue it."
       toolbar={
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Plus aria-hidden />
@@ -355,7 +356,7 @@ export function CertificatesPage() {
               icon={<FilePen aria-hidden />}
               label="Drafts"
               value={completionStats.drafts}
-              sub="Started in the editor, not saved yet"
+              sub="Started in the editor, not issued yet"
               active={filters.status === 'draft'}
               onClick={() => update({ status: filters.status === 'draft' ? 'any' : 'draft' })}
             />
@@ -364,15 +365,15 @@ export function CertificatesPage() {
               label="Issued"
               value={completionStats.issued}
               tone="success"
-              sub="Saved to the record or signed copy uploaded"
+              sub="In the intern's record (from the editor or a signed copy)"
               active={filters.status === 'issued'}
               onClick={() => update({ status: filters.status === 'issued' ? 'any' : 'issued' })}
             />
           </div>
         ) : (
           <div className="stat-row is-three">
-            <StatTile icon={<Award aria-hidden />} label="Saved" value={awardStats.saved} tone="success" sub={freeHand ? 'Custom certificates with a saved PDF' : `${info.label} certificates in interns' records`} active={filters.status === 'issued'} onClick={() => update({ status: filters.status === 'issued' ? 'any' : 'issued' })} />
-            <StatTile icon={<FilePen aria-hidden />} label="Drafts" value={awardStats.drafts} sub="Started in the editor, not saved yet" active={filters.status === 'draft'} onClick={() => update({ status: filters.status === 'draft' ? 'any' : 'draft' })} />
+            <StatTile icon={<Award aria-hidden />} label="Issued" value={awardStats.saved} tone="success" sub={freeHand ? 'Custom certificates issued as a PDF' : `${info.label} certificates in interns' records`} active={filters.status === 'issued'} onClick={() => update({ status: filters.status === 'issued' ? 'any' : 'issued' })} />
+            <StatTile icon={<FilePen aria-hidden />} label="Drafts" value={awardStats.drafts} sub="Started in the editor, not issued yet" active={filters.status === 'draft'} onClick={() => update({ status: filters.status === 'draft' ? 'any' : 'draft' })} />
             <StatTile icon={<FileBadge aria-hidden />} label={freeHand ? 'Awards and events' : 'Award periods'} value={periods.length} sub={periods[0] ? `Latest: ${periods[0]}` : 'None yet'} />
           </div>
         )
@@ -423,7 +424,7 @@ export function CertificatesPage() {
           {toSave.length ? (
             <button type="button" className="btn btn-outline btn-small" onClick={() => void saveSelected()} disabled={working !== null}>
               <Save aria-hidden />
-              {working === 'save' ? 'Saving…' : `Save ${toSave.length} to records`}
+              {working === 'save' ? 'Issuing…' : `Issue ${toSave.length}`}
             </button>
           ) : null}
           {selectedCertificates.length ? (
@@ -449,7 +450,7 @@ export function CertificatesPage() {
                 <th scope="col">Intern</th>
                 <th scope="col">Internship</th>
                 <th scope="col">OJT hours</th>
-                <th scope="col">Certificate</th>
+                <th scope="col">Status</th>
                 <th scope="col" className="col-actions">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -482,7 +483,7 @@ export function CertificatesPage() {
                     <CertificateStatusText status={row.status} />
                     <span className="cell-sub">
                       {row.certificate?.file
-                        ? `Saved ${formatTimestampDate(row.certificate.file.uploadedAt)}`
+                        ? `Issued ${formatTimestampDate(row.certificate.file.uploadedAt)}`
                         : row.certificate
                           ? `Edited ${formatTimestampDate(row.certificate.updatedAt)}`
                           : row.intern.internshipStatus === 'finished'
@@ -527,7 +528,7 @@ export function CertificatesPage() {
                 <th scope="col">{freeHand ? 'Given to' : 'Intern'}</th>
                 <th scope="col">{freeHand ? 'Award or event' : 'Award period'}</th>
                 <th scope="col">Status</th>
-                <th scope="col">Issue date</th>
+                <th scope="col">Date given</th>
                 <th scope="col" className="col-actions">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -559,7 +560,7 @@ export function CertificatesPage() {
                     <td data-label="Status">
                       <CertificateStatusText status={item.status} />
                     </td>
-                    <td className="tabular" data-label="Issue date">
+                    <td className="tabular" data-label="Date given">
                       {formatDateShort(item.issueDate)}
                     </td>
                     <td className="col-actions">

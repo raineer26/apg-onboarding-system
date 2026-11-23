@@ -123,7 +123,7 @@ export function storeIssuedDocument(
     ctx.db,
     internId,
     actor,
-    source === 'generated' ? `Issued the ${label} from the certificate editor` : `Uploaded the ${label}: ${fileName}`,
+    source === 'generated' ? `Issued the ${label}` : `Uploaded the ${label}: ${fileName}`,
   );
 }
 
@@ -156,5 +156,5 @@ export function deleteIntern(ctx: AppContext, internId: number, actor: string, n
     run(ctx.db, 'DELETE FROM interns WHERE id = :id', { id: internId });
   });
   for (const file of files) ctx.files.unlink(file.storage_name);
-  logActivity(ctx.db, null, actor, `Deleted the intern record of ${name} and its ${files.length} file(s)`);
+  logActivity(ctx.db, null, actor, `Deleted the intern record of ${name}${files.length ? ` and its ${files.length} ${files.length === 1 ? 'file' : 'files'}` : ''}`);
 }

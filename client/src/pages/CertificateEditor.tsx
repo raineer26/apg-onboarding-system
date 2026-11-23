@@ -1,6 +1,6 @@
 import {
-  ArrowDown,
-  ArrowUp,
+  ArrowLeft,
+  ArrowRight,
   Bold,
   ChevronDown,
   Copy,
@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type CertificateEditorData,
   type CertificateField,
@@ -41,6 +41,7 @@ import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { LockedField } from '../components/LockedField.tsx';
+import { RichTextBox, boldSelection } from '../components/RichTextBox.tsx';
 import { CertificateStatusText, LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link, useRouter } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -142,24 +143,6 @@ function Section({ title, hint, children, defaultOpen = true }: { title: string;
   );
 }
 
-/** Wraps the selected words in **…** so they print in bold (or removes the markers if they are there). */
-function toggleBold(element: HTMLTextAreaElement | HTMLInputElement, onChange: (value: string) => void) {
-  const { value } = element;
-  const start = element.selectionStart ?? 0;
-  const end = element.selectionEnd ?? 0;
-  if (start === end) return;
-  const selected = value.slice(start, end);
-  const wrapped = value.slice(Math.max(0, start - 2), start) === '**' && value.slice(end, end + 2) === '**';
-  const next = wrapped
-    ? value.slice(0, start - 2) + selected + value.slice(end + 2)
-    : value.slice(0, start) + `**${selected}**` + value.slice(end);
-  onChange(next);
-  requestAnimationFrame(() => {
-    element.focus();
-    const offset = wrapped ? -2 : 2;
-    element.setSelectionRange(start + offset, end + offset);
-  });
-}
 
 /** "Add signatory" under the list: a short form for a name and role, without going to Settings. */
 function AddSignatory({ canKeep, onAdd }: { canKeep: boolean; onAdd: (entry: { name: string; role: string; keep: boolean }) => Promise<void> }) {
@@ -399,6 +382,27 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
 
   const [zoom, setZoom] = useState(1);
 
+  // The editor fills the window below the header, so the whole certificate and the side panel fit without the page
+  // scrolling (also on a 150% laptop). The room left is measured and handed to the CSS.
+  const layoutRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = layoutRef.current;
+    if (!element) return;
+    const update = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      element.style.setProperty('--avail', `${Math.max(420, Math.round(window.innerHeight - top - 34))}px`);
+    };
+    update();
+    window.addEventListener('resize', update);
+    const observer = new ResizeObserver(update);
+    const header = document.querySelector('.app-header');
+    if (header) observer.observe(header);
+    return () => {
+      window.removeEventListener('resize', update);
+      observer.disconnect();
+    };
+  }, []);
+
   async function saveNow(): Promise<boolean> {
     const snapshot = latestDraft.current;
     if (snapshot === savedDraft.current) return true;
@@ -511,7 +515,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       savedDraft.current = latestDraft.current;
       setSaveState('saved');
       setData(fresh);
-      toast(certificate.internId ? `Saved to ${data.recipientName}'s record.` : 'Certificate saved.');
+      toast(certificate.internId ? `Issued and saved to ${data.recipientName}'s record.` : 'Certificate issued.');
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -533,28 +537,19 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
     const multi = (field.maxLines ?? 1) > 1;
     const gaps = edited ? [] : missingTokens(field.source, values);
     const overflow = overflowing.includes(field.key);
-    const common = {
-      id: `cf-${field.key}`,
-      value: texts[field.key] ?? '',
-      onFocus: () => setSelected(field.key),
-      'aria-invalid': overflow || undefined,
-    };
     return (
       <div key={field.key} className={`cert-field-item${selected === field.key ? ' is-selected' : ''}`}>
         <div className="cert-field-top">
-          <label htmlFor={`cf-${field.key}`}>{field.label}</label>
+          <span className="cert-field-label" id={`cf-${field.key}-label`}>{field.label}</span>
           <span className="cert-field-tools">
             {multi ? (
               <button
                 type="button"
                 className="icon-btn"
-                title="Bold: select words, then click"
+                title="Bold: select words, then click (or press Ctrl+B)"
                 aria-label={`Make the selected words in ${field.label} bold`}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  const element = document.getElementById(`cf-${field.key}`) as HTMLTextAreaElement | null;
-                  if (element) toggleBold(element, (value) => setText(field, value));
-                }}
+                onClick={() => boldSelection(`cf-${field.key}`)}
               >
                 <Bold />
               </button>
@@ -572,11 +567,15 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             ) : null}
           </span>
         </div>
-        {multi ? (
-          <textarea {...common} className="textarea" rows={(field.maxLines ?? 2) + 1} onChange={(event) => setText(field, event.target.value)} />
-        ) : (
-          <input {...common} className="input" onChange={(event) => setText(field, event.target.value)} />
-        )}
+        <RichTextBox
+          id={`cf-${field.key}`}
+          value={texts[field.key] ?? ''}
+          multiline={multi}
+          label={field.label}
+          invalid={overflow}
+          onFocus={() => setSelected(field.key)}
+          onChange={(value) => setText(field, value)}
+        />
         {overflow ? <span className="field-error">Too long to fit. Shorten this text.</span> : null}
         {gaps.length ? (
           <span className="field-hint is-warning">Missing: {gaps.map((token) => CERTIFICATE_TOKENS[token]).join(', ')}</span>
@@ -592,11 +591,10 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       back={{ fallback: certificate.internId ? `/interns/${certificate.internId}?tab=documents` : '/certificates', label: 'Back' }}
       kicker={kindInfo.freeHand ? `Custom certificate · ${awardTitle || 'untitled'}` : kindInfo.label}
       title={displayName}
-      description="Click any words on the certificate to change them. Changes save by themselves."
       toolbar={
         <>
           <span className={`save-state is-${saveState}`} role="status">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'unsaved' ? 'Unsaved changes' : saveState === 'error' ? "Couldn't save" : 'All changes saved'}
+            {saveState === 'saving' ? 'Saving the draft…' : saveState === 'unsaved' ? 'Editing…' : saveState === 'error' ? "Couldn't save the draft" : 'Draft saved'}
           </span>
 
           <button
@@ -622,12 +620,12 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             onClick={() => (inRecord ? setConfirmReplace(true) : void issue())}
           >
             <FileCheck2 aria-hidden />
-            {issuing ? 'Saving…' : certificate.internId ? 'Save to record' : 'Save certificate'}
+            {issuing ? 'Issuing…' : 'Issue certificate'}
           </button>
         </>
       }
     >
-      <div className="cert-layout">
+      <div className="cert-layout" ref={layoutRef}>
         <section className="panel cert-stage" aria-label="Certificate preview">
           <div className="cert-stage-bar">
             <div className="cert-stage-group" role="group" aria-label="Undo and redo">
@@ -638,6 +636,9 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                 <Redo2 />
               </button>
             </div>
+            <p className="cert-stage-tip">
+              <PenLine aria-hidden /> Click any words on the certificate to edit them on the right.
+            </p>
             <div className="cert-stage-group" role="group" aria-label="Zoom">
               <button
                 type="button"
@@ -726,9 +727,6 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             )}
           </div>
           </div>
-          <p className="cert-stage-hint">
-            <PenLine aria-hidden /> Click any words to change them. Select words and press <Bold aria-label="the bold button" className="inline-icon" /> to make them bold.
-          </p>
         </section>
 
         <aside className="panel cert-panel" aria-label="Certificate details and text">
@@ -737,7 +735,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             {certificate.file ? (
               <button type="button" className="btn btn-text btn-small" onClick={() => setViewing(true)}>
                 <Eye aria-hidden />
-                View saved PDF
+                View issued PDF
               </button>
             ) : null}
           </div>
@@ -771,7 +769,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             <div className="notice is-success">
               <FileCheck2 />
               <span>
-                {certificate.status === 'uploaded' ? 'A signed copy is in the record' : 'Saved'} on {formatTimestamp(certificate.file.uploadedAt)}. Saving again replaces it.
+                {certificate.status === 'uploaded' ? 'A signed copy was uploaded' : 'Issued'} on {formatTimestamp(certificate.file.uploadedAt)}. Issuing again replaces it.
               </span>
             </div>
           ) : null}
@@ -793,6 +791,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
               <div className="field">
                 <label htmlFor="issue-date">Date given</label>
                 <input id="issue-date" className="input" type="date" value={issueDate} onChange={(event) => event.target.value && setIssueDate(event.target.value)} />
+                <span className="field-hint">Prints as: {values.issueDay} day of {values.issueMonth} {values.issueYear}</span>
               </div>
               {idField ? (
                 <LockedField
@@ -840,7 +839,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
 
           <Section title="Signatures" hint={`${includedCount} of 4 shown`}>
             <p className="field-hint" style={{ marginBottom: 8 }}>
-              Tick who signs. The row spreads out by itself. Names and roles come from Settings; a change here is for this certificate only.
+              Tick who signs; the row spreads out by itself. Use ← → to change the order on the certificate. A name or role changed here is for this certificate only.
             </p>
             <div className="signatory-list">
               {signatories.map((item, index) => {
@@ -864,18 +863,18 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                       {oneOff ? <span className="signatory-once">This certificate only</span> : null}
                     </label>
                     <div className="signatory-move">
-                      <button type="button" className="icon-btn" aria-label="Move up (prints further left)" title="Move up (prints further left)" disabled={index === 0} onClick={() => moveSignatory(item.key, -1)}>
-                        <ArrowUp />
+                      <button type="button" className="icon-btn" aria-label="Move left on the certificate" title="Move left on the certificate" disabled={index === 0} onClick={() => moveSignatory(item.key, -1)}>
+                        <ArrowLeft />
                       </button>
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="Move down (prints further right)"
-                        title="Move down (prints further right)"
+                        aria-label="Move right on the certificate"
+                        title="Move right on the certificate"
                         disabled={index === signatories.length - 1}
                         onClick={() => moveSignatory(item.key, 1)}
                       >
-                        <ArrowDown />
+                        <ArrowRight />
                       </button>
                       {oneOff ? (
                         <button
@@ -957,7 +956,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       </div>
       {confirmReplace ? (
         <ConfirmDialog
-          title="Replace the saved certificate?"
+          title="Replace the issued certificate?"
           tone="normal"
           message={<p>The {kindInfo.freeHand ? 'certificate' : kindInfo.label} saved before is replaced by this one.</p>}
           confirmLabel="Replace certificate"

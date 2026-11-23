@@ -310,7 +310,20 @@ export function loadRecord(db: Db, id: number): InternRecord {
     link: getLink(db, id),
     certificates: listCertificates(db, id),
     // (free-hand certificates linked to this intern are included; those for people outside the system are not)
+    school: schoolOf(db, profile.school),
   };
+}
+
+/** The school directory entry for a school name (capital letters and extra spaces ignored). */
+export function schoolOf(db: Db, schoolName: string): InternRecord['school'] {
+  const name = schoolName.trim().replace(/\s+/g, ' ');
+  if (!name) return null;
+  const row = one<{ id: number; name: string; coordinator: string; email: string; phone: string; address: string; notes: string }>(
+    db,
+    'SELECT id, name, coordinator, email, phone, address, notes FROM schools WHERE name = :name',
+    { name },
+  );
+  return row ? { ...row } : null;
 }
 
 function requirementCells(requirements: RequirementState[]): RequirementCell[] {

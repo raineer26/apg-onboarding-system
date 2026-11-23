@@ -231,6 +231,8 @@ export interface InternRecord {
   link: InternLinkInfo | null;
   /** Certificates made in the editor for this intern (Completion and awards). */
   certificates: CertificateSummary[];
+  /** The intern's school from the school directory (matched by name), or null when it is not in the directory. */
+  school: (SchoolContact & { id: number; name: string }) | null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -297,8 +299,8 @@ export type CertificateStatus = 'draft' | 'saved' | 'uploaded';
 
 export const CERTIFICATE_STATUS_LABEL: Record<CertificateStatus, string> = {
   draft: 'Draft',
-  saved: 'Saved to record',
-  uploaded: 'Signed copy uploaded',
+  saved: 'Issued',
+  uploaded: 'Issued (signed copy)',
 };
 
 export interface CertificateSummary {
@@ -373,6 +375,34 @@ export interface BackupStatus {
   lastFile: string | null;
   lastSize: number | null;
   lastError: string | null;
+}
+
+/** A school in the directory, with its OJT coordinator's contact details. */
+export interface SchoolContact {
+  coordinator: string;
+  email: string;
+  phone: string;
+  address: string;
+  notes: string;
+}
+
+export interface SchoolEntry extends SchoolContact {
+  /** Null for a school that interns list but that has no directory entry yet. */
+  id: number | null;
+  name: string;
+  interns: { id: number; name: string; archived: boolean }[];
+  updatedAt: string | null;
+}
+
+/** One line of the "Needs attention" panel on the Interns page. */
+export type AttentionKey = 'certificate' | 'physical' | 'scan' | 'links' | 'behind' | 'ending';
+
+export interface AttentionItem {
+  key: AttentionKey;
+  tone: 'danger' | 'warning' | 'info';
+  count: number;
+  /** The interns it is about, each with a short note (e.g. which papers). */
+  interns: { id: number; name: string; note: string }[];
 }
 
 /** Counts shown next to the section menu. */
