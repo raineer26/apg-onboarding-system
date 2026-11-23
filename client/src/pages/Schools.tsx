@@ -209,7 +209,9 @@ function SchoolRow({ school, onEdit }: { school: SchoolEntry; onEdit: () => void
       <div className="school-main">
         <h2 className="school-name">{school.name}</h2>
         {!listed ? (
-          <p className="school-missing">Interns list this school, but it is not in the directory yet.</p>
+          <p className="school-missing" title="Interns list this school, but it is not in the directory yet">
+            Not in the directory yet
+          </p>
         ) : hasContact ? (
           <SchoolContactLines school={school} />
         ) : (
@@ -267,9 +269,8 @@ export function SchoolsPage() {
 
   return (
     <Shell
-      kicker="Directory"
       title="Schools"
-      description="Each school's OJT coordinator and how to reach them, with the school's interns."
+      description={result.state === 'ready' ? `${schools.length} ${schools.length === 1 ? 'school' : 'schools'}` : undefined}
       toolbar={
         <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
           <Plus aria-hidden />

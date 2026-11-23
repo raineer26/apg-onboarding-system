@@ -12,6 +12,7 @@ import {
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { HelpTip } from '../components/HelpTip.tsx';
 import { LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -371,9 +372,7 @@ export function SettingsPage() {
 
   return (
     <Shell
-      kicker="Settings"
       title="Settings"
-      description="Certificate details, signatories, HR accounts, and IT setup."
       toolbar={
         dirty ? (
           <button type="submit" form="settings-form" className="btn btn-primary" disabled={saving}>
@@ -414,8 +413,10 @@ export function SettingsPage() {
               <section className="panel" aria-labelledby="signatory-settings">
                 <div className="panel-head">
                   <div>
-                    <h2 id="signatory-settings">Signatories</h2>
-                    <p className="panel-sub">Who can sign certificates. Each certificate ticks which of them appear (up to four).</p>
+                    <h2 id="signatory-settings">
+                      Signatories
+                      <HelpTip label="About signatories">Who can sign certificates. Each certificate ticks which of them appear (up to four).</HelpTip>
+                    </h2>
                   </div>
                 </div>
                 <div className="signatory-settings">
@@ -519,8 +520,10 @@ export function SettingsPage() {
           <section className="panel" aria-labelledby="accounts-heading">
             <div className="panel-head">
               <div>
-                <h2 id="accounts-heading">HR accounts</h2>
-                <p className="panel-sub">Admins can do everything. Staff do the daily work but cannot delete records or change Settings.</p>
+                <h2 id="accounts-heading">
+                  HR accounts
+                  <HelpTip label="About admin and staff accounts">Admins can do everything. Staff do the daily work but cannot delete records or change Settings.</HelpTip>
+                </h2>
               </div>
               {isAdmin ? (
                 <button type="button" className="btn btn-outline btn-small" onClick={() => setDialog({ kind: 'add' })}>
@@ -598,8 +601,10 @@ export function SettingsPage() {
           <section className="panel" aria-labelledby="activity-heading">
             <div className="panel-head">
               <div>
-                <h2 id="activity-heading">Activity log</h2>
-                <p className="panel-sub">Who added, ticked, uploaded or changed what, across all records.</p>
+                <h2 id="activity-heading">
+                  Activity log
+                  <HelpTip label="About the activity log">Who added, ticked, uploaded or changed what, across all records.</HelpTip>
+                </h2>
               </div>
               <Link to="/activity" className="btn btn-outline btn-small">
                 <History aria-hidden />

@@ -1,5 +1,5 @@
-import { Award, CheckCircle2, Copy, Download, Eye, FilePen, FileBadge, Hourglass, Pencil, Plus, Save, Search, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Award, CheckCircle2, CircleDashed, Copy, Download, Eye, FilePen, FileBadge, Hourglass, Pencil, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CERTIFICATE_KINDS,
   type CertificateKind,
@@ -14,6 +14,7 @@ import {
 import { api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
+import { HelpTip } from '../components/HelpTip.tsx';
 import {
   CertificateStatusText,
   InternshipStatusText,
@@ -21,7 +22,6 @@ import {
   Progress,
   Segmented,
   Shell,
-  StatTile,
   formatTimestampDate,
   useLoad,
 } from '../components/ui.tsx';
@@ -168,6 +168,7 @@ export function CertificatesPage() {
     const ready = completionRows.filter((row) => row.intern.internshipStatus === 'finished' && row.status !== 'saved' && row.status !== 'uploaded').length;
     return {
       ready,
+      notStarted: completionRows.filter((row) => row.status === 'none').length,
       drafts: completionRows.filter((row) => row.status === 'draft').length,
       issued: completionRows.filter((row) => row.status === 'saved' || row.status === 'uploaded').length,
     };
@@ -302,25 +303,43 @@ export function CertificatesPage() {
     />
   );
 
-  const statusOptions =    kind === 'completion'
+  const statusChips: { status: string; icon: ReactNode; count: number; label: string; tone: 'warning' | 'info' | 'success'; title: string }[] =
+    kind === 'completion'
       ? [
-          { value: 'any', label: 'Any status' },
-          { value: 'ready', label: 'Finished, not issued yet' },
-          { value: 'none', label: 'Not started' },
-          { value: 'draft', label: 'Draft' },
-          { value: 'issued', label: 'Issued' },
+          {
+            status: 'ready',
+            icon: <Hourglass aria-hidden />,
+            count: completionStats.ready,
+            label: 'finished, not issued',
+            tone: completionStats.ready ? 'warning' : 'info',
+            title: 'Interns who are done but have no certificate in their record',
+          },
+          { status: 'none', icon: <CircleDashed aria-hidden />, count: completionStats.notStarted, label: 'not started', tone: 'info', title: 'No certificate started yet' },
+          { status: 'draft', icon: <FilePen aria-hidden />, count: completionStats.drafts, label: completionStats.drafts === 1 ? 'draft' : 'drafts', tone: 'info', title: 'Started in the editor, not issued yet' },
+          {
+            status: 'issued',
+            icon: <CheckCircle2 aria-hidden />,
+            count: completionStats.issued,
+            label: 'issued',
+            tone: 'success',
+            title: "In the intern's record (from the editor or a signed copy)",
+          },
         ]
       : [
-          { value: 'any', label: 'Any status' },
-          { value: 'draft', label: 'Draft' },
-          { value: 'issued', label: 'Issued' },
+          { status: 'draft', icon: <FilePen aria-hidden />, count: awardStats.drafts, label: awardStats.drafts === 1 ? 'draft' : 'drafts', tone: 'info', title: 'Started in the editor, not issued yet' },
+          {
+            status: 'issued',
+            icon: <CheckCircle2 aria-hidden />,
+            count: awardStats.saved,
+            label: 'issued',
+            tone: 'success',
+            title: freeHand ? 'Custom certificates issued as a PDF' : `${info.label} certificates in interns' records`,
+          },
         ];
 
   return (
     <Shell
-      kicker="Certificates"
       title="Certificates"
-      description="Certificates of Completion and awards for every intern. Open one to check its text and issue it."
       toolbar={
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Plus aria-hidden />
@@ -335,49 +354,10 @@ export function CertificatesPage() {
           onChange={(value) => update({ kind: value, status: 'any', period: '' })}
           options={CERTIFICATE_KINDS.map((item) => ({ value: item.key, label: item.label, count: counts[item.key] }))}
         />
-        <p className="kind-description">{info.description}</p>
+        <HelpTip label={`About the ${info.label}`}>{info.description}</HelpTip>
       </div>
 
       {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
-
-      {result.state === 'ready' ? (
-        kind === 'completion' ? (
-          <div className="stat-row is-three">
-            <StatTile
-              icon={<Hourglass aria-hidden />}
-              label="Finished, not issued yet"
-              value={completionStats.ready}
-              tone={completionStats.ready ? 'warning' : 'success'}
-              sub="Interns who are done but have no certificate in their record"
-              active={filters.status === 'ready'}
-              onClick={() => update({ status: filters.status === 'ready' ? 'any' : 'ready' })}
-            />
-            <StatTile
-              icon={<FilePen aria-hidden />}
-              label="Drafts"
-              value={completionStats.drafts}
-              sub="Started in the editor, not issued yet"
-              active={filters.status === 'draft'}
-              onClick={() => update({ status: filters.status === 'draft' ? 'any' : 'draft' })}
-            />
-            <StatTile
-              icon={<CheckCircle2 aria-hidden />}
-              label="Issued"
-              value={completionStats.issued}
-              tone="success"
-              sub="In the intern's record (from the editor or a signed copy)"
-              active={filters.status === 'issued'}
-              onClick={() => update({ status: filters.status === 'issued' ? 'any' : 'issued' })}
-            />
-          </div>
-        ) : (
-          <div className="stat-row is-three">
-            <StatTile icon={<Award aria-hidden />} label="Issued" value={awardStats.saved} tone="success" sub={freeHand ? 'Custom certificates issued as a PDF' : `${info.label} certificates in interns' records`} active={filters.status === 'issued'} onClick={() => update({ status: filters.status === 'issued' ? 'any' : 'issued' })} />
-            <StatTile icon={<FilePen aria-hidden />} label="Drafts" value={awardStats.drafts} sub="Started in the editor, not issued yet" active={filters.status === 'draft'} onClick={() => update({ status: filters.status === 'draft' ? 'any' : 'draft' })} />
-            <StatTile icon={<FileBadge aria-hidden />} label={freeHand ? 'Awards and events' : 'Award periods'} value={periods.length} sub={periods[0] ? `Latest: ${periods[0]}` : 'None yet'} />
-          </div>
-        )
-      ) : null}
 
       <section className="filter-bar" aria-label="Search and filters">
         <div className="filter-row">
@@ -386,16 +366,25 @@ export function CertificatesPage() {
             <Search aria-hidden />
             <input className="input" type="search" placeholder="Search intern name or school…" value={filters.q} onChange={(event) => update({ q: event.target.value })} />
           </label>
-          <label className="filter-select">
-            <span className="visually-hidden">Status</span>
-            <select className="select" aria-label="Status" value={filters.status} onChange={(event) => update({ status: event.target.value })}>
-              {statusOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* Counts that double as the status filter: press one to show only those, press it again to show all. */}
+          <ul className="attention-chips" aria-label="Show by status">
+            {statusChips.map((chip) => (
+              <li key={chip.status}>
+                <button
+                  type="button"
+                  className={`attention-chip is-${chip.tone}`}
+                  aria-pressed={filters.status === chip.status}
+                  title={chip.title}
+                  disabled={!chip.count && filters.status !== chip.status}
+                  onClick={() => update({ status: filters.status === chip.status ? 'any' : chip.status })}
+                >
+                  {chip.icon}
+                  <strong className="tabular">{chip.count}</strong>
+                  {chip.label}
+                </button>
+              </li>
+            ))}
+          </ul>
           {kind !== 'completion' ? (
             <label className="filter-select">
               <span className="visually-hidden">{freeHand ? 'Award or event' : 'Award period'}</span>
@@ -473,7 +462,12 @@ export function CertificatesPage() {
                   </td>
                   <td data-label="Internship">
                     <InternshipStatusText status={row.intern.internshipStatus} />
-                    <span className="cell-sub tabular nowrap">{row.intern.endDate ? `Ends ${formatDateShort(row.intern.endDate)}` : 'No end date'}</span>
+                    {/* "No dates yet" already says there is no end date. */}
+                    {row.intern.endDate ? (
+                      <span className="cell-sub tabular nowrap">Ends {formatDateShort(row.intern.endDate)}</span>
+                    ) : row.intern.internshipStatus === 'not_scheduled' ? null : (
+                      <span className="cell-sub tabular nowrap">No end date</span>
+                    )}
                   </td>
                   <td className="cell-hours tabular" data-label="OJT hours">
                     {formatHoursCompact(row.intern.completedHours)} / {row.intern.requiredHours ? formatHoursCompact(row.intern.requiredHours) : '—'}

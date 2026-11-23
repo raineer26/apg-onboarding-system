@@ -68,7 +68,6 @@ export function ActivityPage() {
       kicker="Settings"
       back={{ fallback: '/settings', label: 'Back' }}
       title="Activity log"
-      description="Who did what, across every record and setting. Newest first."
     >
       <section className="filter-bar" aria-label="Search the log">
         <div className="filter-row">

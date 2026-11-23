@@ -2,32 +2,37 @@
 
 One place for APG HR to keep each intern's onboarding records, instead of Drive folders and Sheets:
 
-- **Intern profile**: name, school, course, contact details, emergency contact, department, supervisor, required and
-  completed OJT hours, and start and end dates. The profile also supplies the details printed on the Certificate of
-  Completion.
+- **Intern profile**: name, school, course, contact details, emergency contact, role (e.g. IT / Marketing Associate, as
+  in the attendance system), supervisor, required and completed OJT hours, and start and end dates. The profile also
+  supplies the details printed on the Certificate of Completion.
 - **Requirements checklist**: Medical Certificate, NBI or Police Clearance, MOU, Recommendation or Endorsement Letter, and
-  CV or Résumé. The checklist is split into **Signed documents** (scanned copy and physical copy) and **Soft copy only**
-  (the CV), with a column for each copy:
-  - **Scanned copy**: a "Received" box and the stored file, which opens from the row (or drop a file on the row to
-    upload it).
-  - **Physical copy**: a "Received" box for the signed paper filed in the HR cabinet.
+  CV or Résumé, each a card with a **Scan** and a **Paper** box:
+  - **Scan**: ticked when the scanned copy is in. The stored file is an eye icon: hover for its name, size and date,
+    press to preview it; replace and remove appear when the card is hovered. Drop a file on a card to upload it.
+  - **Paper**: ticked when the signed paper is in the HR cabinet (the CV needs none).
 
-  Each item shows its status: Complete, Physical copy pending, Scanned copy pending or Not submitted. There are no
-  "date received" fields. Upload times are recorded automatically. **Upload several** (or dropping several files on the
-  checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to check before
-  uploading.
+  Each card's icon, top edge and status line are green when complete, amber when one copy is missing, and coral when
+  nothing has come in; a line of five segments above the cards shows the whole checklist at a glance.
+  There are no "date received" fields. Upload times are recorded automatically. **Upload several** (or dropping several
+  files on the checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to
+  check before uploading.
 - **Intern list**:
   - A one-line **Needs attention** strip, most urgent first: finished interns without a certificate, paper copies to
     collect, missing scans, intern links about to stop, interns behind on hours, and internships ending within 30
     days. Each count filters the list (press it again to show everyone); **Show names** opens the full lines with the
     interns' names and stays open or closed as left.
   - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
-    school, department and archived.
+    school, role and archived.
+  - Each row shows the intern's name with their employee ID, role and school underneath.
   - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
   - Export of what's on screen to a spreadsheet (CSV).
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
-- **Intern record**: the profile on the left, and three tabs on the right: **Requirements**, **OJT hours** and
-  **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
+- **Intern record**: the intern's **APG ID**, drawn like the printed company ID (logo, the tall ALPHA PREMIER, photo,
+  name in gold, role, QR code and employee number; a silhouette until photos come from the attendance system), with
+  contact details, supervisor, pronouns and the school's OJT coordinator folded under "Contact and other details".
+  Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
+  status, then three tabs: **Requirements** (a progress line and one card per requirement, plus a drop tile for
+  several files), **OJT hours** and **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
   intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
   minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
 - **School directory** (the **Schools** tab): each school's OJT coordinator, email, phone, office address and notes, with

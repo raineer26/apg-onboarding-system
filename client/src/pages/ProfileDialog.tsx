@@ -61,7 +61,7 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
     title: 'Internship at APG',
     fields: [
       { key: 'employeeId', autoComplete: 'off', hint: 'Same as in the attendance system, e.g. APG-2026-108.' },
-      { key: 'department' },
+      { key: 'department', hint: 'As in the attendance system, e.g. IT / Marketing Associate.' },
       { key: 'supervisor' },
       { key: 'requiredHours', type: 'number' },
       { key: 'startDate', type: 'date' },

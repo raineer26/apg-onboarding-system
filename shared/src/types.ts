@@ -78,7 +78,7 @@ export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   school: 'School',
   course: 'Course or program',
   employeeId: 'Employee ID',
-  department: 'Department',
+  department: 'Role',
   supervisor: 'Supervisor',
   requiredHours: 'Required OJT hours',
   completedHours: 'Completed OJT hours',

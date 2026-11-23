@@ -3,22 +3,25 @@ import {
   Award,
   Briefcase,
   CalendarRange,
-  ClipboardCheck,
+  ChevronDown,
   Eye,
-  Files,
   FileBadge,
   FileText,
+  FileUser,
+  Files,
   GraduationCap,
+  Handshake,
+  HeartPulse,
   History,
   Link2,
-  MessageSquareText,
+  Mail,
   Pencil,
   Plus,
   Printer,
+  ShieldCheck,
   Timer,
   Trash2,
   Upload,
-  UserRound,
 } from 'lucide-react';
 import { type DragEvent, type ReactNode, useRef, useState } from 'react';
 import {
@@ -32,33 +35,30 @@ import {
   type IssuedDocument,
   MAX_UPLOAD_BYTES,
   REQUIREMENTS,
-  REQUIREMENT_GROUPS,
+  REQUIREMENT_STATUS_LABEL,
   type RequirementDefinition,
   type RequirementState,
   type WithUndo,
   certificateKindInfo,
   formatBytes,
-  formatDateLong,
   formatDateShort,
-  formatHours,
   formatHoursCompact,
   formatHoursMinutes,
   hoursProgress,
-  INTERNSHIP_STATUS_LABEL,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
+import { ApgIdCard } from '../components/ApgIdCard.tsx';
 import { ConfirmDialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { MoreMenu } from '../components/MoreMenu.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
+import { TipButton } from '../components/TipButton.tsx';
 import {
   CertificateStatusText,
   InternshipStatusText,
   LoadFailed,
-  RequirementStatusText,
   Segmented,
   Shell,
-  StatTile,
   formatTimestampDate,
   useLoad,
 } from '../components/ui.tsx';
@@ -132,27 +132,31 @@ function useFilePicker(kind: FileKind, onFile: (file: File) => void) {
   };
 }
 
-/** A stored file as one compact chip: its name opens the viewer; size and date underneath. */
-function FileChip({ file, onView, actions }: { file: FileInfo; onView: () => void; actions?: ReactNode }) {
+/** A stored file as one eye icon: hover for its name, size and date; press to preview it. */
+function FilePreview({ file, onView, align }: { file: FileInfo; onView: () => void; align?: 'center' | 'end' }) {
   return (
-    <div className="file-chip">
-      <FileText aria-hidden className="file-chip-icon" />
-      <div className="file-chip-text">
-        <button type="button" className="file-chip-name" onClick={onView} title={`View ${file.originalName}`}>
-          {file.originalName}
-        </button>
-        <span className="file-chip-meta tabular" title={`Uploaded by ${file.uploadedBy}`}>
-          {formatBytes(file.sizeBytes)} · {formatTimestampDate(file.uploadedAt)}
-        </span>
-      </div>
-      {actions ? <div className="file-chip-actions">{actions}</div> : null}
-    </div>
+    <TipButton
+      className="file-eye"
+      align={align}
+      tip={`Preview ${file.originalName}\n${formatBytes(file.sizeBytes)} · uploaded ${formatTimestampDate(file.uploadedAt)}`}
+      onClick={onView}
+    >
+      <Eye aria-hidden />
+    </TipButton>
   );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Requirements: one row per item, a column each for the scanned copy and the physical copy
+// Requirements: one card per item, with a slot each for the scanned copy and the physical copy
 // ---------------------------------------------------------------------------------------------------------------
+
+const REQUIREMENT_ICONS: Record<string, ReactNode> = {
+  medical_certificate: <HeartPulse />,
+  clearance: <ShieldCheck />,
+  mou: <Handshake />,
+  endorsement_letter: <Mail />,
+  resume: <FileUser />,
+};
 
 interface RowProps {
   record: InternRecord;
@@ -209,100 +213,111 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
   const picker = useFilePicker(def.accepts, (file) => void upload(file));
   const disabled = busy !== null;
 
+  const kinds = ACCEPT_DESCRIPTION[def.accepts];
+  const titleId = `req-${def.key}`;
   return (
-    <tr className={`req-row is-${state.status}${picker.dragging ? ' is-dragging' : ''}`} {...picker.dropProps}>
-      <th scope="row" className="req-name">
-        <span className="req-title">{def.label}</span>
-        {def.variants ? (
-          <select
-            aria-label={`Which ${def.label}`}
-            className="select req-variant"
-            value={state.variant ?? ''}
-            disabled={disabled}
-            onChange={(event) => void patch({ variant: event.target.value || null }, 'variant')}
-          >
-            <option value="">Type not set</option>
-            {def.variants.map((variant) => (
-              <option key={variant.value} value={variant.value}>
-                {variant.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="req-hint">{ACCEPT_DESCRIPTION[def.accepts]}</span>
-        )}
-      </th>
-      <td className="req-scan" data-label="Scanned copy">
-        <label className="check">
-          <input
-            type="checkbox"
-            aria-label={`${def.label}: scanned copy received`}
-            checked={state.submitted}
-            disabled={disabled}
-            onChange={(event) => void patch({ submitted: event.target.checked }, 'submitted')}
-          />
-          <span aria-hidden>Received</span>
-        </label>
+    <article className={`req-card is-${state.status}${picker.dragging ? ' is-dragging' : ''}`} aria-labelledby={titleId} {...picker.dropProps}>
+      <div className="req-card-head">
+        <span className="req-card-icon" aria-hidden>
+          {REQUIREMENT_ICONS[def.key] ?? <FileText />}
+        </span>
+        <div className="req-card-title">
+          <h3 id={titleId}>{def.label}</h3>
+          <span className="req-card-status">
+            {/* A ticked Scan box with no file stored would read as a contradiction next to "Scanned copy pending". */}
+            {state.status === 'needs_scan' && state.submitted && !state.file ? 'Scan ticked, not uploaded yet' : REQUIREMENT_STATUS_LABEL[state.status]}
+          </span>
+        </div>
         {state.file ? (
-          <FileChip
-            file={state.file}
-            onView={() => onView({ file: state.file!, title: def.label })}
-            actions={
-              <>
-                <button type="button" className="icon-btn" aria-label={`Replace the ${def.label} scan`} title="Replace" onClick={picker.open} disabled={disabled}>
-                  <Upload />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn is-danger"
-                  aria-label={`Remove the ${def.label} scan`}
-                  title="Remove"
-                  onClick={() => void remove()}
-                  disabled={disabled}
-                >
-                  <Trash2 />
-                </button>
-              </>
-            }
-          />
-        ) : (
-          <button type="button" className="btn btn-outline btn-small upload-btn" onClick={picker.open} disabled={disabled}>
-            <Upload aria-hidden />
-            {busy === 'upload' ? 'Uploading…' : def.accepts === 'scan' ? 'Upload scan' : 'Upload file'}
-          </button>
-        )}
-        {picker.input}
-      </td>
-      <td className="req-physical" data-label="Physical copy">
-        {def.needsOriginal ? (
-          <label className="check" title="The signed paper copy is in the HR cabinet">
+          <span className="req-card-tools row-more">
+            <TipButton align="end" tip={`Replace the scan (${kinds})`} onClick={picker.open} disabled={disabled}>
+              <Upload aria-hidden />
+            </TipButton>
+            <TipButton align="end" tip="Remove the scan" className="is-danger" onClick={() => void remove()} disabled={disabled}>
+              <Trash2 aria-hidden />
+            </TipButton>
+          </span>
+        ) : null}
+      </div>
+
+      {def.variants ? (
+        <select
+          aria-label={`Which ${def.label}`}
+          className="select req-variant"
+          value={state.variant ?? ''}
+          disabled={disabled}
+          onChange={(event) => void patch({ variant: event.target.value || null }, 'variant')}
+        >
+          <option value="">Type not set</option>
+          {def.variants.map((variant) => (
+            <option key={variant.value} value={variant.value}>
+              {variant.label}
+            </option>
+          ))}
+        </select>
+      ) : null}
+
+      <div className="req-card-copies">
+        <div className={`copy-slot${state.submitted ? ' is-in' : ''}`}>
+          <label className="check" title="Tick when the scanned copy is in">
             <input
               type="checkbox"
-              aria-label={`${def.label}: physical copy received`}
-              checked={state.originalReceived}
+              aria-label={`${def.label}: scanned copy received`}
+              checked={state.submitted}
               disabled={disabled}
-              onChange={(event) => void patch({ originalReceived: event.target.checked }, 'original')}
+              onChange={(event) => void patch({ submitted: event.target.checked }, 'submitted')}
             />
-            <span aria-hidden>Received</span>
+            <span aria-hidden>Scan</span>
           </label>
+          {state.file ? (
+            <FilePreview file={state.file} onView={() => onView({ file: state.file!, title: def.label })} />
+          ) : (
+            <TipButton
+              className="req-upload"
+              tip={busy === 'upload' ? 'Uploading…' : `Upload the ${def.accepts === 'scan' ? 'scan' : 'file'} (${kinds}), or drop it on this card`}
+              onClick={picker.open}
+              disabled={disabled}
+            >
+              <Upload aria-hidden />
+            </TipButton>
+          )}
+        </div>
+        {def.needsOriginal ? (
+          <div className={`copy-slot${state.originalReceived ? ' is-in' : ''}`}>
+            <label className="check" title="Tick when the signed paper is in the HR cabinet">
+              <input
+                type="checkbox"
+                aria-label={`${def.label}: physical copy received`}
+                checked={state.originalReceived}
+                disabled={disabled}
+                onChange={(event) => void patch({ originalReceived: event.target.checked }, 'original')}
+              />
+              <span aria-hidden>Paper</span>
+            </label>
+          </div>
         ) : (
-          <span className="req-na">Not needed</span>
+          <div className="copy-slot is-na" title="The CV needs no paper copy">
+            No paper copy
+          </div>
         )}
-      </td>
-      <td className="req-status" data-label="Status">
-        <RequirementStatusText status={state.status} />
-      </td>
-
-    </tr>
+      </div>
+      {picker.input}
+    </article>
   );
 }
 
-function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps, 'def' | 'state'> & { onRemind: () => void }) {
-  const complete = record.requirements.filter((item) => item.status === 'complete').length;
-  const allDone = complete === record.requirements.length;
+function RequirementsPanel({ record, onRecord, onView }: Omit<RowProps, 'def' | 'state'>) {
   const [several, setSeveral] = useState<File[] | null>(null);
   const [dropping, setDropping] = useState(false);
   const severalRef = useRef<HTMLInputElement>(null);
+  const stateOf = (key: string) => record.requirements.find((item) => item.key === key)!;
+  const complete = record.requirements.filter((item) => item.status === 'complete').length;
+  const scansMissing = record.requirements.filter((item) => !item.file).length;
+  const paperMissing = REQUIREMENTS.filter((def) => def.needsOriginal && !stateOf(def.key).originalReceived).length;
+  const left = [
+    scansMissing ? `${scansMissing} ${scansMissing === 1 ? 'scan' : 'scans'} to upload` : '',
+    paperMissing ? `${paperMissing} paper ${paperMissing === 1 ? 'copy' : 'copies'} to collect` : '',
+  ].filter(Boolean);
   return (
     <section
       className={`panel req-panel${dropping ? ' is-dropping' : ''}`}
@@ -323,85 +338,51 @@ function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps
         setSeveral(files);
       }}
     >
-      <div className="panel-head">
-        <div>
-          <h2 id="requirements-heading">Requirements</h2>
-          <p className="panel-sub">Tick each copy as it comes in. Drop a file on a row to upload it.</p>
+      <div className="req-summary">
+        <div className="req-progress" role="img" aria-label={`${complete} of ${record.requirements.length} requirements complete`}>
+          {REQUIREMENTS.map((def) => (
+            <span key={def.key} className={`is-${stateOf(def.key).status}`} title={`${def.shortLabel}: ${REQUIREMENT_STATUS_LABEL[stateOf(def.key).status]}`} />
+          ))}
         </div>
-        <div className="panel-head-actions">
-          <span className={`status ${allDone ? 'is-success' : 'is-warning'} tabular`}>
-            {allDone ? 'All complete' : `${complete} of ${record.requirements.length} complete`}
-          </span>
-          <button type="button" className="btn btn-outline btn-small" onClick={() => severalRef.current?.click()} title="Pick several scans; each is matched to a requirement by its name">
-            <Files aria-hidden />
-            Upload several
-          </button>
-          <input
-            ref={severalRef}
-            type="file"
-            multiple
-            hidden
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-            onChange={(event) => {
-              const files = [...(event.target.files ?? [])];
-              event.target.value = '';
-              if (files.length) setSeveral(files);
-            }}
-          />
-          {allDone || record.archived ? null : (
-            <button type="button" className="btn btn-outline btn-small" onClick={onRemind}>
-              <MessageSquareText aria-hidden />
-              Remind intern
-            </button>
-          )}
-        </div>
+        <h2 id="requirements-heading" className="req-summary-text">
+          <strong className="tabular">
+            {complete} of {record.requirements.length}
+          </strong>{' '}
+          complete
+          {left.length ? <span> · {left.join(' · ')}</span> : null}
+        </h2>
+        <HelpTip label="How the checklist works" align="end">
+          Tick <strong>Scan</strong> when the scanned copy is in and <strong>Paper</strong> when the signed paper is in the HR
+          cabinet (the CV needs no paper copy). Hover the eye to see the file's name; press it to preview the file.
+          <br />
+          <br />
+          Drop a file on a card to upload it there, or drop several anywhere on the checklist: each is matched to a
+          requirement by its name.
+        </HelpTip>
       </div>
-      <table className="req-table">
-        <thead>
-          <tr>
-            <th scope="col">Requirement</th>
-            <th scope="col">Scanned copy</th>
-            <th scope="col">Physical copy</th>
-            <th scope="col">
-              Status
-              <HelpTip label="What the statuses mean" align="end">
-                <strong>Complete</strong>: the scanned copy is stored and, for signed documents, the physical copy is in the
-                cabinet. <strong>Physical copy pending</strong>: the scan is here but the signed paper is not.{' '}
-                <strong>Scanned copy pending</strong>: the paper is here but no scan is stored yet. <strong>Not submitted</strong>:
-                nothing yet.
-              </HelpTip>
-            </th>
-          </tr>
-        </thead>
-        {REQUIREMENT_GROUPS.map((group) => {
-          const items = REQUIREMENTS.filter((def) => def.needsOriginal === group.needsOriginal);
-          const groupDone = items.filter((def) => record.requirements.find((item) => item.key === def.key)!.status === 'complete').length;
-          return (
-            <tbody key={group.key}>
-              <tr className="req-group">
-                <th colSpan={4} scope="rowgroup">
-                  <span className="req-group-title">{group.title}</span>
-                  <span className="req-group-hint">{group.hint}</span>
-                  <span className="req-group-count tabular">
-                    {groupDone}/{items.length}
-                  </span>
-                </th>
-              </tr>
-              {items.map((def) => (
-                <RequirementRow
-                  key={def.key}
-                  record={record}
-                  def={def}
-                  state={record.requirements.find((item) => item.key === def.key)!}
-                  onRecord={onRecord}
-                  onView={onView}
-                />
-              ))}
-            </tbody>
-          );
-        })}
-      </table>
-      <p className="req-drop-hint">Tip: drop several files here at once. Each one is matched to a requirement by its name.</p>
+
+      <div className="req-grid">
+        {REQUIREMENTS.map((def) => (
+          <RequirementRow key={def.key} record={record} def={def} state={stateOf(def.key)} onRecord={onRecord} onView={onView} />
+        ))}
+        <button type="button" className="req-drop" onClick={() => severalRef.current?.click()}>
+          <Files aria-hidden />
+          <strong>Upload several</strong>
+          <span>Drop files here or click to choose. Each is matched by its name.</span>
+        </button>
+        <input
+          ref={severalRef}
+          type="file"
+          multiple
+          hidden
+          accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = '';
+            if (files.length) setSeveral(files);
+          }}
+        />
+      </div>
       {several ? <MultiUploadDialog record={record} files={several} onRecord={onRecord} onClose={() => setSeveral(null)} /> : null}
     </section>
   );
@@ -468,19 +449,7 @@ function DocumentRow({
             {doc.file ? (doc.source === 'generated' ? 'Issued' : 'Issued (signed copy)') : draft ? 'Draft' : 'Not issued yet'}
           </span>
         </div>
-        {doc.file ? (
-          <FileChip
-            file={doc.file}
-            onView={() => onView({ file: doc.file!, title: meta.label })}
-            actions={
-              <button type="button" className="icon-btn is-danger" aria-label={`Remove the ${meta.label}`} title="Remove" onClick={() => void remove()} disabled={busy}>
-                <Trash2 />
-              </button>
-            }
-          />
-        ) : (
-          <p className="doc-hint">{busy ? 'Uploading…' : meta.hint}</p>
-        )}
+        {doc.file ? null : <p className="doc-hint">{busy ? 'Uploading…' : meta.hint}</p>}
       </div>
       <div className="doc-actions">
         {isCoc ? (
@@ -493,13 +462,30 @@ function DocumentRow({
             {draft ? 'Open in editor' : 'Prepare in editor'}
           </button>
         ) : null}
-        <button type="button" className="btn btn-outline btn-small" onClick={picker.open} disabled={busy}>
-          <Upload aria-hidden />
-          {busy ? 'Uploading…' : isCoc ? 'Upload signed copy' : doc.file ? 'Replace' : 'Upload'}
-        </button>
+        {doc.file ? null : (
+          <button type="button" className="btn btn-outline btn-small" onClick={picker.open} disabled={busy}>
+            <Upload aria-hidden />
+            {busy ? 'Uploading…' : isCoc ? 'Upload signed copy' : 'Upload'}
+          </button>
+        )}
+        {/* Same slot on every row: the eye, then (on hover) replace and remove. */}
+        <span className="doc-icons">
+          {doc.file ? (
+            <>
+              <FilePreview align="end" file={doc.file} onView={() => onView({ file: doc.file!, title: meta.label })} />
+              <span className="row-more">
+                <TipButton align="end" tip={busy ? 'Uploading…' : isCoc ? 'Upload a signed copy instead' : `Replace the ${meta.label}`} onClick={picker.open} disabled={busy}>
+                  <Upload aria-hidden />
+                </TipButton>
+                <TipButton align="end" tip={`Remove the ${meta.label}`} className="is-danger" onClick={() => void remove()} disabled={busy}>
+                  <Trash2 aria-hidden />
+                </TipButton>
+              </span>
+            </>
+          ) : null}
+        </span>
         {picker.input}
       </div>
-
     </div>
   );
 }
@@ -517,17 +503,18 @@ function AwardRow({ award, onView }: { award: CertificateSummary; onView: (viewi
           <span className="doc-period">{info.freeHand ? 'Custom' : award.awardPeriod}</span>
           <CertificateStatusText status={award.status} />
         </div>
-        {award.file ? (
-          <FileChip file={award.file} onView={() => onView({ file: award.file!, title: `${label}${info.freeHand ? '' : ` · ${award.awardPeriod}`}` })} />
-        ) : (
-          <p className="doc-hint">Last edited {formatTimestampDate(award.updatedAt)}. Save it to the record from the editor.</p>
-        )}
+        {award.file ? null : <p className="doc-hint">Last edited {formatTimestampDate(award.updatedAt)}</p>}
       </div>
       <div className="doc-actions">
         <button type="button" className="btn btn-outline btn-small" onClick={() => navigate(`/certificates/${award.id}`)}>
           <Pencil aria-hidden />
           Open in editor
         </button>
+        <span className="doc-icons">
+          {award.file ? (
+            <FilePreview align="end" file={award.file} onView={() => onView({ file: award.file!, title: `${label}${info.freeHand ? '' : ` · ${award.awardPeriod}`}` })} />
+          ) : null}
+        </span>
       </div>
     </div>
   );
@@ -546,12 +533,9 @@ function DocumentsPanel({
   const awards = record.certificates.filter((item) => item.kind !== 'completion');
   return (
     <section className="panel" aria-labelledby="documents-heading">
-      <div className="panel-head">
-        <div>
-          <h2 id="documents-heading">Documents & certificates</h2>
-          <p className="panel-sub">Issued by APG and kept with this record.</p>
-        </div>
-      </div>
+      <h2 id="documents-heading" className="visually-hidden">
+        Documents & certificates
+      </h2>
       <div className="doc-group">
         <h3 className="doc-group-title">Issued by APG</h3>
         {record.documents.map((doc) => (
@@ -585,19 +569,58 @@ function Item({ label, value, wide }: { label: string; value: string; wide?: boo
   return (
     <div className={wide ? 'wide' : undefined}>
       <dt>{label}</dt>
-      <dd className={value ? undefined : 'is-empty'}>{value || 'Not given'}</dd>
+      <dd className={value ? undefined : 'is-empty'}>{value || '—'}</dd>
     </div>
   );
 }
 
-function ProfileSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+/**
+ * What the ID card does not show: school and course, OJT hours (completed of required, opens the OJT hours tab) and
+ * the internship dates with where it stands.
+ */
+function InternshipStrip({ record, onHours }: { record: InternRecord; onHours: () => void }) {
+  const p = record.profile;
+  const hours = hoursProgress(p);
   return (
-    <section className="profile-section">
-      <h3>
-        {icon}
-        {title}
-      </h3>
-      <dl className="profile-list">{children}</dl>
+    <section className="intern-strip" aria-label="Internship">
+      <div className="strip-cell is-school">
+        <span className="strip-label">
+          <GraduationCap aria-hidden />
+          School
+        </span>
+        <strong className="strip-value" title={p.school.trim() || undefined}>
+          {p.school.trim() || <span className="is-empty">Not set</span>}
+        </strong>
+        <span className="strip-sub" title={p.course.trim() || undefined}>
+          {p.course.trim() || 'Course not set'}
+        </span>
+      </div>
+      <button type="button" className="strip-cell is-button" onClick={onHours} title="Open OJT hours">
+        <span className="strip-label">
+          <Timer aria-hidden />
+          OJT hours
+        </span>
+        <strong className="strip-value tabular">
+          {formatHoursMinutes(hours.rendered)}
+          <span className="strip-of"> / {p.requiredHours ? formatHoursCompact(p.requiredHours) : '—'}</span>
+        </strong>
+        <span className={`strip-bar${hours.done ? ' is-done' : ''}`} aria-hidden>
+          <span style={{ width: `${hours.percent ?? 0}%` }} />
+        </span>
+      </button>
+      <div className="strip-cell">
+        <span className="strip-label">
+          <CalendarRange aria-hidden />
+          Internship
+        </span>
+        {/* With no dates at all, the status ("No dates yet") already says it. */}
+        {p.startDate || p.endDate ? (
+          <strong className="strip-value tabular">
+            {p.startDate ? formatDateShort(p.startDate) : 'No start date'} – {p.endDate ? formatDateShort(p.endDate) : 'no end date'}
+          </strong>
+        ) : null}
+        <InternshipStatusText status={record.internshipStatus} />
+      </div>
     </section>
   );
 }
@@ -634,35 +657,46 @@ function SchoolCoordinator({ record, onChanged }: { record: InternRecord; onChan
   );
 }
 
-function ProfilePanel({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
+const DETAILS_KEY = 'apg:record-details-open';
+
+/** Everything not on the ID card (contact details, supervisor, pronouns, school coordinator), folded by default. */
+function MoreDetails({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
   const p = record.profile;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(DETAILS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   return (
-    <section className="panel profile-panel" aria-labelledby="profile-heading">
-      <div className="panel-head">
-        <h2 id="profile-heading">Profile</h2>
-      </div>
-      <ProfileSection icon={<UserRound aria-hidden />} title="Personal">
-        <Item label="Full name" value={[p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ')} wide />
+    <details
+      className="more-details"
+      open={open}
+      onToggle={(event) => {
+        const next = (event.currentTarget as HTMLDetailsElement).open;
+        setOpen(next);
+        try {
+          localStorage.setItem(DETAILS_KEY, next ? '1' : '0');
+        } catch {
+          // Storage blocked: it stays as chosen for this visit.
+        }
+      }}
+    >
+      <summary>
+        Contact and other details
+        <ChevronDown aria-hidden />
+      </summary>
+      <dl className="profile-list">
         <Item label="Email" value={p.email} wide />
         <Item label="Mobile" value={p.phone} />
-        <Item label="Emergency contact" value={[p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')} />
-        <Item label="Address" value={p.address} wide />
-      </ProfileSection>
-      <ProfileSection icon={<GraduationCap aria-hidden />} title="School">
-        <Item label="School" value={p.school} wide />
-        <Item label="Course or program" value={p.course} wide />
-        <SchoolCoordinator record={record} onChanged={onChanged} />
-      </ProfileSection>
-      <ProfileSection icon={<Briefcase aria-hidden />} title="Internship at APG">
-        <Item label="Employee ID" value={p.employeeId} />
-        <Item label="Department" value={p.department} />
         <Item label="Supervisor" value={p.supervisor} />
-        <Item label="Start date" value={formatDateLong(p.startDate)} />
-        <Item label="End date" value={formatDateLong(p.endDate)} />
-        <Item label="Required hours" value={p.requiredHours ? formatHours(p.requiredHours) : ''} />
-        <Item label="Pronouns on certificates" value={p.gender === 'male' ? 'He / his' : p.gender === 'female' ? 'She / her' : ''} />
-      </ProfileSection>
-    </section>
+        <Item label="Address" value={p.address} wide />
+        <Item label="Emergency contact" value={[p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')} wide />
+        <Item label="Pronouns on certificates" value={p.gender === 'male' ? 'He / his' : p.gender === 'female' ? 'She / her' : ''} wide />
+        <SchoolCoordinator record={record} onChanged={onChanged} />
+      </dl>
+    </details>
   );
 }
 
@@ -711,14 +745,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
   }
 
   const record = result.data;
-  const p = record.profile;
-  const linkActive = record.link && !record.link.revoked && !record.link.expired;
-  const complete = record.requirements.filter((item) => item.status === 'complete').length;
-  const physicalDefs = REQUIREMENTS.filter((def) => def.needsOriginal);
-  const physicalIn = physicalDefs.filter((def) => record.requirements.find((item) => item.key === def.key)!.originalReceived).length;
-  const scansIn = record.requirements.filter((item) => item.submitted && item.file).length;
   const documentCount = record.documents.filter((doc) => doc.file).length + record.certificates.filter((item) => item.kind !== 'completion').length;
-  const hours = hoursProgress(p);
   const currentTab: RecordTab = tab.tab === 'documents' || tab.tab === 'hours' ? tab.tab : 'requirements';
 
   return (
@@ -726,7 +753,6 @@ export function InternRecordPage({ internId }: { internId: number }) {
       back={{ fallback: '/', label: 'Back' }}
       kicker={record.archived ? 'Intern record · archived' : 'Intern record'}
       title={record.fullName}
-      description={[p.course, p.school].filter(Boolean).join(' · ') || 'School and course not set yet'}
       toolbar={
         <>
           <button type="button" className="btn btn-outline" onClick={() => setDialog('link')}>
@@ -760,47 +786,13 @@ export function InternRecordPage({ internId }: { internId: number }) {
         </>
       }
     >
-      <div className="stat-row is-three">
-        <StatTile
-          icon={<ClipboardCheck aria-hidden />}
-          label="Requirements"
-          value={`${complete} of ${record.requirements.length} complete`}
-          tone={complete === record.requirements.length ? 'success' : 'warning'}
-          sub={`Scans ${scansIn} of ${record.requirements.length} · Paper copies ${physicalIn} of ${physicalDefs.length}`}
-          progress={{ value: complete, max: record.requirements.length }}
-          active={currentTab === 'requirements'}
-          onClick={() => setTab({ tab: 'requirements' })}
-        />
-        <StatTile
-          icon={<Timer aria-hidden />}
-          label="OJT hours"
-          value={`${formatHoursCompact(p.completedHours)} / ${p.requiredHours ? formatHoursCompact(p.requiredHours) : '—'}`}
-          sub={
-            p.requiredHours
-              ? hours.done
-                ? 'Required hours complete'
-                : `${formatHoursMinutes(hours.remaining)} to go · ${hours.percent?.toFixed(1)}%`
-              : 'Required hours not set'
-          }
-          progress={{ value: p.completedHours, max: p.requiredHours }}
-          active={currentTab === 'hours'}
-          onClick={() => setTab({ tab: 'hours' })}
-        />
-        <StatTile
-          icon={<CalendarRange aria-hidden />}
-          label="Internship"
-          value={<InternshipStatusText status={record.internshipStatus} />}
-          sub={
-            p.startDate
-              ? `${formatDateShort(p.startDate)} – ${p.endDate ? formatDateShort(p.endDate) : 'no end date'}`
-              : INTERNSHIP_STATUS_LABEL[record.internshipStatus]
-          }
-        />
-      </div>
-
       <div className="record-grid">
-        <ProfilePanel record={record} onChanged={reload} />
+        <div className="record-side">
+          <ApgIdCard profile={record.profile} archived={record.archived} />
+          <MoreDetails record={record} onChanged={reload} />
+        </div>
         <div className="record-main">
+          <InternshipStrip record={record} onHours={() => setTab({ tab: 'hours' })} />
           <Segmented
             className="record-tabs"
             label="Record sections"
@@ -817,7 +809,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
           ) : currentTab === 'hours' ? (
             <HoursPanel record={record} onRecord={setData} />
           ) : (
-            <RequirementsPanel record={record} onRecord={setData} onView={setViewing} onRemind={() => setDialog('link')} />
+            <RequirementsPanel record={record} onRecord={setData} onView={setViewing} />
           )}
         </div>
       </div>

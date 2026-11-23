@@ -18,7 +18,7 @@ const STEPS = [
   {
     icon: ClipboardCheck,
     title: 'Tick copies as they come in',
-    text: 'On the Requirements tab, tick "Received" for each scanned copy and each signed paper you file in the cabinet.',
+    text: 'On the Requirements tab, tick the box for each scanned copy and each signed paper you file in the cabinet. The eye shows the stored file.',
   },
   {
     icon: Timer,

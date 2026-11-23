@@ -120,20 +120,19 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
 
   return (
     <section className="panel" aria-labelledby="hours-heading">
-      <div className="panel-head">
-        <div>
-          <h2 id="hours-heading">OJT hours</h2>
-          <p className="panel-sub">Hours rendered are typed in by HR. Update them as the internship goes.</p>
-        </div>
-        {editing ? null : (
-          <button type="button" className="btn btn-outline btn-small" onClick={() => setEditing(true)}>
+      <h2 id="hours-heading" className="visually-hidden">
+        OJT hours
+      </h2>
+      {editing ? (
+        <UpdateHours record={record} onRecord={onRecord} onDone={() => setEditing(false)} />
+      ) : (
+        <div className="hours-head">
+          <button type="button" className="btn btn-outline btn-small" onClick={() => setEditing(true)} title="Type the hours rendered so far">
             <Pencil aria-hidden />
             Update hours
           </button>
-        )}
-      </div>
-
-      {editing ? <UpdateHours record={record} onRecord={onRecord} onDone={() => setEditing(false)} /> : null}
+        </div>
+      )}
 
       <div className="hours-tiles">
         <HoursTile icon={<CircleCheck />} tone="success" value={formatHoursMinutes(progress.rendered)} label="Hours rendered" />
@@ -158,19 +157,16 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
             Internship progress
             <HelpTip label="About internship progress">
               The bar shows hours rendered out of hours required. The thin line marks where today falls between the start
-              and end dates, so you can see if the intern is keeping pace.
+              and end dates, so you can see if the intern is keeping pace. Hours are typed in by HR with Update hours.
             </HelpTip>
           </h3>
-          <span className="hours-progress-right">
-            {progress.done ? (
-              <span className="status is-success">Complete</span>
-            ) : behind ? (
-              <span className="status is-warning">Behind schedule</span>
-            ) : progress.calendarPercent !== null && progress.required ? (
-              <span className="status is-success">On track</span>
-            ) : null}
-            <strong className="tabular">{progress.percent === null ? '—' : `${progress.percent.toFixed(1)}%`}</strong>
-          </span>
+          {progress.done ? (
+            <span className="status is-success">Complete</span>
+          ) : behind ? (
+            <span className="status is-warning">Behind schedule</span>
+          ) : progress.calendarPercent !== null && progress.required ? (
+            <span className="status is-success">On track</span>
+          ) : null}
         </div>
         <div
           className={`hours-bar${progress.done ? ' is-done' : ''}`}
@@ -187,13 +183,9 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
           ) : null}
         </div>
         <div className="hours-progress-foot tabular">
-          <span>{formatHoursMinutes(progress.rendered)} completed</span>
-          <span>{formatHoursMinutes(progress.remaining)} remaining</span>
+          <span>{progress.startDate ? formatDateShort(progress.startDate) : 'No start date'}</span>
+          <span>{progress.endDate ? formatDateShort(progress.endDate) : 'No end date'}</span>
         </div>
-        <p className="hours-dates tabular">
-          {progress.startDate ? formatDateShort(progress.startDate) : 'No start date'} –{' '}
-          {progress.endDate ? formatDateShort(progress.endDate) : 'no end date'}
-        </p>
         <p className="hours-pace">{pace}</p>
       </div>
     </section>

@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   Download,
+  GraduationCap,
   Plus,
   Search,
   SlidersHorizontal,
@@ -77,7 +78,7 @@ const GROUP_OPTIONS = [
   { value: 'none', label: 'No grouping' },
   { value: 'internship', label: 'Internship status' },
   { value: 'school', label: 'School' },
-  { value: 'department', label: 'Department' },
+  { value: 'department', label: 'Role' },
   { value: 'start', label: 'Start month' },
   { value: 'requirements', label: 'Requirements progress' },
 ];
@@ -148,7 +149,7 @@ function groupKey(intern: InternSummary, group: string): { key: string; label: s
     case 'school':
       return { key: intern.school || '-', label: intern.school || 'School not set', order: intern.school || '~' };
     case 'department':
-      return { key: intern.department || '-', label: intern.department || 'No department yet', order: intern.department || '~' };
+      return { key: intern.department || '-', label: intern.department || 'No role yet', order: intern.department || '~' };
     case 'start':
       return intern.startDate
         ? { key: intern.startDate.slice(0, 7), label: `Started ${monthName(intern.startDate)} ${intern.startDate.slice(0, 4)}`, order: intern.startDate.slice(0, 7) }
@@ -180,7 +181,8 @@ function RequirementsCellSummary({ intern }: { intern: InternSummary }) {
       <span className={`status ${done ? 'is-success' : none ? 'is-danger' : 'is-warning'}`}>
         {done ? 'Complete' : `${intern.requirementsComplete} of ${intern.requirementsTotal} complete`}
       </span>
-      {!done ? <span className="cell-sub">Pending: {intern.pendingRequirements.map(shortLabel).join(', ')}</span> : null}
+      {/* Naming all five says nothing more than "0 of 5", so only a partly done checklist lists what is left. */}
+      {!done && !none ? <span className="cell-sub">Pending: {intern.pendingRequirements.map(shortLabel).join(', ')}</span> : null}
     </>
   );
 }
@@ -243,7 +245,7 @@ function csvCell(value: string | number): string {
 
 function exportCsv(rows: InternSummary[]) {
   const header = [
-    'Name', 'Employee ID', 'School', 'Course', 'Department', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
+    'Name', 'Employee ID', 'School', 'Course', 'Role', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
     'Internship', 'Requirements complete',
     ...REQUIREMENTS.map((item) => item.label),
     'Archived',
@@ -328,7 +330,7 @@ export function InternList() {
   if (filters.dept) chips.push({ key: 'dept', label: filters.dept });
   const filtered = chips.length > 0;
   const filterCount = chips.filter((chip) => chip.key !== 'q').length;
-  const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 6;
+  const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 5;
 
   const quick = (changes: Partial<Filters>) => update({ ...DEFAULTS, view: filters.view, group: filters.group, ...changes });
   // The "Needs attention" count whose filter is on (only when it is the one filter in use; sorting and view don't count).
@@ -350,7 +352,7 @@ export function InternList() {
       description={
         result.state === 'ready'
           ? `${current.length} current intern${current.length === 1 ? '' : 's'}${interns.length > current.length ? ` · ${interns.length - current.length} archived` : ''}`
-          : 'Onboarding requirements, profiles and certificates in one place.'
+          : undefined
       }
       toolbar={
         <>
@@ -442,10 +444,10 @@ export function InternList() {
               options={[{ value: '', label: 'Any school' }, ...schools.map((school) => ({ value: school, label: school }))]}
             />
             <FilterSelect
-              label="Department"
+              label="Role"
               value={filters.dept}
               onChange={(value) => update({ dept: value })}
-              options={[{ value: '', label: 'Any department' }, ...departments.map((dept) => ({ value: dept, label: dept }))]}
+              options={[{ value: '', label: 'Any role' }, ...departments.map((dept) => ({ value: dept, label: dept }))]}
             />
             <FilterSelect label="Records" value={filters.show} onChange={(value) => update({ show: value })} options={SHOW_OPTIONS} />
             <FilterSelect label="Group by" value={filters.group} onChange={(value) => update({ group: value })} options={GROUP_OPTIONS} />
@@ -504,9 +506,6 @@ export function InternList() {
                 <tr>
                   <th scope="col" aria-sort={ariaSort(filters, 'name')}>
                     <SortButton column="name" label="Intern" filters={filters} update={update} />
-                  </th>
-                  <th scope="col" className="col-course">
-                    Course
                   </th>
                   <th scope="col" aria-sort={ariaSort(filters, 'start')}>
                     <SortButton column="start" label="Internship" filters={filters} update={update} />
@@ -615,16 +614,28 @@ function FilterSelect({
   );
 }
 
-function NameCell({ intern, children }: { intern: InternSummary; children?: ReactNode }) {
+/** Name, then employee ID, role and school on one quiet line (the school after a cap icon, cut short if long). */
+function NameCell({ intern }: { intern: InternSummary }) {
   return (
     <td className="cell-name">
       <Link to={`/interns/${intern.id}`} onClick={(event) => event.stopPropagation()}>
         {intern.fullName}
       </Link>
       {intern.archived ? <span className="archived-tag">Archived</span> : null}
-      <span className="cell-sub">
+      <span className="cell-sub intern-meta">
         {intern.employeeId ? <span className="employee-id tabular">{intern.employeeId}</span> : null}
-        {children ?? (intern.school || 'School not set')}
+        {intern.department ? (
+          <span className="intern-role" title={intern.department}>
+            {intern.department}
+          </span>
+        ) : null}
+        {intern.school ? (
+          <span className="intern-school" title={[intern.school, intern.course].filter(Boolean).join(' · ')}>
+            <GraduationCap aria-label="School" />
+            <span>{intern.school}</span>
+          </span>
+        ) : null}
+        {!intern.employeeId && !intern.department && !intern.school ? <span className="intern-school">Details not filled in yet</span> : null}
       </span>
     </td>
   );
@@ -634,14 +645,14 @@ function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void
   return (
     <tr className="is-link" onClick={onOpen}>
       <NameCell intern={intern} />
-      <td className="col-course muted" data-label="Course">
-        {intern.course || '—'}
-      </td>
       <td data-label="Internship">
         <InternshipStatusText status={intern.internshipStatus} />
-        <span className="cell-sub tabular nowrap">
-          {intern.startDate ? `${formatDateShort(intern.startDate)} – ${intern.endDate ? formatDateShort(intern.endDate) : 'no end date'}` : 'Dates not set'}
-        </span>
+        {/* With no dates, the status ("No dates yet") already says so. */}
+        {intern.startDate || intern.endDate ? (
+          <span className="cell-sub tabular nowrap">
+            {intern.startDate ? formatDateShort(intern.startDate) : 'No start date'} – {intern.endDate ? formatDateShort(intern.endDate) : 'no end date'}
+          </span>
+        ) : null}
       </td>
       <td className="cell-hours tabular" data-label="OJT hours">
         {formatHoursCompact(intern.completedHours)} / {intern.requiredHours ? formatHoursCompact(intern.requiredHours) : '—'}

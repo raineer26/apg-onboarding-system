@@ -226,8 +226,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** A page: its title and buttons go into the frame above; its content fades in below. */
-export function Shell({ kicker = 'Intern records', back, title, description, toolbar, toolbarNote, children }: ShellProps) {
+/**
+ * A page: its title and buttons go into the frame above; its content fades in below. Main pages need no kicker (the
+ * menu shows where you are); inner pages use it to say what they belong to. The description is for live facts such
+ * as counts, not instructions.
+ */
+export function Shell({ kicker, back, title, description, toolbar, toolbarNote, children }: ShellProps) {
   const slots = useContext(FrameContext);
   useEffect(() => {
     const text = typeof title === 'string' ? title : '';
@@ -246,7 +250,7 @@ export function Shell({ kicker = 'Intern records', back, title, description, too
   const head = (
     <>
       {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
-      <p className="kicker">{kicker}</p>
+      {kicker ? <p className="kicker">{kicker}</p> : null}
       <h1>{title}</h1>
       {description ? <p className="description">{description}</p> : null}
     </>
@@ -356,49 +360,6 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Stat tiles: a number with its label, optionally a filter shortcut
-// ---------------------------------------------------------------------------------------------------------------
-
-export function StatTile({
-  label,
-  value,
-  sub,
-  progress,
-  tone,
-  active,
-  onClick,
-  icon,
-}: {
-  label: string;
-  value: ReactNode;
-  sub?: ReactNode;
-  progress?: { value: number; max: number };
-  tone?: 'warning' | 'success' | 'danger';
-  active?: boolean;
-  onClick?: () => void;
-  icon?: ReactNode;
-}) {
-  const content = (
-    <>
-      <span className="stat-label">
-        {icon}
-        {label}
-      </span>
-      <span className={`stat-value tabular${tone ? ` is-${tone}` : ''}`}>{value}</span>
-      {sub ? <span className="stat-sub">{sub}</span> : null}
-      {progress ? <Progress value={progress.value} max={progress.max} label={label} /> : null}
-    </>
-  );
-  return onClick ? (
-    <button type="button" className={`stat-tile is-button${active ? ' is-active' : ''}`} onClick={onClick} aria-pressed={active}>
-      {content}
-    </button>
-  ) : (
-    <div className="stat-tile">{content}</div>
   );
 }
 

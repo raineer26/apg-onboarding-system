@@ -65,11 +65,10 @@ export function BackupPanel() {
           <h2 id="backup-heading">
             Backups
             <HelpTip label="About backups" align="end">
-              A backup holds the database and every stored file. Keep copies somewhere other than this computer, such as a
-              synced company drive. To restore one, follow the READ ME inside the ZIP.
+              A backup is one ZIP file with everything: records, checklists, scans and certificates. Keep copies somewhere
+              other than this computer, such as a synced company drive. To restore one, follow the READ ME inside the ZIP.
             </HelpTip>
           </h2>
-          <p className="panel-sub">Everything in one ZIP file: records, checklists, scans and certificates.</p>
         </div>
         <a className="btn btn-outline btn-small" href="/api/backup/download" download>
           <Download aria-hidden />
