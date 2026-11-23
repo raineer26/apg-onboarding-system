@@ -22,8 +22,18 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
   - Export of what's on screen to a spreadsheet (CSV).
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
-- **Intern record**: the profile on the left, and two tabs on the right: **Requirements** and **Documents &
-  certificates**.
+- **Intern record**: the profile on the left, and three tabs on the right: **Requirements**, **OJT hours** and
+  **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
+  intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
+  minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+- **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
+  with the link, and shows a QR code the intern can scan (also saved as an image for printing).
+- **Easy to use**: a "How it works" guide on first visit (Help reopens it), "?" tips that explain statuses, a Larger
+  text switch, a Back link on inner pages, counts on the menu (e.g. certificate drafts), Undo after removing a file or
+  deleting a certificate, and a warning with "Stay signed in" before the 12-hour sign-in ends.
+- **Admin and staff accounts**: staff do the daily work. Only admins can delete intern records, change Settings, manage
+  accounts and make backups. The system always keeps at least one admin.
+- **Activity log**: every change across the system, with search and a filter by person (Settings → Activity log).
 - **Company-issued documents**: the Internship Work Plan, the Certificate of Completion and the intern's awards live in
   the same record.
 - **Certificates**: four kinds, using APG's own Canva designs (same artwork, fonts and layout).
@@ -37,12 +47,24 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   (for example "finished, not issued yet"). In the editor the text fills itself in from the profile and Settings,
   including he/she wording from the intern's pronouns. HR can click any text to change it, make words bold, see the
   result live on the template, download the PDF, and save it to the record. For the Certificate of Completion, a signed
-  scan can be uploaded instead.
-- **Signatories**: HR-Marketing Officer, PRESIDENT/CEO, HR-Marketing Associate and IT Admin. Their names and roles are
-  set once in Settings. Each certificate has a tick box per signatory, and the signature row spreads itself out for one
-  to four of them. Names, roles and order can also be changed for one certificate only.
-- **Certificate numbers**: new certificates are numbered automatically (e.g. `APG - 2026 - 001`). The prefix and the
-  next number are in Settings.
+  scan can be uploaded instead. The editor also has Undo/Redo (Ctrl+Z / Ctrl+Y) and zoom.
+
+  Working with several at once:
+  - **Make a copy** starts a new certificate with the same text changes and signatories, for another intern or the next
+    event (e.g. next year's "Mr. Valentine").
+  - **New certificate → Several interns** starts the same certificate for many interns in one go ("Tick finished
+    interns" for Certificates of Completion).
+  - On the Certificates page, tick rows to **Prepare** them, **Save** them to the records (any that still need a detail
+    are listed), or **Download** them as one ZIP.
+- **Signature pictures**: admins can upload each signatory's signature in Settings (a PNG with a clear background is
+  best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
+  by hand.
+- **Signatories**: HR-Marketing Officer, PRESIDENT/CEO, HR-Marketing Associate and IT Administrator, with their names
+  pre-filled. Names and roles can be changed in Settings. Each certificate has a tick box per signatory, and the
+  signature row spreads itself out for one to four of them. Names, roles and order can also be changed for one certificate only.
+- **Filled in from the profile**: the ID at the top left of a certificate is the intern's **Employee ID** (e.g.
+  `APG-2026-108`, the same ID as in the attendance system), and the He/She wording follows the intern's pronouns. Both
+  are kept on the profile; each intern's Employee ID is unique and is how the attendance connection will find them.
 - **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
   screens. Columns stack on tablets, and tables turn into cards on phones.
 - **Intern submission links**: HR can send an intern a private link. The intern opens a phone-friendly page to fill in
@@ -114,8 +136,18 @@ npm start         # http://localhost:4310, and http://<this-PC's-IP>:4310 on the
 ## Data, backups and privacy
 
 Everything lives in the **`data/` folder**: `app.db` (the database) and `uploads/` (every scan and issued document).
-Back up the whole folder regularly, for example a nightly copy to the company drive. Stop the server first, or copy
-`app.db`, `app.db-wal` and `app.db-shm` together. The folder is in `.gitignore` and must never be committed.
+The folder is in `.gitignore` and must never be committed.
+
+Back it up from **Settings → Backups** (admins only):
+
+- **Download a backup** gives one ZIP with a safe copy of the database and every stored file, taken while the system
+  keeps running.
+- **Save a copy every day to this folder** keeps daily ZIPs in a folder on the server PC (a synced company drive or a
+  network drive is best) and deletes the oldest beyond the number to keep.
+- To restore, follow the `READ ME.txt` inside the ZIP: stop the system, set the old `data` folder aside, put `app.db`
+  and `uploads/` from the ZIP into a new `data` folder, and start again.
+
+Removed files and deleted certificates stay restorable with Undo for 30 minutes, then are deleted for good.
 
 Medical certificates and clearances count as sensitive personal information under the Data Privacy Act (RA 10173).
 The system is built around that:
@@ -161,7 +193,7 @@ A field's `source` text can use these tokens, which fill in from the profile, th
 `{fullName}`, `{firstName}`, `{lastName}`, `{school}`, `{course}`, `{department}`, `{supervisor}`, `{requiredHours}`,
 `{completedHours}`, `{hours}` (completed hours, or the required hours if no completed hours are entered yet),
 `{startDate}`, `{endDate}`, `{He}`, `{he}`, `{His}`, `{his}`, `{him}` (from the intern's pronouns), `{issueDate}`,
-`{issueDay}` (e.g. 22nd), `{issueMonth}`, `{issueYear}`, `{awardPeriod}`, `{awardTitle}`, `{certificateNo}`,
+`{issueDay}` (e.g. 22nd), `{issueMonth}`, `{issueYear}`, `{awardPeriod}`, `{awardTitle}`, `{employeeId}` (blank for someone outside the intern list),
 `{companyName}`, `{companyAddress}`.
 
 The fonts in `certificate-templates/fonts/` are the ones the Canva design uses (Radley, Alice, Italianno and Arimo),

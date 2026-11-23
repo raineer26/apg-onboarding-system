@@ -9,8 +9,10 @@ import {
   GraduationCap,
   History,
   Link2,
+  MessageSquareText,
   Pencil,
   Plus,
+  Printer,
   Timer,
   Trash2,
   Upload,
@@ -31,16 +33,20 @@ import {
   REQUIREMENT_GROUPS,
   type RequirementDefinition,
   type RequirementState,
+  type WithUndo,
   certificateKindInfo,
   formatBytes,
   formatDateLong,
   formatDateShort,
   formatHours,
+  formatHoursCompact,
+  formatHoursMinutes,
+  hoursProgress,
   INTERNSHIP_STATUS_LABEL,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
-import { ConfirmDialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
+import { HelpTip } from '../components/HelpTip.tsx';
 import {
   CertificateStatusText,
   InternshipStatusText,
@@ -54,10 +60,14 @@ import {
 } from '../components/ui.tsx';
 import { useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
+import { undoAction } from '../undo.ts';
 import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
 
-const TAB_DEFAULTS = { tab: 'requirements' };
+import { HoursPanel } from './HoursPanel.tsx';
 import { HistoryDialog, LinkDialog } from './RecordDialogs.tsx';
+
+const TAB_DEFAULTS = { tab: 'requirements' };
+type RecordTab = 'requirements' | 'hours' | 'documents';
 import { ProfileDialog } from './ProfileDialog.tsx';
 
 type Viewing = { file: FileInfo; title: string } | null;
@@ -146,8 +156,20 @@ interface RowProps {
 function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const base = `/interns/${record.id}/requirements/${def.key}`;
+
+  async function remove() {
+    setBusy('remove');
+    try {
+      const result = await api<WithUndo<InternRecord>>(`${base}/file`, { method: 'DELETE' });
+      onRecord(result);
+      toast(`Scan of the ${def.label} removed.`, 'success', undoAction(result.undoId, toast, (undone) => undone.record && onRecord(undone.record)));
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function patch(body: Record<string, unknown>, label: string) {
     setBusy(label);
@@ -226,7 +248,7 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
                   className="icon-btn is-danger"
                   aria-label={`Remove the ${def.label} scan`}
                   title="Remove"
-                  onClick={() => setConfirmRemove(true)}
+                  onClick={() => void remove()}
                   disabled={disabled}
                 >
                   <Trash2 />
@@ -261,26 +283,14 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
       <td className="req-status" data-label="Status">
         <RequirementStatusText status={state.status} />
       </td>
-      {confirmRemove ? (
-        <td hidden>
-          <ConfirmDialog
-            title={`Remove the ${def.label} scan?`}
-            message={<p>{state.file?.originalName} is deleted from the system. The checkboxes stay as they are.</p>}
-            confirmLabel="Remove scan"
-            onConfirm={async () => {
-              onRecord(await api<InternRecord>(`${base}/file`, { method: 'DELETE' }));
-              toast('Scan removed.');
-            }}
-            onClose={() => setConfirmRemove(false)}
-          />
-        </td>
-      ) : null}
+
     </tr>
   );
 }
 
-function RequirementsPanel({ record, onRecord, onView }: Omit<RowProps, 'def' | 'state'>) {
+function RequirementsPanel({ record, onRecord, onView, onRemind }: Omit<RowProps, 'def' | 'state'> & { onRemind: () => void }) {
   const complete = record.requirements.filter((item) => item.status === 'complete').length;
+  const allDone = complete === record.requirements.length;
   return (
     <section className="panel req-panel" aria-labelledby="requirements-heading">
       <div className="panel-head">
@@ -288,9 +298,17 @@ function RequirementsPanel({ record, onRecord, onView }: Omit<RowProps, 'def' | 
           <h2 id="requirements-heading">Requirements</h2>
           <p className="panel-sub">Tick each copy as it comes in. Drop a file on a row to upload it.</p>
         </div>
-        <span className={`status ${complete === record.requirements.length ? 'is-success' : 'is-warning'} tabular`}>
-          {complete === record.requirements.length ? 'All complete' : `${complete} of ${record.requirements.length} complete`}
-        </span>
+        <div className="panel-head-actions">
+          <span className={`status ${allDone ? 'is-success' : 'is-warning'} tabular`}>
+            {allDone ? 'All complete' : `${complete} of ${record.requirements.length} complete`}
+          </span>
+          {allDone || record.archived ? null : (
+            <button type="button" className="btn btn-outline btn-small" onClick={onRemind}>
+              <MessageSquareText aria-hidden />
+              Send a reminder
+            </button>
+          )}
+        </div>
       </div>
       <table className="req-table">
         <thead>
@@ -298,7 +316,15 @@ function RequirementsPanel({ record, onRecord, onView }: Omit<RowProps, 'def' | 
             <th scope="col">Requirement</th>
             <th scope="col">Scanned copy</th>
             <th scope="col">Physical copy</th>
-            <th scope="col">Status</th>
+            <th scope="col">
+              Status
+              <HelpTip label="What the statuses mean" align="end">
+                <strong>Complete</strong>: the scanned copy is stored and, for signed documents, the physical copy is in the
+                cabinet. <strong>Physical copy pending</strong>: the scan is here but the signed paper is not.{' '}
+                <strong>Scanned copy pending</strong>: the paper is here but no scan is stored yet. <strong>Not submitted</strong>:
+                nothing yet.
+              </HelpTip>
+            </th>
           </tr>
         </thead>
         {REQUIREMENT_GROUPS.map((group) => {
@@ -352,7 +378,6 @@ function DocumentRow({
   const { navigate } = useRouter();
   const meta = ISSUED_DOCUMENTS.find((item) => item.key === doc.key)!;
   const [busy, setBusy] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const base = `/interns/${record.id}/documents/${doc.key}/file`;
   const isCoc = doc.key === 'coc';
   const draft = isCoc ? record.certificates.find((item) => item.kind === 'completion') : undefined;
@@ -372,6 +397,19 @@ function DocumentRow({
   }
   const picker = useFilePicker('scan', (file) => void upload(file));
 
+  async function remove() {
+    setBusy(true);
+    try {
+      const result = await api<WithUndo<InternRecord>>(base, { method: 'DELETE' });
+      onRecord(result);
+      toast(`The ${meta.label} was removed.`, 'success', undoAction(result.undoId, toast, (undone) => undone.record && onRecord(undone.record)));
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className={`doc-row${picker.dragging ? ' is-dragging' : ''}`} {...picker.dropProps}>
       <div className="doc-main">
@@ -387,7 +425,7 @@ function DocumentRow({
             file={doc.file}
             onView={() => onView({ file: doc.file!, title: meta.label })}
             actions={
-              <button type="button" className="icon-btn is-danger" aria-label={`Remove the ${meta.label}`} title="Remove" onClick={() => setConfirmRemove(true)} disabled={busy}>
+              <button type="button" className="icon-btn is-danger" aria-label={`Remove the ${meta.label}`} title="Remove" onClick={() => void remove()} disabled={busy}>
                 <Trash2 />
               </button>
             }
@@ -413,18 +451,7 @@ function DocumentRow({
         </button>
         {picker.input}
       </div>
-      {confirmRemove ? (
-        <ConfirmDialog
-          title={`Remove the ${meta.label}?`}
-          message={<p>{doc.file?.originalName} is deleted from the record.</p>}
-          confirmLabel="Remove file"
-          onConfirm={async () => {
-            onRecord(await api<InternRecord>(base, { method: 'DELETE' }));
-            toast('File removed.');
-          }}
-          onClose={() => setConfirmRemove(false)}
-        />
-      ) : null}
+
     </div>
   );
 }
@@ -546,6 +573,7 @@ function ProfilePanel({ record }: { record: InternRecord }) {
         <Item label="Course or program" value={p.course} wide />
       </ProfileSection>
       <ProfileSection icon={<Briefcase aria-hidden />} title="Internship at APG">
+        <Item label="Employee ID" value={p.employeeId} />
         <Item label="Department" value={p.department} />
         <Item label="Supervisor" value={p.supervisor} />
         <Item label="Start date" value={formatDateLong(p.startDate)} />
@@ -584,9 +612,12 @@ export function InternRecordPage({ internId }: { internId: number }) {
   const physicalIn = physicalDefs.filter((def) => record.requirements.find((item) => item.key === def.key)!.originalReceived).length;
   const scansIn = record.requirements.filter((item) => item.submitted && item.file).length;
   const documentCount = record.documents.filter((doc) => doc.file).length + record.certificates.filter((item) => item.kind !== 'completion').length;
+  const hours = hoursProgress(p);
+  const currentTab: RecordTab = tab.tab === 'documents' || tab.tab === 'hours' ? tab.tab : 'requirements';
 
   return (
     <Shell
+      back={{ fallback: '/', label: 'All interns' }}
       kicker={record.archived ? 'Intern record · archived' : 'Intern record'}
       title={record.fullName}
       description={[p.course, p.school].filter(Boolean).join(' · ') || 'School and course not set yet'}
@@ -600,6 +631,10 @@ export function InternRecordPage({ internId }: { internId: number }) {
             <History aria-hidden />
             History
           </button>
+          <a className="btn btn-outline" href={`/interns/${record.id}/print`} target="_blank" rel="noopener" title="A one-page sheet for the intern's folder">
+            <Printer aria-hidden />
+            Print sheet
+          </a>
           <button type="button" className="btn btn-primary" onClick={() => setDialog('edit')}>
             <Pencil aria-hidden />
             Edit profile
@@ -627,9 +662,17 @@ export function InternRecordPage({ internId }: { internId: number }) {
         <StatTile
           icon={<Timer aria-hidden />}
           label="OJT hours"
-          value={`${formatHours(p.completedHours)} / ${p.requiredHours ? formatHours(p.requiredHours) : '—'}`}
-          sub={p.requiredHours ? `${Math.max(0, p.requiredHours - p.completedHours)} hours to go` : 'Required hours not set'}
+          value={`${formatHoursCompact(p.completedHours)} / ${p.requiredHours ? formatHoursCompact(p.requiredHours) : '—'}`}
+          sub={
+            p.requiredHours
+              ? hours.done
+                ? 'Required hours complete'
+                : `${formatHoursMinutes(hours.remaining)} to go · ${hours.percent?.toFixed(1)}%`
+              : 'Required hours not set'
+          }
           progress={{ value: p.completedHours, max: p.requiredHours }}
+          active={currentTab === 'hours'}
+          onClick={() => setTab({ tab: 'hours' })}
         />
         <StatTile
           icon={<CalendarRange aria-hidden />}
@@ -649,17 +692,20 @@ export function InternRecordPage({ internId }: { internId: number }) {
           <Segmented
             className="record-tabs"
             label="Record sections"
-            value={tab.tab === 'documents' ? 'documents' : 'requirements'}
+            value={currentTab}
             onChange={(value) => setTab({ tab: value })}
             options={[
               { value: 'requirements', label: `Requirements · ${complete}/${record.requirements.length}` },
+              { value: 'hours', label: `OJT hours${hours.percent === null ? '' : ` · ${Math.floor(hours.percent)}%`}` },
               { value: 'documents', label: `Documents & certificates · ${documentCount}` },
             ]}
           />
-          {tab.tab === 'documents' ? (
+          {currentTab === 'documents' ? (
             <DocumentsPanel record={record} onRecord={setData} onView={setViewing} />
+          ) : currentTab === 'hours' ? (
+            <HoursPanel record={record} onRecord={setData} />
           ) : (
-            <RequirementsPanel record={record} onRecord={setData} onView={setViewing} />
+            <RequirementsPanel record={record} onRecord={setData} onView={setViewing} onRemind={() => setDialog('link')} />
           )}
         </div>
       </div>

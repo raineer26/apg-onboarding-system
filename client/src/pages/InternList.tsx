@@ -20,12 +20,13 @@ import {
   REQUIREMENT_STATUS_LABEL,
   type RequirementCell,
   formatDateShort,
-  formatHours,
+  formatHoursCompact,
   monthName,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
 import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, StatTile, formatTimestampDate, useLoad } from '../components/ui.tsx';
+import { GuideCard } from '../components/Guide.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
@@ -111,7 +112,7 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) {
     const haystack =
-      `${intern.fullName} ${intern.sortName} ${intern.school} ${intern.course} ${intern.department} ${intern.supervisor}`.toLowerCase();
+      `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department} ${intern.supervisor}`.toLowerCase();
     if (!words.every((word) => haystack.includes(word))) return false;
   }
   return true;
@@ -236,13 +237,13 @@ function csvCell(value: string | number): string {
 
 function exportCsv(rows: InternSummary[]) {
   const header = [
-    'Name', 'School', 'Course', 'Department', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
+    'Name', 'Employee ID', 'School', 'Course', 'Department', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
     'Internship', 'Requirements complete',
     ...REQUIREMENTS.map((item) => item.label),
     'Archived',
   ];
   const lines = rows.map((intern) => [
-    intern.fullName, intern.school, intern.course, intern.department, intern.supervisor, intern.startDate ?? '',
+    intern.fullName, intern.employeeId, intern.school, intern.course, intern.department, intern.supervisor, intern.startDate ?? '',
     intern.endDate ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
     `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
     ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
@@ -363,6 +364,8 @@ export function InternList() {
       }
     >
       {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
+
+      <GuideCard />
 
       {result.state === 'ready' ? (
         <div className="stat-row">
@@ -632,7 +635,10 @@ function NameCell({ intern, children }: { intern: InternSummary; children?: Reac
         {intern.fullName}
       </Link>
       {intern.archived ? <span className="archived-tag">Archived</span> : null}
-      <span className="cell-sub">{children ?? (intern.school || 'School not set')}</span>
+      <span className="cell-sub">
+        {intern.employeeId ? <span className="employee-id tabular">{intern.employeeId}</span> : null}
+        {children ?? (intern.school || 'School not set')}
+      </span>
     </td>
   );
 }
@@ -651,7 +657,7 @@ function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void
         </span>
       </td>
       <td className="cell-hours tabular" data-label="OJT hours">
-        {formatHours(intern.completedHours)} / {intern.requiredHours ? formatHours(intern.requiredHours) : '—'}
+        {formatHoursCompact(intern.completedHours)} / {intern.requiredHours ? formatHoursCompact(intern.requiredHours) : '—'}
         <Progress value={intern.completedHours} max={intern.requiredHours} label={`${intern.fullName}'s OJT hours`} />
       </td>
       <td data-label="Requirements">

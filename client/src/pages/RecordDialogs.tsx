@@ -1,8 +1,9 @@
-import { Copy, TriangleAlert } from 'lucide-react';
+import { Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { type ActivityEntry, type InternRecord, formatDateLong } from '@apg/shared';
+import { type ActivityEntry, type InternRecord, formatDateLong, missingItems, reminderMessage } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { QrCode, downloadQrPng } from '../components/QrCode.tsx';
 import { LoadFailed, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -23,7 +24,7 @@ function isLocalOnly(base: string): boolean {
   }
 }
 
-async function copyText(text: string, fallbackInput: HTMLInputElement | null): Promise<boolean> {
+async function copyText(text: string, fallbackInput: HTMLInputElement | HTMLTextAreaElement | null): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -40,6 +41,52 @@ async function copyText(text: string, fallbackInput: HTMLInputElement | null): P
   } catch {
     return false;
   }
+}
+
+/** A ready-to-send message listing what the intern still owes, which HR can edit, then copy into Viber or Messenger. */
+function ReminderMessage({ record, url, expiresOn }: { record: InternRecord; url: string; expiresOn: string }) {
+  const toast = useToast();
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const initial = reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: expiresOn });
+  const [text, setText] = useState(initial);
+  const missing = missingItems(record.requirements).length;
+  return (
+    <div className="reminder">
+      <div className="reminder-head">
+        <label htmlFor="reminder-text">
+          <MessageSquareText aria-hidden />
+          Message for {record.profile.firstName}
+        </label>
+        <span className="field-hint">{missing ? `${missing} ${missing === 1 ? 'item' : 'items'} still missing` : 'Nothing missing'}</span>
+      </div>
+      <textarea
+        id="reminder-text"
+        ref={textRef}
+        className="textarea"
+        rows={Math.min(10, text.split('\n').length + 1)}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <div className="reminder-actions">
+        {text !== initial ? (
+          <button type="button" className="btn btn-text btn-small" onClick={() => setText(initial)}>
+            Start over
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-outline btn-small"
+          onClick={async () => {
+            const ok = await copyText(text, textRef.current);
+            toast(ok ? 'Message copied. Paste it in Viber, Messenger or a text.' : 'Select the message and copy it.', ok ? 'success' : 'info');
+          }}
+        >
+          <Copy aria-hidden />
+          Copy message
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /** The intern's private submission link: make it, copy it, replace it or turn it off. */
@@ -153,15 +200,32 @@ export function LinkDialog({
         </div>
       ) : active && link ? (
         <>
-          <div className="link-box">
-            <label className="visually-hidden" htmlFor="link-url">
-              Submission link
-            </label>
-            <input id="link-url" ref={inputRef} className="input" readOnly value={url} onFocus={(event) => event.target.select()} />
-          </div>
-          <div className="meta-list">
-            <span>Works until {formatDateLong(link.expiresAt.slice(0, 10))}.</span>
-            <span>{link.lastUsedAt ? `Last opened ${formatTimestamp(link.lastUsedAt)}.` : 'Not opened yet.'}</span>
+          <div className="link-share">
+            <div className="link-share-main">
+              <div className="link-box">
+                <label className="visually-hidden" htmlFor="link-url">
+                  Submission link
+                </label>
+                <input id="link-url" ref={inputRef} className="input" readOnly value={url} onFocus={(event) => event.target.select()} />
+              </div>
+              <div className="meta-list">
+                <span>Works until {formatDateLong(link.expiresAt.slice(0, 10))}.</span>
+                <span>{link.lastUsedAt ? `Last opened ${formatTimestamp(link.lastUsedAt)}.` : 'Not opened yet.'}</span>
+              </div>
+              <ReminderMessage record={record} url={url} expiresOn={link.expiresAt.slice(0, 10)} />
+            </div>
+            <figure className="link-qr">
+              <QrCode text={url} label={`QR code for ${record.profile.firstName}'s submission link`} />
+              <figcaption>Scan with a phone camera to open the link.</figcaption>
+              <button
+                type="button"
+                className="btn btn-text btn-small"
+                onClick={() => downloadQrPng(url, `${record.fullName} · APG requirements`, `QR - ${record.fullName}.png`)}
+              >
+                <Download aria-hidden />
+                Save QR image
+              </button>
+            </figure>
           </div>
           {isLocalOnly(base) ? (
             <div className="notice is-warning" style={{ marginTop: 12 }}>

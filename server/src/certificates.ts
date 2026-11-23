@@ -41,7 +41,8 @@ function hexToRgb(hex: string) {
   return rgb(((number >> 16) & 255) / 255, ((number >> 8) & 255) / 255, (number & 255) / 255);
 }
 
-export type PrintedSignatory = { key: string; name: string; role: string };
+export type PrintedSignatory = { key: string; name: string; role: string; image?: boolean };
+export type SignaturePictures = Map<string, { bytes: Buffer; type: 'png' | 'jpg' }>;
 
 /**
  * Loads every template folder under certificate-templates/ (each has template.json and its background image, and
@@ -167,7 +168,13 @@ export class CertificateTemplates {
     });
   }
 
-  async renderPdf(key: string, texts: Record<string, string>, signatories: PrintedSignatory[], title: string): Promise<Uint8Array> {
+  async renderPdf(
+    key: string,
+    texts: Record<string, string>,
+    signatories: PrintedSignatory[],
+    title: string,
+    pictures: SignaturePictures = new Map(),
+  ): Promise<Uint8Array> {
     const loaded = this.get(key);
     const { template } = loaded;
     const layout = this.layout(key, texts, signatories);
@@ -183,6 +190,26 @@ export class CertificateTemplates {
 
     const fonts = new Map<string, PDFFont>();
     for (const [fontKey, bytes] of loaded.fontBytes) fonts.set(fontKey, await doc.embedFont(bytes, FONT_OPTIONS));
+
+    // Signature pictures: fitted into their box, keeping their shape, resting on the bottom (just above the name).
+    for (const box of layout.images) {
+      const picture = pictures.get(box.key);
+      if (!picture) continue;
+      try {
+        const embedded = picture.type === 'png' ? await doc.embedPng(picture.bytes) : await doc.embedJpg(picture.bytes);
+        const scale = Math.min(box.width / embedded.width, box.height / embedded.height);
+        const width = embedded.width * scale;
+        const height = embedded.height * scale;
+        page.drawImage(embedded, {
+          x: box.x + (box.width - width) / 2,
+          y: template.height - (box.y + box.height),
+          width,
+          height,
+        });
+      } catch {
+        // An unreadable picture is left out rather than stopping the certificate.
+      }
+    }
 
     for (const rule of layout.rules) {
       page.drawLine({

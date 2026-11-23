@@ -13,6 +13,7 @@ import { authRoutes } from './routes/auth.ts';
 import { certificateRoutes } from './routes/certificates.ts';
 import { internRoutes } from './routes/interns.ts';
 import { submitRoutes } from './routes/submit.ts';
+import { systemRoutes } from './routes/system.ts';
 import { FileStore } from './storage.ts';
 
 export async function createContext(config: ServerConfig, dbFile = path.join(config.dataDir, 'app.db')): Promise<AppContext> {
@@ -66,6 +67,7 @@ export function createApp(ctx: AppContext): express.Express {
   api.use(internRoutes(ctx));
   api.use(certificateRoutes(ctx));
   api.use(adminRoutes(ctx));
+  api.use(systemRoutes(ctx));
   api.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });

@@ -17,6 +17,8 @@ export interface InternProfile {
   emergencyContactPhone: string;
   school: string;
   course: string;
+  /** APG's ID for the intern, e.g. APG-2026-108, the same as in the attendance system. Printed on certificates. */
+  employeeId: string;
   department: string;
   supervisor: string;
   requiredHours: number;
@@ -28,6 +30,16 @@ export interface InternProfile {
 }
 
 export type ProfileField = keyof InternProfile;
+
+/** Employee IDs look like APG-2026-108: the year the ID was made, then a number. */
+export const EMPLOYEE_ID_PATTERN = /^APG-\d{4}-\d{3,5}$/;
+
+/** Tidies an employee ID as typed, e.g. "apg 2026 108" becomes "APG-2026-108". */
+export function normalizeEmployeeId(value: string): string {
+  const compact = value.trim().toUpperCase().replace(/[\s_–—]+/g, '-').replace(/-+/g, '-');
+  const match = /^APG-?(\d{4})-?(\d{1,5})$/.exec(compact);
+  return match ? `APG-${match[1]}-${match[2].padStart(3, '0')}` : compact;
+}
 
 export const GENDER_OPTIONS: readonly { value: InternProfile['gender']; label: string }[] = [
   { value: '', label: 'Not set' },
@@ -65,6 +77,7 @@ export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   emergencyContactPhone: 'Emergency contact number',
   school: 'School',
   course: 'Course or program',
+  employeeId: 'Employee ID',
   department: 'Department',
   supervisor: 'Supervisor',
   requiredHours: 'Required OJT hours',
@@ -86,6 +99,7 @@ export const EMPTY_PROFILE: InternProfile = {
   emergencyContactPhone: '',
   school: '',
   course: '',
+  employeeId: '',
   department: '',
   supervisor: '',
   requiredHours: 0,
@@ -186,6 +200,7 @@ export interface InternSummary {
   id: number;
   fullName: string;
   sortName: string;
+  employeeId: string;
   school: string;
   course: string;
   department: string;
@@ -297,7 +312,6 @@ export interface CertificateSummary {
   awardPeriod: string;
   /** Free-hand certificates: the award or event, e.g. "Mr. Valentine 2026". */
   awardTitle: string;
-  certificateNo: string;
   issueDate: string;
   status: CertificateStatus;
   file: FileInfo | null;
@@ -313,18 +327,65 @@ export interface ActivityEntry {
   createdAt: string;
 }
 
+/** Admins can do everything. Staff can do the daily work but not delete records, change Settings or manage accounts. */
+export type HrRole = 'admin' | 'staff';
+
+export const HR_ROLES: readonly { value: HrRole; label: string; hint: string }[] = [
+  { value: 'admin', label: 'Admin', hint: 'Everything, including Settings, accounts, backups and deleting records.' },
+  { value: 'staff', label: 'Staff', hint: 'Daily work: records, checklists, hours, links and certificates.' },
+];
+
 export interface HrUser {
   id: number;
   name: string;
   email: string;
+  role: HrRole;
   active: boolean;
   createdAt: string;
   lastLoginAt: string | null;
 }
 
+/** A response from something that can be undone for a short while ("Undo" in the message that follows). */
+export type WithUndo<T> = T & { undoId: number | null };
+
+/** One line in the system-wide activity log. */
+export interface ActivityLogEntry {
+  id: number;
+  actor: string;
+  action: string;
+  createdAt: string;
+  internId: number | null;
+  internName: string | null;
+}
+
+export interface ActivityLogPage {
+  entries: ActivityLogEntry[];
+  /** Pass as `before` to load older entries; null at the start of the log. */
+  next: number | null;
+  actors: string[];
+}
+
+export interface BackupStatus {
+  /** Folder on the server PC that gets a copy every day; empty when off. */
+  folder: string;
+  keep: number;
+  lastAt: string | null;
+  lastFile: string | null;
+  lastSize: number | null;
+  lastError: string | null;
+}
+
+/** Counts shown next to the section menu. */
+export interface Overview {
+  /** Certificates started in the editor but not saved as a PDF yet. */
+  certificateDrafts: number;
+}
+
 export interface AuthState {
   setupRequired: boolean;
   user: HrUser | null;
+  /** When the current sign-in ends (ISO time), so the screens can warn a few minutes before. */
+  sessionExpiresAt?: string | null;
   /** The seeded demo account, while it is turned on and still has its demo password. Shown on the sign-in page. */
   demoAccount: { email: string; password: string } | null;
 }
@@ -334,13 +395,34 @@ export interface SignatoryPreset {
   key: string;
   name: string;
   role: string;
+  /** Their uploaded signature picture (a stored file), if any. */
+  signatureId?: number | null;
 }
 
+/** At most this many people in the signatory list (a certificate prints up to four of them). */
+export const MAX_SIGNATORIES = 10;
+
+/** Signatories added in Settings, beyond APG's four standard roles, have keys like "custom_lq3x9k2a". */
+export function isCustomSignatoryKey(key: string): boolean {
+  return /^custom_[a-z0-9]{4,24}$/.test(key);
+}
+
+/** Someone added in the editor for one certificate only (not saved to Settings), e.g. "once_lq3x9k2a". */
+export function isOneOffSignatoryKey(key: string): boolean {
+  return /^once_[a-z0-9]{4,24}$/.test(key);
+}
+
+/** A fresh key for a signatory added in Settings ("custom") or for one certificate only ("once"). */
+export function newSignatoryKey(kind: 'custom' | 'once'): string {
+  return `${kind}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** APG's signatories, pre-filled. Names and roles can be changed in Settings, or for one certificate in the editor. */
 export const DEFAULT_SIGNATORIES: SignatoryPreset[] = [
-  { key: 'hr_marketing_officer', name: '', role: 'HR-Marketing Officer' },
-  { key: 'president', name: '', role: 'PRESIDENT/CEO' },
-  { key: 'hr_marketing_associate', name: '', role: 'HR-Marketing Associate' },
-  { key: 'it_admin', name: '', role: 'IT Admin' },
+  { key: 'hr_marketing_officer', name: 'MS. JEAN ASHLEY S. CHICO', role: 'HR-Marketing Officer' },
+  { key: 'president', name: 'MR. MARK ANTHONY SANTOS', role: 'PRESIDENT/CEO' },
+  { key: 'hr_marketing_associate', name: 'MS. MA. BEATRIZ B. CONOS', role: 'HR-Marketing Associate' },
+  { key: 'it_admin', name: 'DEIGN GREY O. LAZARO', role: 'IT Administrator' },
 ];
 
 export interface AppSettings {
@@ -348,10 +430,6 @@ export interface AppSettings {
   companyAddress: string;
   /** Base address put in front of intern submission links, e.g. http://192.168.1.20:4310 */
   linkBaseUrl: string;
-  /** Certificate numbers look like "APG - 2026 - 113". */
-  certificatePrefix: string;
-  /** The number the next new certificate gets. */
-  nextCertificateNumber: number;
   signatories: SignatoryPreset[];
 }
 
@@ -360,8 +438,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   companyAddress:
     'Unit 3104 Philippine Stock Exchange Centre, Tektite East Tower, Exchange Road, Ortigas Center, San Antonio, Pasig City',
   linkBaseUrl: '',
-  certificatePrefix: 'APG',
-  nextCertificateNumber: 1,
   signatories: DEFAULT_SIGNATORIES,
 };
 
@@ -369,14 +445,7 @@ export const SETTINGS_LABELS: Record<Exclude<keyof AppSettings, 'signatories'>, 
   companyName: 'Company name',
   companyAddress: 'Office address',
   linkBaseUrl: 'Link address',
-  certificatePrefix: 'Certificate number prefix',
-  nextCertificateNumber: 'Next certificate number',
 };
-
-/** "APG - 2026 - 007" */
-export function formatCertificateNumber(prefix: string, year: string, number: number): string {
-  return `${prefix.trim() || 'APG'} - ${year} - ${String(number).padStart(3, '0')}`;
-}
 
 /** What an intern sees on their submission page. No files are sent back, only names and dates. */
 export interface SubmissionView {

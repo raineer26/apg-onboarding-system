@@ -6,10 +6,12 @@ import {
   createSession,
   destroySession,
   destroyUserSessions,
+  extendSession,
   hashPassword,
   readCookie,
   requireHr,
   SESSION_COOKIE,
+  sessionExpiry,
   sessionUser,
   setSessionCookie,
   toHrUser,
@@ -37,6 +39,7 @@ interface UserRow {
   id: number;
   name: string;
   email: string;
+  role: string;
   password_hash: string;
   active: number;
   created_at: string;
@@ -79,6 +82,7 @@ export function authRoutes(ctx: AppContext): Router {
       const state: AuthState = {
         setupRequired: userCount() === 0,
         user,
+        sessionExpiresAt: user ? sessionExpiry(db, req) : null,
         demoAccount: user ? null : await demoAccount(),
       };
       res.json(state);
@@ -104,6 +108,7 @@ export function authRoutes(ctx: AppContext): Router {
       const state: AuthState = {
         setupRequired: false,
         user: toHrUser(one<UserRow>(db, 'SELECT * FROM users WHERE id = :id', { id })!),
+        sessionExpiresAt: session.expiresAt.toISOString(),
         demoAccount: null,
       };
       res.status(201).json(state);
@@ -125,9 +130,21 @@ export function authRoutes(ctx: AppContext): Router {
       const state: AuthState = {
         setupRequired: false,
         user: toHrUser({ ...row, last_login_at: nowIso() }),
+        sessionExpiresAt: session.expiresAt.toISOString(),
         demoAccount: null,
       };
       res.json(state);
+    }),
+  );
+
+  router.post(
+    '/auth/extend',
+    requireHr(db),
+    handle((req, res) => {
+      const session = extendSession(db, req);
+      if (!session) throw new HttpError(401, 'Your sign-in has ended. Sign in again.');
+      setSessionCookie(res, session.token, session.expiresAt, config.secureCookies);
+      res.json({ sessionExpiresAt: session.expiresAt.toISOString() });
     }),
   );
 

@@ -6,6 +6,7 @@ import {
   getRequirement,
 } from '@apg/shared';
 import type { AppContext } from './context.ts';
+import { putInTrash } from './trash.ts';
 import { nowIso, one, run, transaction } from './db/index.ts';
 import { badRequest } from './http.ts';
 import { ensureRequirementRow, getIssuedRow, logActivity, touchIntern } from './records.ts';
@@ -78,25 +79,23 @@ export function storeRequirementFile(
   logActivity(ctx.db, internId, actor, `Uploaded ${def.label}: ${fileName}`);
 }
 
-export function removeRequirementFile(ctx: AppContext, internId: number, key: RequirementKey, actor: string): void {
+/** Takes the scan off the checklist. The file stays in the trash for a while so it can be put back. Returns the undo id. */
+export function removeRequirementFile(ctx: AppContext, internId: number, key: RequirementKey, actor: string): number | null {
   const def = getRequirement(key)!;
-  let removed: FileRow | undefined;
+  let undoId: number | null = null;
   transaction(ctx.db, () => {
     const row = ensureRequirementRow(ctx.db, internId, key);
     if (!row.file_id) return;
-    removed = ctx.files.get(ctx.db, row.file_id);
     run(ctx.db, 'UPDATE intern_requirements SET file_id = NULL, updated_at = :now WHERE intern_id = :i AND requirement_key = :k', {
       now: nowIso(),
       i: internId,
       k: key,
     });
-    run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: row.file_id });
+    undoId = putInTrash(ctx.db, { kind: 'requirement_file', internId, fileId: row.file_id, payload: { key }, actor });
     touchIntern(ctx.db, internId);
   });
-  if (removed) {
-    ctx.files.unlink(removed.storage_name);
-    logActivity(ctx.db, internId, actor, `Removed the file for ${def.label}`);
-  }
+  if (undoId) logActivity(ctx.db, internId, actor, `Removed the file for ${def.label}`);
+  return undoId;
 }
 
 export function storeIssuedDocument(
@@ -128,18 +127,24 @@ export function storeIssuedDocument(
   );
 }
 
-export function removeIssuedDocument(ctx: AppContext, internId: number, key: IssuedDocumentKey, actor: string): void {
+/** Takes an issued document off the record, into the trash for a while. Returns the undo id. */
+export function removeIssuedDocument(ctx: AppContext, internId: number, key: IssuedDocumentKey, actor: string): number | null {
   const label = ISSUED_DOCUMENTS.find((doc) => doc.key === key)!.label;
   const row = getIssuedRow(ctx.db, internId, key);
-  if (!row) return;
-  const file = one<FileRow>(ctx.db, 'SELECT * FROM files WHERE id = :id', { id: row.file_id });
-  transaction(ctx.db, () => {
-    // Deleting the file row also deletes the issued_documents row (ON DELETE CASCADE).
-    run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: row.file_id });
+  if (!row) return null;
+  const undoId = transaction(ctx.db, () => {
+    run(ctx.db, 'DELETE FROM issued_documents WHERE intern_id = :i AND doc_key = :k', { i: internId, k: key });
     touchIntern(ctx.db, internId);
+    return putInTrash(ctx.db, {
+      kind: 'issued_document',
+      internId,
+      fileId: row.file_id,
+      payload: { key, source: row.source, issuedAt: row.issued_at },
+      actor,
+    });
   });
-  if (file) ctx.files.unlink(file.storage_name);
   logActivity(ctx.db, internId, actor, `Removed the ${label}`);
+  return undoId;
 }
 
 /** Deletes an intern record with every file. */

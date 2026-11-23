@@ -5,6 +5,7 @@ import type {
   InternProfile,
   SignatoryPreset,
 } from './types.ts';
+import { isOneOffSignatoryKey } from './types.ts';
 import { formatDateLong, formatFullName, formatHours, monthName, ordinal } from './format.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -139,7 +140,7 @@ export const CERTIFICATE_TOKENS: Record<string, string> = {
   issueYear: 'Issue year',
   awardPeriod: 'Award period',
   awardTitle: 'Award title',
-  certificateNo: 'Certificate number',
+  employeeId: 'Employee ID',
   companyName: 'Company name',
   companyAddress: 'Office address',
 };
@@ -150,9 +151,16 @@ export interface CertificateExtras {
   issueDate: string;
   awardPeriod?: string;
   awardTitle?: string;
-  certificateNo?: string;
-  /** For certificates not tied to an intern (free-hand): the name printed. */
+  /** For certificates not tied to an intern (free-hand): the name printed, and an employee ID if they have one. */
   recipientName?: string;
+  employeeId?: string;
+}
+
+/** Tokens listed under this key may stay empty without being flagged (e.g. no employee ID for a guest). */
+export const OPTIONAL_TOKENS_KEY = '_optional';
+
+function optional(values: Record<string, string>, token: string): boolean {
+  return (values[OPTIONAL_TOKENS_KEY] ?? '').split(',').includes(token);
 }
 
 const PRONOUNS = {
@@ -195,9 +203,11 @@ export function certificateValues(
     issueYear: issueDate.slice(0, 4),
     awardPeriod: (extras.awardPeriod ?? '').trim(),
     awardTitle: (extras.awardTitle ?? '').trim(),
-    certificateNo: (extras.certificateNo ?? '').trim(),
+    employeeId: p ? p.employeeId.trim() : (extras.employeeId ?? '').trim(),
     companyName: settings.companyName.trim(),
     companyAddress: settings.companyAddress.trim(),
+    // Someone outside the intern list may have no employee ID: print nothing rather than a gap marker.
+    [OPTIONAL_TOKENS_KEY]: p ? '' : 'employeeId',
   };
 }
 
@@ -208,7 +218,7 @@ export function resolveTemplateText(source: string, values: Record<string, strin
   return source.replace(TOKEN_PATTERN, (match, token: string) => {
     if (!(token in CERTIFICATE_TOKENS)) return match;
     const value = values[token];
-    return value ? value : `[${CERTIFICATE_TOKENS[token]}]`;
+    return value ? value : optional(values, token) ? '' : `[${CERTIFICATE_TOKENS[token]}]`;
   });
 }
 
@@ -216,7 +226,7 @@ export function resolveTemplateText(source: string, values: Record<string, strin
 export function missingTokens(source: string, values: Record<string, string>): string[] {
   const missing: string[] = [];
   for (const [, token] of source.matchAll(TOKEN_PATTERN)) {
-    if (token in CERTIFICATE_TOKENS && !values[token] && !missing.includes(token)) missing.push(token);
+    if (token in CERTIFICATE_TOKENS && !values[token] && !optional(values, token) && !missing.includes(token)) missing.push(token);
   }
   return missing;
 }
@@ -273,7 +283,8 @@ export function resolveSignatories(
   defaults: TemplateSignatory[] = [],
 ): CertificateSignatory[] {
   if (saved && saved.length) {
-    const known = saved.filter((item) => presets.some((preset) => preset.key === item.key));
+    // Keep people from Settings, plus anyone added for this certificate only.
+    const known = saved.filter((item) => presets.some((preset) => preset.key === item.key) || isOneOffSignatoryKey(item.key));
     const missing = presets
       .filter((preset) => !known.some((item) => item.key === preset.key))
       .map((preset) => ({ key: preset.key, include: false, name: '', role: '' }));
@@ -292,7 +303,7 @@ export function resolveSignatories(
 export function printedSignatories(
   presets: SignatoryPreset[],
   list: CertificateSignatory[],
-): { key: string; name: string; role: string }[] {
+): { key: string; name: string; role: string; signatureId: number | null }[] {
   return list
     .filter((item) => item.include)
     .map((item) => {
@@ -301,6 +312,7 @@ export function printedSignatories(
         key: item.key,
         name: (item.name || preset?.name || '').trim(),
         role: (item.role || preset?.role || '').trim(),
+        signatureId: preset?.signatureId ?? null,
       };
     })
     .slice(0, 4);
@@ -354,9 +366,27 @@ export interface LaidOutRule {
   width: number;
 }
 
+/** Where a signatory's signature picture goes (bottom-centred in the box, keeping its shape). */
+export interface LaidOutImage {
+  key: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface CertificateLayout {
   fields: LaidOutField[];
   rules: LaidOutRule[];
+  images: LaidOutImage[];
+}
+
+/** A signatory as printed; image asks for room for their signature picture above the name. */
+export interface PrintedSignatory {
+  key: string;
+  name: string;
+  role: string;
+  image?: boolean;
 }
 
 interface Word {
@@ -528,13 +558,14 @@ export function layoutField(field: CertificateField, rawText: string, measure: M
 /** Spreads the chosen signatories evenly along the row, a name above a line and the role below it. */
 export function layoutSignatures(
   style: SignatureStyle,
-  signatories: { key: string; name: string; role: string }[],
+  signatories: PrintedSignatory[],
   measure: MeasureText,
 ): CertificateLayout {
   const count = Math.min(4, signatories.length);
   const fields: LaidOutField[] = [];
   const rules: LaidOutRule[] = [];
-  if (count === 0) return { fields, rules };
+  const images: LaidOutImage[] = [];
+  if (count === 0) return { fields, rules, images };
   const slot = count - 1;
   const spacing = style.spacing[slot];
   const length = style.lineLength[slot];
@@ -592,19 +623,27 @@ export function layoutSignatures(
       color: style.line.color,
       width: style.line.width,
     });
+    if (signatory.image) {
+      // The signature sits just above the printed name, as if signed over it.
+      const height = 30 * scale;
+      const bottom = style.y - nameSize * 0.8;
+      images.push({ key: signatory.key, x: cx - length / 2, y: bottom - height, width: length, height });
+    }
   });
-  return { fields, rules };
+  return { fields, rules, images };
 }
 
 export function layoutCertificate(
   template: CertificateTemplate,
   texts: Record<string, string>,
-  signatories: { key: string; name: string; role: string }[],
+  signatories: PrintedSignatory[],
   measure: MeasureText,
 ): CertificateLayout {
   const fields = template.fields.map((field) => layoutField(field, texts[field.key] ?? '', measure));
-  const signatures = template.signatures ? layoutSignatures(template.signatures, signatories, measure) : { fields: [], rules: [] };
-  return { fields: [...fields, ...signatures.fields], rules: signatures.rules };
+  const signatures = template.signatures
+    ? layoutSignatures(template.signatures, signatories, measure)
+    : { fields: [], rules: [], images: [] };
+  return { fields: [...fields, ...signatures.fields], rules: signatures.rules, images: signatures.images };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -617,9 +656,12 @@ export interface CertificateDraft {
   awardPeriod: string;
   awardTitle: string;
   recipientName: string;
-  certificateNo: string;
+  /** Only for certificates not tied to an intern; interns' IDs come from their profile. */
+  employeeId: string;
   overrides: Record<string, string>;
   signatories: CertificateSignatory[];
+  /** Print each signatory's signature picture (from Settings) above their name. */
+  printSignatures: boolean;
   updatedAt: string | null;
 }
 

@@ -1,13 +1,17 @@
+import fs from 'node:fs';
 import { Router } from 'express';
 import {
   type CertificateDraft,
   type CertificateEditorData,
+  type CertificateKind,
+  certificateKindInfo,
   formatFullName,
   isCertificateKind,
 } from '@apg/shared';
 import {
   type CertificateRow,
   certificateSignatories,
+  copyCertificate,
   createCertificate,
   deleteCertificate,
   getCertificateRow,
@@ -21,6 +25,15 @@ import {
 import type { AppContext } from '../context.ts';
 import { badRequest, currentUser, handle, idParam, str } from '../http.ts';
 import { getInternRow, getSettings, rowToProfile, safeJson } from '../records.ts';
+import { ZipWriter } from '../zip.ts';
+
+/** A list of record ids from a request (at most 200). */
+function parseIds(value: unknown): number[] {
+  const list = Array.isArray(value) ? value : [];
+  const ids = [...new Set(list.map((item) => Number(item)).filter((item) => Number.isInteger(item) && item > 0))];
+  if (ids.length > 200) throw badRequest('Choose at most 200 at a time.');
+  return ids;
+}
 
 const MAX_FIELD_TEXT = 900;
 
@@ -36,9 +49,10 @@ export function certificateRoutes(ctx: AppContext): Router {
       awardPeriod: row.award_period,
       awardTitle: row.award_title,
       recipientName: row.recipient_name,
-      certificateNo: row.certificate_no,
+      employeeId: row.employee_id,
       overrides: safeJson(row.overrides),
       signatories: certificateSignatories(ctx, row, templateKey),
+      printSignatures: row.print_signatures === 1,
       updatedAt: row.updated_at,
     };
   }
@@ -99,6 +113,72 @@ export function certificateRoutes(ctx: AppContext): Router {
     }),
   );
 
+  /** One ZIP with the chosen certificates: the saved PDF where there is one, otherwise the current draft. */
+  router.get(
+    '/certificates/zip',
+    handle(async (req, res) => {
+      const ids = parseIds(String(req.query.ids ?? '').split(','));
+      if (!ids.length) throw badRequest('Choose at least one certificate.');
+      const used = new Set<string>();
+      const unique = (name: string) => {
+        let candidate = name;
+        for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = name.replace(/\.pdf$/i, ` (${n}).pdf`);
+        used.add(candidate.toLowerCase());
+        return candidate;
+      };
+      const rows = ids.map((id) => getCertificateRow(db, id));
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="APG certificates ${new Date().toISOString().slice(0, 10)}.zip"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      const zip = new ZipWriter(res);
+      for (const row of rows) {
+        const summary = summaryFor(db, row);
+        let data: Buffer | null = null;
+        let name: string;
+        if (summary.file && (summary.status === 'saved' || summary.status === 'uploaded')) {
+          const stored = ctx.files.get(db, summary.file.id);
+          try {
+            data = stored ? fs.readFileSync(ctx.files.pathFor(stored.storage_name)) : null;
+          } catch {
+            data = null;
+          }
+          name = summary.file.originalName.toLowerCase().endsWith('.pdf') ? summary.file.originalName : `${summary.file.originalName}.pdf`;
+        } else {
+          name = '';
+        }
+        if (!data) {
+          const rendered = await renderCertificate(ctx, row, summary.status === 'draft');
+          data = Buffer.from(rendered.pdf);
+          name = rendered.fileName;
+        }
+        await zip.add(unique(name), data);
+      }
+      await zip.finish();
+      res.end();
+    }),
+  );
+
+  router.post(
+    '/certificates/:id/copy',
+    handle((req, res) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const internId = body.internId === null || body.internId === undefined || body.internId === '' ? null : Number(body.internId);
+      if (internId !== null && (!Number.isInteger(internId) || internId <= 0)) throw badRequest('Choose an intern.', 'internId');
+      const row = copyCertificate(
+        ctx,
+        idParam(req),
+        {
+          internId,
+          awardPeriod: typeof body.awardPeriod === 'string' ? body.awardPeriod : undefined,
+          awardTitle: typeof body.awardTitle === 'string' ? body.awardTitle : undefined,
+          recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
+        },
+        currentUser(req).name,
+      );
+      res.status(201).json(summaryFor(db, row));
+    }),
+  );
+
   router.get(
     '/certificates/:id',
     handle((req, res) => {
@@ -118,8 +198,7 @@ export function certificateRoutes(ctx: AppContext): Router {
   router.delete(
     '/certificates/:id',
     handle((req, res) => {
-      deleteCertificate(ctx, idParam(req), currentUser(req).name);
-      res.status(204).end();
+      res.json({ undoId: deleteCertificate(ctx, idParam(req), currentUser(req).name) });
     }),
   );
 
@@ -136,6 +215,55 @@ export function certificateRoutes(ctx: AppContext): Router {
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'");
       res.send(Buffer.from(pdf));
+    }),
+  );
+
+  // --- Several at once ------------------------------------------------------------------------------------------
+
+  /** Starts the same certificate for several interns (Completion: opens the ones already started). */
+  router.post(
+    '/certificates/batch',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!isCertificateKind(body.kind) || certificateKindInfo(body.kind).freeHand) throw badRequest('Choose a certificate type.', 'kind');
+      const ids = parseIds(body.internIds);
+      if (!ids.length) throw badRequest('Choose at least one intern.', 'intern');
+      const before = new Set(listCertificates(db).map((item) => item.id));
+      const rows = ids.map((internId) =>
+        createCertificate(
+          ctx,
+          { internId, kind: body.kind as CertificateKind, awardPeriod: typeof body.awardPeriod === 'string' ? body.awardPeriod : undefined },
+          user.name,
+        ),
+      );
+      res.status(201).json({
+        certificates: rows.map((row) => summaryFor(db, row)),
+        created: rows.filter((row) => !before.has(row.id)).length,
+      });
+    }),
+  );
+
+  /** Saves each chosen certificate's PDF to the record, reporting the ones that still need details. */
+  router.post(
+    '/certificates/batch-save',
+    handle(async (req, res) => {
+      const user = currentUser(req);
+      const ids = parseIds((req.body as Record<string, unknown> | undefined)?.ids);
+      if (!ids.length) throw badRequest('Choose at least one certificate.');
+      const results: { id: number; name: string; ok: boolean; error?: string }[] = [];
+      for (const id of ids) {
+        let name = `Certificate ${id}`;
+        try {
+          const row = getCertificateRow(db, id);
+          name = summaryFor(db, row).internName;
+          await issueCertificate(ctx, id, user.name);
+          results.push({ id, name, ok: true });
+        } catch (error) {
+          results.push({ id, name, ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      res.json({ results });
     }),
   );
 
@@ -166,6 +294,7 @@ export function certificateRoutes(ctx: AppContext): Router {
             key: str(item?.key, 40) || `s${index}`,
             name: str(item?.name, 80),
             role: str(item?.role, 80),
+            image: item?.image === true,
           }))
         : [];
       res.json(templates.layout(body.templateKey, texts, signatories));

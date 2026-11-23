@@ -77,7 +77,7 @@
     }
   ],
   "fields": [
-    {"key":"certificateNo","label":"Certificate number","group":"more","source":"{certificateNo}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
+    {"key":"employeeId","label":"Employee ID","group":"more","source":"{employeeId}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
     {"key":"title","label":"Title","group":"more","source":"CERTIFICATE","x":160.3,"y":103.43,"width":505.13,"align":"center","font":"radley","size":54.01,"minSize":31.89,"color":"#000000","letterSpacing":1.65},
     {"key":"subtitle","label":"Subtitle","group":"more","source":"OF COMPLETION","x":143.72,"y":139.68,"width":554.67,"align":"center","font":"radley","size":31.63,"minSize":19.13,"color":"#7a6200"},
     {"key":"recipientName","label":"Intern's name","group":"main","source":"{fullName}","x":21.05,"y":219.19,"width":801.82,"align":"center","font":"italianno","size":68.83,"minSize":38.27,"color":"#000000","letterSpacing":2.07},

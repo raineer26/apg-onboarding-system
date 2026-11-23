@@ -1,14 +1,25 @@
-import { KeyRound, Save, UserPlus } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
-import { type AppSettings, type HrUser, SETTINGS_LABELS } from '@apg/shared';
+import { History, KeyRound, PenTool, Plus, Save, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  type AppSettings,
+  HR_ROLES,
+  type HrRole,
+  type HrUser,
+  MAX_SIGNATORIES,
+  SETTINGS_LABELS,
+  type SignatoryPreset,
+  isCustomSignatoryKey,
+} from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
+import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
+import { BackupPanel } from './BackupPanel.tsx';
 import { useToast } from '../toasts.tsx';
 
 type FieldError = { message: string; field?: string } | null;
-type TextSetting = 'companyName' | 'companyAddress' | 'linkBaseUrl' | 'certificatePrefix';
+type TextSetting = 'companyName' | 'companyAddress' | 'linkBaseUrl';
 
 function SettingsInput({
   name,
@@ -50,11 +61,97 @@ function SettingsInput({
   );
 }
 
+/** A signatory's signature picture: shown small, with upload and remove. Saved at once (not with "Save settings"). */
+function SignaturePicture({
+  signatory,
+  saved,
+  canEdit,
+  onSettings,
+}: {
+  signatory: SignatoryPreset;
+  saved: boolean;
+  canEdit: boolean;
+  onSettings: (settings: AppSettings) => void;
+}) {
+  const toast = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const label = signatory.name || signatory.role || 'this signatory';
+
+  async function upload(file: File) {
+    setBusy(true);
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const data = await api<{ settings: AppSettings }>(`/signatories/${signatory.key}/signature`, { method: 'PUT', form });
+      onSettings(data.settings);
+      toast(`Signature saved for ${label}.`);
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      const data = await api<{ settings: AppSettings }>(`/signatories/${signatory.key}/signature`, { method: 'DELETE' });
+      onSettings(data.settings);
+      toast(`Signature removed for ${label}.`);
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="signature-picture">
+      {signatory.signatureId ? (
+        <>
+          <img src={`/api/signatories/${signatory.key}/signature?v=${signatory.signatureId}`} alt={`Signature of ${label}`} />
+          {canEdit ? (
+            <button type="button" className="icon-btn" title="Remove the signature" aria-label={`Remove the signature of ${label}`} onClick={() => void remove()} disabled={busy}>
+              <X />
+            </button>
+          ) : null}
+        </>
+      ) : canEdit ? (
+        <button
+          type="button"
+          className="btn btn-text btn-small"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy || !saved}
+          title={saved ? 'Upload a picture of their signature (PNG with a clear background works best)' : 'Save settings first'}
+        >
+          <PenTool aria-hidden />
+          {busy ? 'Uploading…' : 'Signature'}
+        </button>
+      ) : (
+        <span className="field-hint">No signature</span>
+      )}
+      <input
+        ref={inputRef}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void upload(file);
+        }}
+      />
+    </div>
+  );
+}
+
 function AccountDialog({ user, onClose, onSaved }: { user?: HrUser; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState<HrRole>('staff');
   const [error, setError] = useState<FieldError>(null);
   const [busy, setBusy] = useState(false);
 
@@ -67,7 +164,7 @@ function AccountDialog({ user, onClose, onSaved }: { user?: HrUser; onClose: () 
         await api(`/users/${user.id}`, { method: 'PATCH', body: { password } });
         toast(`New password set for ${user.name}. Their other sessions were signed out.`);
       } else {
-        await api('/users', { method: 'POST', body: { name, email, password } });
+        await api('/users', { method: 'POST', body: { name, email, password, role } });
         toast(`${name} can now sign in.`);
       }
       onSaved();
@@ -104,6 +201,18 @@ function AccountDialog({ user, onClose, onSaved }: { user?: HrUser; onClose: () 
               <label htmlFor="account-email">Work email</label>
               <input id="account-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={error?.field === 'email'} />
             </div>
+            <fieldset className="role-choice">
+              <legend>What they can do</legend>
+              {HR_ROLES.map((option) => (
+                <label key={option.value} className={`role-option${role === option.value ? ' is-selected' : ''}`}>
+                  <input type="radio" name="account-role" value={option.value} checked={role === option.value} onChange={() => setRole(option.value)} />
+                  <span>
+                    <strong>{option.label}</strong>
+                    <span>{option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           </>
         ) : null}
         <div className="field">
@@ -189,6 +298,7 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
 
 export function SettingsPage() {
   const { user: me, setSettings } = useSession();
+  const isAdmin = me.role === 'admin';
   const toast = useToast();
   const settingsLoad = useLoad((signal) => api<{ settings: AppSettings; lanAddresses: string[] }>('/settings', { signal }), []);
   const usersLoad = useLoad((signal) => api<HrUser[]>('/users', { signal }), []);
@@ -202,6 +312,18 @@ export function SettingsPage() {
   }, [settingsLoad.result]);
 
   const update = (name: TextSetting, value: string) => setValues((current) => (current ? { ...current, [name]: value } : current));
+  const updateSignatory = (index: number, change: Partial<SignatoryPreset>) =>
+    setValues((current) =>
+      current ? { ...current, signatories: current.signatories.map((item, i) => (i === index ? { ...item, ...change } : item)) } : current,
+    );
+  const addSignatory = () => {
+    const key = `custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    setValues((current) => (current ? { ...current, signatories: [...current.signatories, { key, name: '', role: '' }] } : current));
+    requestAnimationFrame(() => document.getElementById(`signatory-${key}-name`)?.focus());
+  };
+  const savedSignatoryKeys = new Set(settingsLoad.result.state === 'ready' ? settingsLoad.result.data.settings.signatories.map((item) => item.key) : []);
+  const removeSignatory = (key: string) =>
+    setValues((current) => (current ? { ...current, signatories: current.signatories.filter((item) => item.key !== key) } : current));
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -226,19 +348,23 @@ export function SettingsPage() {
     <Shell
       kicker="Settings"
       title="Settings"
-      description="Certificate details and signatories, the intern link address, and HR accounts."
+      description="Certificate details and signatories, the intern link address, HR accounts and backups."
       toolbar={
-        <button type="submit" form="settings-form" className="btn btn-primary" disabled={!values || saving}>
-          <Save aria-hidden />
-          {saving ? 'Saving…' : 'Save settings'}
-        </button>
+        isAdmin ? (
+          <button type="submit" form="settings-form" className="btn btn-primary" disabled={!values || saving}>
+            <Save aria-hidden />
+            {saving ? 'Saving…' : 'Save settings'}
+          </button>
+        ) : null
       }
+      toolbarNote={isAdmin ? null : 'You can look at the settings. Only an admin can change them.'}
     >
       <div className="settings-grid">
         <div>
           {settingsLoad.result.state === 'failed' ? <LoadFailed error={settingsLoad.result.error} onRetry={settingsLoad.reload} /> : null}
           {values ? (
             <form id="settings-form" onSubmit={save} noValidate>
+              <fieldset className="plain-fieldset" disabled={!isAdmin}>
               <section className="panel" aria-labelledby="cert-settings">
                 <div className="panel-head">
                   <h2 id="cert-settings">Certificate details</h2>
@@ -257,76 +383,100 @@ export function SettingsPage() {
                       hint='Printed in "Given this … day of …, at …".'
                     />
                   </div>
-                  <SettingsInput name="certificatePrefix" values={values} error={error} onChange={update} hint={`Numbers look like ${values.certificatePrefix || 'APG'} - ${new Date().getFullYear()} - 001`} />
-                  <div className="field">
-                    <label htmlFor="setting-nextCertificateNumber">{SETTINGS_LABELS.nextCertificateNumber}</label>
-                    <input
-                      id="setting-nextCertificateNumber"
-                      form="settings-form"
-                      className="input"
-                      type="number"
-                      min={1}
-                      value={values.nextCertificateNumber}
-                      aria-invalid={error?.field === 'nextCertificateNumber'}
-                      onChange={(event) => setValues((current) => (current ? { ...current, nextCertificateNumber: Number(event.target.value) } : current))}
-                    />
-                    {error?.field === 'nextCertificateNumber' ? (
-                      <span className="field-error" role="alert">
-                        {error.message}
-                      </span>
-                    ) : (
-                      <span className="field-hint">The next new certificate gets this number.</span>
-                    )}
-                  </div>
                 </div>
               </section>
               <section className="panel" aria-labelledby="signatory-settings">
                 <div className="panel-head">
                   <div>
                     <h2 id="signatory-settings">Signatories</h2>
-                    <p className="panel-sub">Who can sign certificates. Each certificate ticks which of them appear.</p>
+                    <p className="panel-sub">Who can sign certificates. Each certificate ticks which of them appear (up to four).</p>
                   </div>
                 </div>
                 <div className="signatory-settings">
-                  {values.signatories.map((signatory, index) => (
-                    <div key={signatory.key} className="signatory-setting">
-                      <div className="field">
-                        <label htmlFor={`signatory-${signatory.key}-name`} className={index ? 'visually-hidden' : undefined}>Name</label>
-                        <input
-                          id={`signatory-${signatory.key}-name`}
-                          form="settings-form"
-                          className="input"
-                          value={signatory.name}
-                          placeholder="e.g. MS. JUANA DELA CRUZ"
-                          onChange={(event) =>
+                  {values.signatories.map((signatory, index) => {
+                    const added = isCustomSignatoryKey(signatory.key);
+                    return (
+                      <div key={signatory.key} className="signatory-setting">
+                        <div className="field">
+                          <label htmlFor={`signatory-${signatory.key}-name`} className={index ? 'visually-hidden' : undefined}>
+                            Name
+                          </label>
+                          <input
+                            id={`signatory-${signatory.key}-name`}
+                            form="settings-form"
+                            className="input"
+                            value={signatory.name}
+                            placeholder="e.g. MS. JUANA DELA CRUZ"
+                            onChange={(event) => updateSignatory(index, { name: event.target.value })}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor={`signatory-${signatory.key}-role`} className={index ? 'visually-hidden' : undefined}>
+                            Role
+                          </label>
+                          <input
+                            id={`signatory-${signatory.key}-role`}
+                            form="settings-form"
+                            className="input"
+                            value={signatory.role}
+                            placeholder={added ? 'e.g. Operations Manager' : undefined}
+                            onChange={(event) => updateSignatory(index, { role: event.target.value })}
+                          />
+                        </div>
+                        <SignaturePicture
+                          signatory={signatory}
+                          saved={savedSignatoryKeys.has(signatory.key)}
+                          canEdit={isAdmin}
+                          onSettings={(next) =>
                             setValues((current) =>
                               current
-                                ? { ...current, signatories: current.signatories.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)) }
+                                ? {
+                                    ...current,
+                                    // Only the picture changes; any unsaved typing in the rows stays.
+                                    signatories: current.signatories.map((item) => ({
+                                      ...item,
+                                      signatureId: next.signatories.find((entry) => entry.key === item.key)?.signatureId ?? null,
+                                    })),
+                                  }
                                 : current,
                             )
                           }
                         />
+                        {added ? (
+                          <button
+                            type="button"
+                            className="icon-btn is-danger signatory-remove"
+                            aria-label={`Remove ${signatory.name || 'this signatory'}`}
+                            title="Remove"
+                            onClick={() => removeSignatory(signatory.key)}
+                          >
+                            <Trash2 aria-hidden />
+                          </button>
+                        ) : (
+                          <span className="signatory-remove" aria-hidden />
+                        )}
                       </div>
-                      <div className="field">
-                        <label htmlFor={`signatory-${signatory.key}-role`} className={index ? 'visually-hidden' : undefined}>Role</label>
-                        <input
-                          id={`signatory-${signatory.key}-role`}
-                          form="settings-form"
-                          className="input"
-                          value={signatory.role}
-                          onChange={(event) =>
-                            setValues((current) =>
-                              current
-                                ? { ...current, signatories: current.signatories.map((item, i) => (i === index ? { ...item, role: event.target.value } : item)) }
-                                : current,
-                            )
-                          }
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+                <div className="signatory-add">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-small"
+                    onClick={addSignatory}
+                    disabled={values.signatories.length >= MAX_SIGNATORIES}
+                  >
+                    <Plus aria-hidden />
+                    Add signatory
+                  </button>
+                  <span className="field-hint">
+                    {values.signatories.length >= MAX_SIGNATORIES
+                      ? `The list is full (${MAX_SIGNATORIES}).`
+                      : 'Added people appear, unticked, in every certificate. Press Save settings to keep changes. Signature pictures save at once.'}
+                  </span>
                 </div>
               </section>
+              </fieldset>
               {error && !error.field ? (
                 <p className="field-error" role="alert" style={{ marginTop: 10 }}>
                   {error.message}
@@ -340,6 +490,7 @@ export function SettingsPage() {
 
         <div>
           {values ? (
+            <fieldset className="plain-fieldset" disabled={!isAdmin}>
             <section className="panel" aria-labelledby="link-settings">
               <div className="panel-head">
                 <h2 id="link-settings">Intern submission links</h2>
@@ -363,14 +514,20 @@ export function SettingsPage() {
                 </div>
               ) : null}
             </section>
+            </fieldset>
           ) : null}
           <section className="panel" aria-labelledby="accounts-heading">
             <div className="panel-head">
-              <h2 id="accounts-heading">HR accounts</h2>
-              <button type="button" className="btn btn-outline btn-small" onClick={() => setDialog({ kind: 'add' })}>
-                <UserPlus aria-hidden />
-                Add account
-              </button>
+              <div>
+                <h2 id="accounts-heading">HR accounts</h2>
+                <p className="panel-sub">Admins can do everything. Staff do the daily work but cannot delete records or change Settings.</p>
+              </div>
+              {isAdmin ? (
+                <button type="button" className="btn btn-outline btn-small" onClick={() => setDialog({ kind: 'add' })}>
+                  <UserPlus aria-hidden />
+                  Add account
+                </button>
+              ) : null}
             </div>
             {usersLoad.result.state === 'failed' ? <LoadFailed error={usersLoad.result.error} onRetry={usersLoad.reload} /> : null}
             {usersLoad.result.state === 'ready' ? (
@@ -381,6 +538,10 @@ export function SettingsPage() {
                       <span className="actor" style={{ color: 'var(--ink)' }}>
                         {user.name}
                         {user.id === me.id ? <span style={{ color: 'var(--quiet)', fontWeight: 500 }}> (you)</span> : null}
+                        <span className={`role-badge is-${user.role}`}>
+                          {user.role === 'admin' ? <ShieldCheck aria-hidden /> : null}
+                          {user.role === 'admin' ? 'Admin' : 'Staff'}
+                        </span>
                       </span>
                       <span style={{ color: 'var(--muted)' }}>{user.email}</span>
                       <span style={{ display: 'block', color: 'var(--quiet)' }}>
@@ -394,8 +555,28 @@ export function SettingsPage() {
                           <KeyRound aria-hidden />
                           Change password
                         </button>
-                      ) : (
+                      ) : isAdmin ? (
                         <>
+                          <label className="visually-hidden" htmlFor={`role-${user.id}`}>
+                            {user.name}'s role
+                          </label>
+                          <select
+                            id={`role-${user.id}`}
+                            className="select select-small"
+                            value={user.role}
+                            onChange={async (event) => {
+                              try {
+                                await api(`/users/${user.id}`, { method: 'PATCH', body: { role: event.target.value } });
+                                toast(`${user.name} is now ${event.target.value === 'admin' ? 'an Admin' : 'Staff'}.`);
+                              } catch (err) {
+                                toast(errorMessage(err), 'error');
+                              }
+                              usersLoad.reload();
+                            }}
+                          >
+                            <option value="admin">Admin</option>
+                            <option value="staff">Staff</option>
+                          </select>
                           <button type="button" className="btn btn-text btn-small" onClick={() => setDialog({ kind: 'reset', user })}>
                             Reset password
                           </button>
@@ -407,12 +588,25 @@ export function SettingsPage() {
                             {user.active ? 'Turn off' : 'Turn on'}
                           </button>
                         </>
-                      )}
+                      ) : null}
                     </span>
                   </li>
                 ))}
               </ul>
             ) : null}
+          </section>
+          {isAdmin ? <BackupPanel /> : null}
+          <section className="panel" aria-labelledby="activity-heading">
+            <div className="panel-head">
+              <div>
+                <h2 id="activity-heading">Activity log</h2>
+                <p className="panel-sub">Who added, ticked, uploaded or changed what, across all records.</p>
+              </div>
+              <Link to="/activity" className="btn btn-outline btn-small">
+                <History aria-hidden />
+                Open the log
+              </Link>
+            </div>
           </section>
         </div>
       </div>

@@ -16,6 +16,12 @@ interface RouterValue {
 
 const RouterContext = createContext<RouterValue>({ path: '/', navigate: () => {} });
 
+/** How many pages deep into this system the current history entry is (0 = opened directly or reloaded fresh). */
+export function historyDepth(): number {
+  const depth = (window.history.state as { depth?: unknown } | null)?.depth;
+  return typeof depth === 'number' ? depth : 0;
+}
+
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [path, setPath] = useState(() => window.location.pathname);
 
@@ -27,8 +33,8 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     if (to === window.location.pathname + window.location.search) return;
-    if (options?.replace) window.history.replaceState({}, '', to);
-    else window.history.pushState({}, '', to);
+    if (options?.replace) window.history.replaceState({ depth: historyDepth() }, '', to);
+    else window.history.pushState({ depth: historyDepth() + 1 }, '', to);
     setPath(new URL(to, window.location.origin).pathname);
     window.scrollTo({ top: 0 });
   }, []);
@@ -54,7 +60,7 @@ export function useQueryState<T extends Record<string, string>>(
     if (!search && storageKey) {
       try {
         search = window.sessionStorage.getItem(storageKey) ?? '';
-        if (search) window.history.replaceState({}, '', `${window.location.pathname}${search}`);
+        if (search) window.history.replaceState({ depth: historyDepth() }, '', `${window.location.pathname}${search}`);
       } catch {
         search = '';
       }
@@ -81,7 +87,7 @@ export function useQueryState<T extends Record<string, string>>(
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(next)) if (value !== defaults[key]) params.set(key, value);
       const query = params.toString();
-      window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+      window.history.replaceState({ depth: historyDepth() }, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
       if (storageKey) {
         try {
           window.sessionStorage.setItem(storageKey, query ? `?${query}` : '');

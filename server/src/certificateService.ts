@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import {
   type CertificateKind,
   type CertificateSignatory,
@@ -8,7 +9,9 @@ import {
   certificateValues,
   formatFullName,
   isIsoDate,
+  isOneOffSignatoryKey,
   monthYear,
+  normalizeEmployeeId,
   plainText,
   printedSignatories,
   resolveSignatories,
@@ -17,6 +20,7 @@ import {
 } from '@apg/shared';
 import { storeIssuedDocument } from './actions.ts';
 import type { AppContext } from './context.ts';
+import { putInTrash } from './trash.ts';
 import { type Db, all, nowIso, one, run, transaction } from './db/index.ts';
 import { badRequest, notFound, str } from './http.ts';
 import {
@@ -28,7 +32,6 @@ import {
   rowToProfile,
   safeJson,
   safeJsonArray,
-  takeCertificateNumber,
 } from './records.ts';
 import { type FileRow, toFileInfo } from './storage.ts';
 
@@ -41,9 +44,11 @@ export interface CertificateRow {
   award_period: string;
   award_title: string;
   recipient_name: string;
-  certificate_no: string;
+  /** Only for someone outside the intern list; interns' IDs come from their profile. */
+  employee_id: string;
   signatories: string;
   overrides: string;
+  print_signatures: number;
   file_id: number | null;
   issued_at: string | null;
   created_at: string;
@@ -78,7 +83,6 @@ export function toSummary(db: Db, row: CertificateRow, internName: string | null
     templateKey: row.template_key,
     awardPeriod: row.award_period,
     awardTitle: row.award_title,
-    certificateNo: row.certificate_no,
     issueDate: row.issue_date,
     status,
     file: file ? toFileInfo(file) : null,
@@ -125,7 +129,7 @@ export interface NewCertificate {
 
 /**
  * Starts a certificate. The Certificate of Completion is one per intern, so asking again returns the one already
- * there. Every new certificate takes the next certificate number.
+ * there.
  */
 export function createCertificate(ctx: AppContext, input: NewCertificate, actor: string): CertificateRow {
   const info = certificateKindInfo(input.kind);
@@ -157,8 +161,8 @@ export function createCertificate(ctx: AppContext, input: NewCertificate, actor:
     run(
       ctx.db,
       `INSERT INTO certificate_docs (intern_id, kind, template_key, issue_date, award_period, award_title, recipient_name,
-                                     certificate_no, created_at, updated_at)
-       VALUES (:intern, :kind, :template, :date, :period, :title, :recipient, :number, :now, :now)`,
+                                     created_at, updated_at)
+       VALUES (:intern, :kind, :template, :date, :period, :title, :recipient, :now, :now)`,
       {
         intern: intern?.id ?? null,
         kind: input.kind,
@@ -167,7 +171,6 @@ export function createCertificate(ctx: AppContext, input: NewCertificate, actor:
         period: awardPeriod,
         title: awardTitle,
         recipient: recipientName,
-        number: takeCertificateNumber(ctx.db, today.slice(0, 4)),
         now: nowIso(),
       },
     ).lastInsertRowid,
@@ -177,14 +180,54 @@ export function createCertificate(ctx: AppContext, input: NewCertificate, actor:
   return getCertificateRow(ctx.db, id);
 }
 
+/** Fields that belong to the person, so a copy for someone else does not carry them over. */
+const PERSONAL_FIELDS = new Set(['recipientName', 'employeeId']);
+
+/**
+ * Starts a new certificate from an existing one: same type, layout, text edits and signatories, for another intern or
+ * person (or the next event). The name and ID come from the new recipient.
+ */
+export function copyCertificate(ctx: AppContext, sourceId: number, input: Omit<NewCertificate, 'kind' | 'templateKey'>, actor: string): CertificateRow {
+  const source = getCertificateRow(ctx.db, sourceId);
+  if (source.kind === 'completion' && input.internId) {
+    const existing = one<{ id: number }>(ctx.db, "SELECT id FROM certificate_docs WHERE intern_id = :id AND kind = 'completion'", {
+      id: input.internId,
+    });
+    if (existing) {
+      throw badRequest('That intern already has a Certificate of Completion. Open it from their record instead.', 'internId');
+    }
+  }
+  const row = createCertificate(
+    ctx,
+    {
+      ...input,
+      kind: source.kind,
+      templateKey: source.template_key,
+      awardTitle: input.awardTitle || source.award_title,
+    },
+    actor,
+  );
+  const overrides = Object.fromEntries(Object.entries(safeJson(source.overrides)).filter(([key]) => !PERSONAL_FIELDS.has(key)));
+  run(
+    ctx.db,
+    'UPDATE certificate_docs SET overrides = :overrides, signatories = :signatories, print_signatures = :print, updated_at = :now WHERE id = :id',
+    { id: row.id, overrides: JSON.stringify(overrides), signatories: source.signatories, print: source.print_signatures, now: nowIso() },
+  );
+  const info = certificateKindInfo(source.kind);
+  const what = info.freeHand ? `"${source.award_title}" certificate` : info.label;
+  logActivity(ctx.db, row.intern_id, actor, `Started the ${what} as a copy of ${source.intern_id ? 'another intern' : source.recipient_name || 'another'}'s`);
+  return getCertificateRow(ctx.db, row.id);
+}
+
 export interface DraftInput {
   issueDate: string;
   awardPeriod: string;
   awardTitle: string;
   recipientName: string;
-  certificateNo: string;
+  employeeId: string;
   overrides: Record<string, string>;
   signatories: CertificateSignatory[];
+  printSignatures: boolean;
 }
 
 /** Checks the editor's draft: dates, the free-hand details, text edits for the template's own fields, signatories. */
@@ -210,13 +253,15 @@ export function parseDraft(ctx: AppContext, row: CertificateRow, body: unknown):
   if (Array.isArray(input.signatories)) {
     signatories = (input.signatories as unknown[])
       .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-      .filter((item) => presets.some((preset) => preset.key === item.key))
+      .filter((item) => presets.some((preset) => preset.key === item.key) || isOneOffSignatoryKey(String(item.key)))
       .map((item) => ({
         key: String(item.key),
         include: item.include === true,
         name: str(item.name, 80),
         role: str(item.role, 80),
-      }));
+      }))
+      // Someone added for this certificate only has nothing to fall back on, so they need a name.
+      .filter((item) => !isOneOffSignatoryKey(item.key) || item.name);
     if (signatories.filter((item) => item.include).length > 4) throw badRequest('A certificate fits up to four signatories.');
   }
   const pick = (key: string, current: string, max: number) => (typeof input[key] === 'string' ? str(input[key], max) : current);
@@ -225,9 +270,10 @@ export function parseDraft(ctx: AppContext, row: CertificateRow, body: unknown):
     awardPeriod: pick('awardPeriod', row.award_period, 80),
     awardTitle: pick('awardTitle', row.award_title, 120),
     recipientName: row.intern_id ? '' : pick('recipientName', row.recipient_name, 120),
-    certificateNo: pick('certificateNo', row.certificate_no, 60),
+    employeeId: row.intern_id ? '' : normalizeEmployeeId(pick('employeeId', row.employee_id, 30)),
     overrides,
     signatories,
+    printSignatures: typeof input.printSignatures === 'boolean' ? input.printSignatures : row.print_signatures === 1,
   };
 }
 
@@ -236,7 +282,8 @@ export function saveDraft(db: Db, id: number, draft: DraftInput): void {
     db,
     `UPDATE certificate_docs
         SET issue_date = :date, award_period = :period, award_title = :title, recipient_name = :recipient,
-            certificate_no = :number, overrides = :overrides, signatories = :signatories, updated_at = :now
+            employee_id = :employee, overrides = :overrides, signatories = :signatories, print_signatures = :printSignatures,
+            updated_at = :now
       WHERE id = :id`,
     {
       id,
@@ -244,9 +291,10 @@ export function saveDraft(db: Db, id: number, draft: DraftInput): void {
       period: draft.awardPeriod,
       title: draft.awardTitle,
       recipient: draft.recipientName,
-      number: draft.certificateNo,
+      employee: draft.employeeId,
       overrides: JSON.stringify(draft.overrides),
       signatories: JSON.stringify(draft.signatories),
+      printSignatures: draft.printSignatures ? 1 : 0,
       now: nowIso(),
     },
   );
@@ -268,15 +316,30 @@ export function certificateFinalTexts(ctx: AppContext, row: CertificateRow) {
     issueDate: row.issue_date,
     awardPeriod: row.award_period,
     awardTitle: row.award_title,
-    certificateNo: row.certificate_no,
     recipientName: row.recipient_name,
+    employeeId: row.employee_id,
   });
-  const signatories = printedSignatories(settings.signatories, certificateSignatories(ctx, row, templateKey));
+  const printed = printedSignatories(settings.signatories, certificateSignatories(ctx, row, templateKey));
+  // Signature pictures print only when this certificate asks for them, and only for people who have one.
+  const pictures = new Map<string, { bytes: Buffer; type: 'png' | 'jpg' }>();
+  if (row.print_signatures === 1) {
+    for (const item of printed) {
+      const file = item.signatureId ? ctx.files.get(ctx.db, item.signatureId) : undefined;
+      if (!file) continue;
+      try {
+        pictures.set(item.key, { bytes: fs.readFileSync(ctx.files.pathFor(file.storage_name)), type: file.mime_type === 'image/png' ? 'png' : 'jpg' });
+      } catch {
+        // A missing picture file just prints without it.
+      }
+    }
+  }
+  const signatories = printed.map((item) => ({ key: item.key, name: item.name, role: item.role, image: pictures.has(item.key) }));
   return {
     templateKey,
     name: values.fullName || 'Certificate',
     texts: certificateTexts(ctx.templates.template(templateKey), values, safeJson(row.overrides)),
     signatories,
+    pictures,
   };
 }
 
@@ -288,9 +351,9 @@ export function certificateFileName(row: CertificateRow, name: string, draft = f
 }
 
 export async function renderCertificate(ctx: AppContext, row: CertificateRow, draft = false) {
-  const { templateKey, name, texts, signatories } = certificateFinalTexts(ctx, row);
+  const { templateKey, name, texts, signatories, pictures } = certificateFinalTexts(ctx, row);
   const fileName = certificateFileName(row, name, draft);
-  const pdf = await ctx.templates.renderPdf(templateKey, texts, signatories, fileName.replace(/\.pdf$/, ''));
+  const pdf = await ctx.templates.renderPdf(templateKey, texts, signatories, fileName.replace(/\.pdf$/, ''), pictures);
   return { pdf, fileName, texts, signatories };
 }
 
@@ -345,16 +408,20 @@ export async function issueCertificate(ctx: AppContext, id: number, actor: strin
  * Deletes a certificate. Its saved PDF goes with it. For the Certificate of Completion only the editor draft goes:
  * the certificate in the record's company-issued documents stays until it is removed there.
  */
-export function deleteCertificate(ctx: AppContext, id: number, actor: string): void {
+/** Deletes a certificate. It stays in the trash for a while so "Undo" can bring it back. Returns the undo id. */
+export function deleteCertificate(ctx: AppContext, id: number, actor: string): number {
   const row = getCertificateRow(ctx.db, id);
   const file = row.kind === 'completion' ? undefined : fileById(ctx.db, row.file_id);
-  transaction(ctx.db, () => {
+  const undoId = transaction(ctx.db, () => {
     run(ctx.db, 'DELETE FROM certificate_docs WHERE id = :id', { id });
-    if (file) run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: file.id });
+    return putInTrash(ctx.db, { kind: 'certificate', internId: row.intern_id, fileId: file?.id ?? null, payload: { row }, actor });
   });
-  if (file) ctx.files.unlink(file.storage_name);
-  if (row.intern_id) {
-    const info = certificateKindInfo(row.kind);
-    logActivity(ctx.db, row.intern_id, actor, `Deleted the ${info.freeHand ? `"${row.award_title}"` : info.label} certificate`);
-  }
+  const info = certificateKindInfo(row.kind);
+  logActivity(
+    ctx.db,
+    row.intern_id,
+    actor,
+    `Deleted the ${info.freeHand ? `"${row.award_title}"` : info.label} certificate${row.intern_id ? '' : ` for ${row.recipient_name}`}`,
+  );
+  return undoId;
 }

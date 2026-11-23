@@ -9,6 +9,7 @@ import { hashPassword } from '../src/auth.ts';
 import { DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD } from '../src/demo.ts';
 import { loadConfig } from '../src/config.ts';
 import type { AppContext } from '../src/context.ts';
+import { purgeTrash } from '../src/trash.ts';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -37,7 +38,7 @@ function uploads(): string[] {
 
 describe('HR accounts', () => {
   it('asks for setup until the first account exists, then only once', async () => {
-    expect((await request(app).get('/api/auth/state')).body).toEqual({ setupRequired: true, user: null, demoAccount: null });
+    expect((await request(app).get('/api/auth/state')).body).toEqual({ setupRequired: true, user: null, sessionExpiresAt: null, demoAccount: null });
     const setup = await agent
       .post('/api/auth/setup')
       .send({ name: 'Test HR', email: 'hr@example.test', password: 'correct-horse-1' });
@@ -76,6 +77,26 @@ describe('HR accounts', () => {
       const res = await agent.get('/api/health');
       if (res.status !== 200) throw new Error(`request ${i} got ${res.status}`);
     }
+  });
+
+  it('tells the screens when the sign-in ends, and can restart its clock', async () => {
+    const state = (await agent.get('/api/auth/state')).body;
+    const ends = Date.parse(state.sessionExpiresAt);
+    expect(ends - Date.now()).toBeGreaterThan(11 * 3600_000);
+    // Pretend the sign-in is about to end, then press "Stay signed in".
+    ctx.db.prepare('UPDATE sessions SET expires_at = ?').run(new Date(Date.now() + 5 * 60_000).toISOString());
+    const soon = Date.parse((await agent.get('/api/auth/state')).body.sessionExpiresAt);
+    expect(soon - Date.now()).toBeLessThan(6 * 60_000);
+    const extended = await agent.post('/api/auth/extend');
+    expect(extended.status).toBe(200);
+    expect(Date.parse(extended.body.sessionExpiresAt) - Date.now()).toBeGreaterThan(11 * 3600_000);
+    expect((await request(app).post('/api/auth/extend')).status).toBe(401);
+  });
+
+  it('counts drafts for the section menu', async () => {
+    const res = await agent.get('/api/overview');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ certificateDrafts: 0 });
   });
 
   it('blocks writes sent from another site', async () => {
@@ -148,6 +169,23 @@ describe('intern records and the checklist', () => {
     expect(uploads().length).toBe(before);
   });
 
+  it('puts a removed scan back with Undo, unless a new one came in since', async () => {
+    const removed = await agent.delete(`/api/interns/${intern.id}/requirements/medical_certificate/file`);
+    expect(removed.status).toBe(200);
+    expect(removed.body.undoId).toBeGreaterThan(0);
+    expect((removed.body as InternRecord).requirements.find((r) => r.key === 'medical_certificate')!.file).toBeNull();
+    const undone = await agent.post(`/api/undo/${removed.body.undoId}`);
+    expect(undone.status).toBe(200);
+    expect((undone.body.record as InternRecord).requirements.find((r) => r.key === 'medical_certificate')!.file).not.toBeNull();
+
+    const again = await agent.delete(`/api/interns/${intern.id}/requirements/medical_certificate/file`);
+    await agent.put(`/api/interns/${intern.id}/requirements/medical_certificate/file`).attach('file', PDF, 'medical-2.pdf');
+    expect((await agent.post(`/api/undo/${again.body.undoId}`)).status).toBe(409);
+    const files = uploads().length;
+    purgeTrash(ctx, Date.now() + 31 * 60_000);
+    expect(uploads().length).toBe(files - 1); // the replaced scan is gone for good
+  });
+
   it('does not ask for an original for the CV', async () => {
     const res = await agent.put(`/api/interns/${intern.id}/requirements/resume/file`).attach('file', PDF, 'Peñaflor CV.pdf');
     const item = (res.body as InternRecord).requirements.find((r) => r.key === 'resume')!;
@@ -207,7 +245,14 @@ describe('intern records and the checklist', () => {
       expect(editor.body.certificate.status).toBe('draft');
       expect(editor.body.template.kind).toBe('completion');
       expect(editor.body.template.fields.length).toBeGreaterThan(5);
-      expect(editor.body.certificate.certificateNo).toMatch(/^APG - \d{4} - \d{3}$/);
+      expect(editor.body.template.fields.some((field: { key: string }) => field.key === 'employeeId')).toBe(true);
+      // The top-left ID is the intern's employee ID from the profile: tidied, checked, and one per intern.
+      const tidy = await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'apg 2026 108' });
+      expect(tidy.body.profile.employeeId).toBe('APG-2026-108');
+      expect((await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'APG-26-1' })).body.field).toBe('employeeId');
+      const duplicate = await agent.post('/api/interns').send({ firstName: 'Dup', lastName: 'Licate', employeeId: 'APG-2026-108' });
+      expect(duplicate.status).toBe(400);
+      expect(duplicate.body.error).toContain('already has the employee ID');
       // The Completion template starts with three signatories ticked, in the Canva design's order.
       expect(editor.body.draft.signatories.filter((s: { include: boolean }) => s.include).map((s: { key: string }) => s.key)).toEqual([
         'hr_marketing_officer',
@@ -241,9 +286,10 @@ describe('intern records and the checklist', () => {
       expect(blocked.body.error).toMatch(/he or she/i);
 
       await agent.patch(`/api/interns/${intern.id}`).send({ gender: 'female', department: 'Marketing' });
-      const noNames = await agent.post(`/api/certificates/${completionId}/issue`).send({ issueDate: '2026-10-01' });
-      expect(noNames.status).toBe(400);
-      expect(noNames.body.error).toMatch(/signatory/i);
+      // Signatories come pre-filled, so nothing blocks on missing names.
+      const prefilled = (await agent.get('/api/settings')).body.settings.signatories as { name: string; role: string }[];
+      expect(prefilled.map((item) => item.role)).toEqual(['HR-Marketing Officer', 'PRESIDENT/CEO', 'HR-Marketing Associate', 'IT Administrator']);
+      expect(prefilled.every((item) => item.name.length > 0)).toBe(true);
 
       const settings = await agent.put('/api/settings').send({
         signatories: [
@@ -298,9 +344,17 @@ describe('intern records and the checklist', () => {
       expect(listing).toHaveLength(1);
       expect(listing[0]).toMatchObject({ status: 'saved', awardPeriod: 'October 2026', internName: 'Ana L. Reyes' });
 
-      expect((await agent.delete(`/api/certificates/${made.body.id}`)).status).toBe(204);
-      expect(uploads().length).toBe(before);
+      const removed = await agent.delete(`/api/certificates/${made.body.id}`);
+      expect(removed.status).toBe(200);
       expect((await agent.get('/api/certificates?kind=best_listing')).body).toHaveLength(0);
+      // Undo brings it back with its PDF; after the undo window the trash is emptied for good.
+      const undone = await agent.post(`/api/undo/${removed.body.undoId}`);
+      expect(undone.status).toBe(200);
+      expect((await agent.get('/api/certificates?kind=best_listing')).body).toHaveLength(1);
+      expect((await agent.post(`/api/undo/${removed.body.undoId}`)).status).toBe(404);
+      await agent.delete(`/api/certificates/${made.body.id}`);
+      purgeTrash(ctx, Date.now() + 31 * 60_000);
+      expect(uploads().length).toBe(before);
     });
 
     it('makes a free-hand certificate for someone outside the system', async () => {
@@ -323,14 +377,235 @@ describe('intern records and the checklist', () => {
       expect(saved.body.certificate.status).toBe('saved');
       const pdf = await agent.get(`/api/files/${saved.body.certificate.file.id}`).buffer(true);
       expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
-      expect((await agent.delete(`/api/certificates/${made.body.id}`)).status).toBe(204);
+      expect((await agent.delete(`/api/certificates/${made.body.id}`)).status).toBe(200);
     });
   });
 
   it('deletes the record and every file', async () => {
     const res = await agent.delete(`/api/interns/${intern.id}`);
     expect(res.status).toBe(204);
+    purgeTrash(ctx, Date.now() + 31 * 60_000);
     expect(uploads()).toHaveLength(0);
     expect((await agent.get(`/api/interns/${intern.id}`)).status).toBe(404);
+  });
+});
+
+describe('admins, staff, the activity log and backups', () => {
+  let staff: ReturnType<typeof hr>;
+
+  beforeAll(async () => {
+    const made = await agent.post('/api/users').send({ name: 'Staff Member', email: 'staff@example.test', password: 'staff-pass-123' });
+    expect(made.status).toBe(201);
+    expect(made.body.role).toBe('staff'); // new accounts are staff unless chosen otherwise
+    staff = hr();
+    expect((await staff.post('/api/auth/login').send({ email: 'staff@example.test', password: 'staff-pass-123' })).status).toBe(200);
+  });
+
+  it('lets staff do the daily work but not admin tasks', async () => {
+    const intern = await staff.post('/api/interns').send({ firstName: 'Lia', lastName: 'Cruz' });
+    expect(intern.status).toBe(201);
+    expect((await staff.patch(`/api/interns/${intern.body.id}`).send({ completedHours: 12.5 })).status).toBe(200);
+    expect((await staff.delete(`/api/interns/${intern.body.id}`)).status).toBe(403);
+    expect((await staff.put('/api/settings').send({ companyName: 'X' })).status).toBe(403);
+    expect((await staff.post('/api/users').send({ name: 'A', email: 'a@example.test', password: 'whatever-123' })).status).toBe(403);
+    expect((await staff.get('/api/backup/download')).status).toBe(403);
+    expect((await agent.delete(`/api/interns/${intern.body.id}`)).status).toBe(204);
+  });
+
+  it('lets admins add signatories beyond the four standard roles, and remove them', async () => {
+    const before = (await agent.get('/api/settings')).body.settings.signatories as { key: string; name: string; role: string }[];
+    const added = await agent.put('/api/settings').send({
+      signatories: [...before, { key: 'custom_abcd1234', name: 'MS. SAMPLE GUEST', role: 'Guest Speaker' }],
+    });
+    expect(added.status).toBe(200);
+    expect(added.body.settings.signatories).toHaveLength(before.length + 1);
+    expect(added.body.settings.signatories.at(-1)).toEqual({ key: 'custom_abcd1234', name: 'MS. SAMPLE GUEST', role: 'Guest Speaker', signatureId: null });
+    const empty = await agent.put('/api/settings').send({ signatories: [...before, { key: 'custom_efgh5678', name: '', role: 'X' }] });
+    expect(empty.status).toBe(400);
+    const tooMany = Array.from({ length: 7 }, (_, i) => ({ key: `custom_many${i}aaa`, name: `Person ${i}`, role: '' }));
+    expect((await agent.put('/api/settings').send({ signatories: [...before, ...tooMany] })).status).toBe(400);
+    // Removing a person: send the list without them. The four standard roles always stay.
+    const removed = await agent.put('/api/settings').send({ signatories: before.slice(0, 2) });
+    expect(removed.body.settings.signatories.map((item: { key: string }) => item.key)).toEqual(before.slice(0, 4).map((item) => item.key));
+  });
+
+  it('adds signatories from the certificate editor: to Settings for admins, or for one certificate', async () => {
+    const saved = await agent.post('/api/signatories').send({ name: 'MS. EDITOR ADDED', role: 'Judge' });
+    expect(saved.status).toBe(201);
+    expect(saved.body.signatory.key).toMatch(/^custom_/);
+    expect(saved.body.settings.signatories.some((item: { name: string }) => item.name === 'MS. EDITOR ADDED')).toBe(true);
+    expect((await staff.post('/api/signatories').send({ name: 'X' })).status).toBe(403);
+    expect((await agent.post('/api/signatories').send({ name: '' })).status).toBe(400);
+
+    const made = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'Guest Team', awardTitle: 'Test Award' });
+    expect(made.status).toBe(201);
+    const draft = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft;
+    // The person saved to Settings shows up on new certificates, unticked.
+    expect(draft.signatories.some((item: { key: string; include: boolean }) => item.key === saved.body.signatory.key && !item.include)).toBe(true);
+    const put = await staff.put(`/api/certificates/${made.body.id}`).send({
+      ...draft,
+      signatories: [
+        ...draft.signatories,
+        { key: 'once_abcd1234', include: true, name: 'MR. ONE OFF', role: 'Guest Judge' },
+        { key: 'once_efgh5678', include: true, name: '', role: 'No name' },
+      ],
+    });
+    expect(put.status).toBe(200);
+    const after = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft.signatories as { key: string; name: string }[];
+    expect(after.find((item) => item.key === 'once_abcd1234')?.name).toBe('MR. ONE OFF');
+    expect(after.some((item) => item.key === 'once_efgh5678')).toBe(false); // nameless one-offs are dropped
+    const pdf = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
+    expect(pdf.status).toBe(200);
+    await agent.delete(`/api/certificates/${made.body.id}`);
+  });
+
+  it('makes a copy of a certificate for someone else, keeping the text edits and signatories', async () => {
+    const source = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'First Winner', awardTitle: 'Mr. Valentine 2026' });
+    const draft = (await staff.get(`/api/certificates/${source.body.id}`)).body.draft;
+    await staff.put(`/api/certificates/${source.body.id}`).send({
+      ...draft,
+      employeeId: 'APG-2026-001',
+      overrides: { citation: 'For being the **kindest** colleague.', recipientName: 'Someone Typed' },
+      signatories: draft.signatories.map((item: { key: string }, i: number) => ({ ...item, include: i < 2 })),
+    });
+    const copy = await staff.post(`/api/certificates/${source.body.id}/copy`).send({ internId: null, recipientName: 'Next Winner', awardTitle: 'Mr. Valentine 2027' });
+    expect(copy.status).toBe(201);
+    expect(copy.body).toMatchObject({ kind: 'custom', internName: 'Next Winner', awardTitle: 'Mr. Valentine 2027', status: 'draft' });
+    const copied = (await staff.get(`/api/certificates/${copy.body.id}`)).body;
+    expect(copied.template.key).toBe(draft.templateKey);
+    expect(copied.draft.overrides).toEqual({ citation: 'For being the **kindest** colleague.' }); // the person's own name is not copied
+    expect(copied.draft.employeeId).toBe('');
+    expect(copied.draft.signatories.filter((item: { include: boolean }) => item.include)).toHaveLength(2);
+    await agent.delete(`/api/certificates/${source.body.id}`);
+    await agent.delete(`/api/certificates/${copy.body.id}`);
+  });
+
+  it('starts, saves and downloads certificates for several interns at once', async () => {
+    const a = await staff.post('/api/interns').send({ firstName: 'Batch', lastName: 'One', gender: 'female', employeeId: 'APG-2026-901', department: 'IT' });
+    const b = await staff.post('/api/interns').send({ firstName: 'Batch', lastName: 'Two' });
+    const ids = [a.body.id, b.body.id];
+    const made = await staff.post('/api/certificates/batch').send({ kind: 'best_listing', internIds: ids, awardPeriod: 'December 2026' });
+    expect(made.status).toBe(201);
+    expect(made.body.created).toBe(2);
+    expect(made.body.certificates.map((item: { awardPeriod: string }) => item.awardPeriod)).toEqual(['December 2026', 'December 2026']);
+    const completion = await staff.post('/api/certificates/batch').send({ kind: 'completion', internIds: ids });
+    expect((await staff.post('/api/certificates/batch').send({ kind: 'completion', internIds: ids })).body.created).toBe(0); // one each
+    expect((await staff.post('/api/certificates/batch').send({ kind: 'custom', internIds: ids })).status).toBe(400);
+
+    const certIds = made.body.certificates.map((item: { id: number }) => item.id);
+    const saved = await staff.post('/api/certificates/batch-save').send({ ids: certIds });
+    expect(saved.status).toBe(200);
+    const [first, second] = saved.body.results;
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(false); // no employee ID on the second intern's profile
+    expect(second.error).toMatch(/employee id/i);
+
+    const zip = await staff.get(`/api/certificates/zip?ids=${certIds.join(',')}`).buffer(true).parse((response, done) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+    expect(zip.status).toBe(200);
+    const body = zip.body as Buffer;
+    expect(body.readUInt32LE(0)).toBe(0x04034b50);
+    expect(body.readUInt16LE(body.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10)).toBe(2);
+    expect(body.includes(Buffer.from('Best in Listing - Batch One (December 2026).pdf'))).toBe(true);
+    expect(body.includes(Buffer.from('- draft.pdf'))).toBe(true); // the unsaved one comes as a draft
+    for (const item of completion.body.certificates) await agent.delete(`/api/certificates/${item.id}`);
+    for (const id of ids) await agent.delete(`/api/interns/${id}`);
+  });
+
+  it('prints signature pictures only when a certificate asks for them', async () => {
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    expect((await staff.put('/api/signatories/hr_marketing_officer/signature').attach('file', tinyPng, 'sig.png')).status).toBe(403);
+    expect((await agent.put('/api/signatories/hr_marketing_officer/signature').attach('file', PDF, 'sig.pdf')).status).toBe(400);
+    const uploaded = await agent.put('/api/signatories/hr_marketing_officer/signature').attach('file', tinyPng, 'sig.png');
+    expect(uploaded.status).toBe(200);
+    const officer = uploaded.body.settings.signatories.find((item: { key: string }) => item.key === 'hr_marketing_officer');
+    expect(officer.signatureId).toBeGreaterThan(0);
+    const picture = await staff.get('/api/signatories/hr_marketing_officer/signature');
+    expect(picture.status).toBe(200);
+    expect(picture.headers['content-type']).toContain('image/png');
+    // Saving Settings keeps the picture.
+    const resaved = await agent.put('/api/settings').send({ signatories: uploaded.body.settings.signatories.map((item: object) => ({ ...item, signatureId: 999 })) });
+    expect(resaved.body.settings.signatories.find((item: { key: string }) => item.key === 'hr_marketing_officer').signatureId).toBe(officer.signatureId);
+
+    const made = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'Signed Team', awardTitle: 'Signature Test' });
+    const draft = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft;
+    expect(draft.printSignatures).toBe(false);
+    const images = (pdf: Buffer) => pdf.toString('latin1').split('/Subtype /Image').length - 1;
+    const plain = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
+    await staff.put(`/api/certificates/${made.body.id}`).send({ ...draft, printSignatures: true });
+    const signed = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
+    expect(images(signed.body)).toBeGreaterThan(images(plain.body)); // the picture (and its transparency mask)
+    const layout = await staff.post('/api/certificate-layout').send({
+      templateKey: draft.templateKey,
+      texts: {},
+      signatories: [{ key: 'hr_marketing_officer', name: 'A', role: 'B', image: true }],
+    });
+    expect(layout.body.images).toHaveLength(1);
+
+    expect((await agent.delete('/api/signatories/hr_marketing_officer/signature')).status).toBe(200);
+    expect((await staff.get('/api/signatories/hr_marketing_officer/signature')).status).toBe(404);
+    await agent.delete(`/api/certificates/${made.body.id}`);
+  });
+
+  it('always keeps one admin', async () => {
+    const users = (await agent.get('/api/users')).body as { id: number; email: string; role: string; active: boolean }[];
+    const admins = users.filter((user) => user.role === 'admin' && user.active);
+    const myId = (await agent.get('/api/auth/state')).body.user.id as number;
+    for (const admin of admins.filter((user) => user.id !== myId)) await agent.patch(`/api/users/${admin.id}`).send({ active: false });
+    const me = admins.find((user) => user.id === myId)!;
+    const res = await agent.patch(`/api/users/${me.id}`).send({ role: 'staff' });
+    expect(res.status).toBe(400);
+    const staffUser = users.find((user) => user.email === 'staff@example.test')!;
+    expect((await agent.patch(`/api/users/${staffUser.id}`).send({ role: 'admin' })).body.role).toBe('admin');
+    expect((await agent.patch(`/api/users/${staffUser.id}`).send({ role: 'staff' })).body.role).toBe('staff');
+  });
+
+  it('keeps one activity log for the whole system', async () => {
+    const page = (await staff.get('/api/activity')).body;
+    expect(page.entries.length).toBeGreaterThan(0);
+    expect(page.entries.some((entry: { action: string }) => entry.action.startsWith('Added an HR account for Staff Member'))).toBe(true);
+    const found = (await staff.get('/api/activity?q=staff member')).body;
+    expect(found.entries[0].action).toContain('Staff Member');
+    expect(found.entries[0].internName).toBeNull();
+    expect(found.actors).toContain('Test HR');
+  });
+
+  it('downloads a backup with the database and every file', async () => {
+    const res = await agent.get('/api/backup/download').buffer(true).parse((response, done) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+    expect(res.status).toBe(200);
+    const zip = res.body as Buffer;
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+    const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    const entries = zip.readUInt16LE(end + 10);
+    expect(entries).toBe(2 + uploads().length); // READ ME, app.db, and the uploads
+    expect(zip.includes(Buffer.from('app.db'))).toBe(true);
+  });
+
+  it('saves daily copies to a folder and keeps only the newest ones', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'apg-backups-'));
+    try {
+      expect((await agent.put('/api/backup/settings').send({ folder: 'relative/path', keep: 2 })).status).toBe(400);
+      expect((await agent.put('/api/backup/settings').send({ folder, keep: 2 })).status).toBe(200);
+      for (const name of ['APG-records-backup-2020-01-01-0000.zip', 'APG-records-backup-2020-01-02-0000.zip']) {
+        fs.writeFileSync(path.join(folder, name), 'old');
+      }
+      const run = await agent.post('/api/backup/run');
+      expect(run.status).toBe(200);
+      expect(run.body.lastError).toBeNull();
+      const left = fs.readdirSync(folder).sort();
+      expect(left).toHaveLength(2);
+      expect(left[0]).toBe('APG-records-backup-2020-01-02-0000.zip');
+      expect(left[1]).toBe(run.body.lastFile);
+    } finally {
+      await agent.put('/api/backup/settings').send({ folder: '', keep: 14 });
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

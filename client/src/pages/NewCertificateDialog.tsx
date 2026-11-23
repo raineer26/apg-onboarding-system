@@ -28,6 +28,10 @@ interface Props {
   initialKind?: CertificateKind;
   /** From an intern's record: awards and custom only (the Completion certificate has its own button there). */
   awardsOnly?: boolean;
+  /** "Make a copy": the new certificate takes this one's type, layout, text edits and signatories. */
+  copyFrom?: CertificateSummary;
+  /** When given, HR can also start the same certificate for several interns at once (Certificates page). */
+  onBatchDone?: (certificates: CertificateSummary[], created: number) => void;
 }
 
 const KIND_ICON: Record<CertificateKind, typeof Award> = {
@@ -37,15 +41,19 @@ const KIND_ICON: Record<CertificateKind, typeof Award> = {
   custom: Sparkles,
 };
 
-export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnly }: Props) {
+export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnly, copyFrom, onBatchDone }: Props) {
   const { navigate } = useRouter();
   const kinds = CERTIFICATE_KINDS.filter((kind) => !awardsOnly || kind.key !== 'completion');
-  const [kind, setKind] = useState<CertificateKind>(initialKind && kinds.some((k) => k.key === initialKind) ? initialKind : kinds[0].key);
+  const [kind, setKind] = useState<CertificateKind>(
+    copyFrom ? copyFrom.kind : initialKind && kinds.some((k) => k.key === initialKind) ? initialKind : kinds[0].key,
+  );
   const info = CERTIFICATE_KINDS.find((item) => item.key === kind)!;
   const [selected, setSelected] = useState<number | null>(internId ?? null);
+  const [several, setSeveral] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [recipientMode, setRecipientMode] = useState<'intern' | 'other'>('intern');
   const [recipientName, setRecipientName] = useState('');
-  const [awardTitle, setAwardTitle] = useState('');
+  const [awardTitle, setAwardTitle] = useState(copyFrom?.awardTitle ?? '');
   const [layoutKey, setLayoutKey] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState(() => monthYear(todayIso()));
@@ -57,6 +65,8 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
   const customLayouts = layouts.result.state === 'ready' ? layouts.result.data : [];
   const chosenLayout = layoutKey ?? customLayouts.find((item) => item.default)?.key ?? customLayouts[0]?.key ?? null;
   const forIntern = !info.freeHand || recipientMode === 'intern';
+  const canBatch = Boolean(onBatchDone) && !internId && !copyFrom && !info.freeHand;
+  const batch = canBatch && several;
 
   const candidates = useMemo(() => {
     if (interns.result.state !== 'ready') return [];
@@ -76,7 +86,26 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
   }, [interns.result, query, kind]);
   const fixedIntern = internId && interns.result.state === 'ready' ? interns.result.data.find((intern) => intern.id === internId) : undefined;
 
+  async function createSeveral() {
+    if (!picked.size) return setError({ message: 'Tick at least one intern.', field: 'intern' });
+    if (info.award && !period.trim()) return setError({ message: 'Enter the award period, for example November 2026.', field: 'period' });
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api<{ certificates: CertificateSummary[]; created: number }>('/certificates/batch', {
+        method: 'POST',
+        body: { kind, internIds: [...picked], awardPeriod: info.award ? period : undefined },
+      });
+      onBatchDone?.(result.certificates, result.created);
+      onClose();
+    } catch (err) {
+      setError({ message: errorMessage(err), field: err instanceof ApiError ? err.field : undefined });
+      setBusy(false);
+    }
+  }
+
   async function create() {
+    if (batch) return createSeveral();
     if (info.freeHand && !awardTitle.trim()) return setError({ message: 'Type the award or event, for example "Mr. Valentine".', field: 'awardTitle' });
     if (forIntern && !selected) return setError({ message: 'Choose an intern.', field: 'intern' });
     if (!forIntern && !recipientName.trim()) return setError({ message: 'Type the name or group to print.', field: 'recipientName' });
@@ -84,14 +113,14 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
     setBusy(true);
     setError(null);
     try {
-      const certificate = await api<CertificateSummary>('/certificates', {
+      const certificate = await api<CertificateSummary>(copyFrom ? `/certificates/${copyFrom.id}/copy` : '/certificates', {
         method: 'POST',
         body: {
           kind,
           internId: forIntern ? selected : null,
           recipientName: forIntern ? undefined : recipientName,
           awardTitle: info.freeHand ? awardTitle : undefined,
-          templateKey: info.freeHand ? chosenLayout : undefined,
+          templateKey: info.freeHand && !copyFrom ? chosenLayout : undefined,
           awardPeriod: info.award && !info.freeHand ? period : undefined,
         },
       });
@@ -111,8 +140,14 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
 
   return (
     <Dialog
-      title={awardsOnly ? 'New award or custom certificate' : 'New certificate'}
-      description={fixedIntern ? `For ${fixedIntern.fullName}` : 'Pick what to make. The editor opens with everything filled in, ready to check.'}
+      title={copyFrom ? 'Make a copy' : awardsOnly ? 'New award or custom certificate' : 'New certificate'}
+      description={
+        copyFrom
+          ? `A new ${info.freeHand ? 'custom certificate' : info.label} with the same text changes and signatories as ${copyFrom.internName}'s. Choose who receives it.`
+          : fixedIntern
+            ? `For ${fixedIntern.fullName}`
+            : 'Pick what to make. The editor opens with everything filled in, ready to check.'
+      }
       size="wide"
       onClose={onClose}
       footer={
@@ -121,11 +156,18 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
             Cancel
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void create()} disabled={busy}>
-            {busy ? 'Opening…' : 'Open in editor'}
+            {batch
+              ? busy
+                ? 'Starting…'
+                : `Start ${picked.size || ''} ${picked.size === 1 ? 'certificate' : 'certificates'}`.replace('  ', ' ')
+              : busy
+                ? 'Opening…'
+                : 'Open in editor'}
           </button>
         </>
       }
     >
+      {copyFrom ? null : (
       <fieldset className="kind-picker">
         <legend className="section-label">1. Certificate</legend>
         <div className="kind-options">
@@ -142,10 +184,12 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
           })}
         </div>
       </fieldset>
+      )}
 
       {info.freeHand ? (
         <fieldset className="intern-picker">
-          <legend className="section-label">2. Layout and title</legend>
+          <legend className="section-label">{copyFrom ? 'Award or event' : '2. Layout and title'}</legend>
+          {copyFrom ? null : (
           <div className="layout-options">
             {layouts.result.state === 'failed' ? <LoadFailed error={layouts.result.error} onRetry={layouts.reload} /> : null}
             {customLayouts.map((item) => (
@@ -157,7 +201,8 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
               </label>
             ))}
           </div>
-          <div className="field" style={{ marginTop: 12 }}>
+          )}
+          <div className="field" style={{ marginTop: copyFrom ? 0 : 12 }}>
             <label htmlFor="award-title">Award or event</label>
             <input
               id="award-title"
@@ -168,7 +213,7 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
               onChange={(event) => setAwardTitle(event.target.value)}
             />
             {fieldError('awardTitle')}
-            <span className="field-hint">The text starts as lorem ipsum. You change it in the editor.</span>
+            <span className="field-hint">{copyFrom ? 'Change it for the next event, e.g. "Mr. Valentine 2027".' : 'The text starts as lorem ipsum. You change it in the editor.'}</span>
           </div>
         </fieldset>
       ) : null}
@@ -184,7 +229,7 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
 
       {!internId ? (
         <fieldset className="intern-picker">
-          <legend className="section-label">{info.freeHand ? '3. Who receives it' : '2. Intern'}</legend>
+          <legend className="section-label">{copyFrom ? 'Who receives it' : info.freeHand ? '3. Who receives it' : '2. Intern'}</legend>
           {info.freeHand ? (
             <Segmented
               label="Who receives it"
@@ -196,18 +241,69 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
               ]}
             />
           ) : null}
+          {canBatch ? (
+            <Segmented
+              label="How many interns"
+              value={several ? 'several' : 'one'}
+              onChange={(value) => {
+                setSeveral(value === 'several');
+                setError(null);
+              }}
+              options={[
+                { value: 'one', label: 'One intern' },
+                { value: 'several', label: 'Several interns' },
+              ]}
+            />
+          ) : null}
           {forIntern ? (
             <>
-              <label className="search" style={{ maxWidth: 'none', marginTop: info.freeHand ? 10 : 0 }}>
+              <label className="search" style={{ maxWidth: 'none', marginTop: info.freeHand || canBatch ? 10 : 0 }}>
                 <span className="visually-hidden">Search interns</span>
                 <Search aria-hidden />
                 <input className="input" type="search" placeholder="Search by name or school" value={query} onChange={(event) => setQuery(event.target.value)} />
               </label>
               {interns.result.state === 'failed' ? <LoadFailed error={interns.result.error} onRetry={interns.reload} /> : null}
-              <div className="intern-options" role="radiogroup" aria-label="Intern" aria-invalid={error?.field === 'intern'}>
+              {batch ? (
+                <div className="pick-tools">
+                  <span className="field-hint tabular">{picked.size} ticked</span>
+                  {kind === 'completion' ? (
+                    <button
+                      type="button"
+                      className="btn btn-text btn-small"
+                      onClick={() => setPicked(new Set(candidates.filter((intern) => intern.internshipStatus === 'finished').map((intern) => intern.id)))}
+                    >
+                      Tick finished interns
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn btn-text btn-small" onClick={() => setPicked(new Set(candidates.map((intern) => intern.id)))}>
+                    Tick all shown
+                  </button>
+                  {picked.size ? (
+                    <button type="button" className="btn btn-text btn-small" onClick={() => setPicked(new Set())}>
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="intern-options" role={batch ? 'group' : 'radiogroup'} aria-label="Intern" aria-invalid={error?.field === 'intern'}>
                 {candidates.map((intern) => (
-                  <label key={intern.id} className={`intern-option${selected === intern.id ? ' is-selected' : ''}`}>
-                    <input type="radio" name="certificate-intern" checked={selected === intern.id} onChange={() => setSelected(intern.id)} />
+                  <label key={intern.id} className={`intern-option${(batch ? picked.has(intern.id) : selected === intern.id) ? ' is-selected' : ''}`}>
+                    {batch ? (
+                      <input
+                        type="checkbox"
+                        checked={picked.has(intern.id)}
+                        onChange={(event) =>
+                          setPicked((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(intern.id);
+                            else next.delete(intern.id);
+                            return next;
+                          })
+                        }
+                      />
+                    ) : (
+                      <input type="radio" name="certificate-intern" checked={selected === intern.id} onChange={() => setSelected(intern.id)} />
+                    )}
                     <span className="intern-option-name">{intern.fullName}</span>
                     <span className="intern-option-meta">{intern.school || 'School not set'}</span>
                     <span className={`status ${intern.internshipStatus === 'finished' ? 'is-success' : intern.internshipStatus === 'ongoing' ? 'is-gold' : ''}`}>
@@ -236,9 +332,11 @@ export function NewCertificateDialog({ onClose, internId, initialKind, awardsOnl
         </fieldset>
       ) : null}
 
-      {kind === 'completion' ? (
+      {kind === 'completion' && !copyFrom ? (
         <p className="field-hint" style={{ marginTop: 10 }}>
-          Each intern has one Certificate of Completion. If it was started before, the editor opens it where it was left.
+          {batch
+            ? 'Each intern has one Certificate of Completion. Ones started before are kept as they are.'
+            : 'Each intern has one Certificate of Completion. If it was started before, the editor opens it where it was left.'}
         </p>
       ) : null}
       {error && !['awardTitle', 'intern', 'recipientName', 'period'].includes(error.field ?? '') ? (

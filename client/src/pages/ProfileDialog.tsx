@@ -6,9 +6,12 @@ import {
   type InternRecord,
   PROFILE_FIELD_LABELS,
   type ProfileField,
+  normalizeEmployeeId,
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
+import { useSession } from '../session.tsx';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { LockedField } from '../components/LockedField.tsx';
 import { useToast } from '../toasts.tsx';
 
 type FormValues = Record<ProfileField, string>;
@@ -57,6 +60,7 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
   {
     title: 'Internship at APG',
     fields: [
+      { key: 'employeeId', autoComplete: 'off', hint: 'Same as in the attendance system, e.g. APG-2026-108.' },
       { key: 'department' },
       { key: 'supervisor' },
       { key: 'requiredHours', type: 'number' },
@@ -80,7 +84,34 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
   const [values, setValues] = useState<FormValues>(() => toForm(record?.profile ?? EMPTY_PROFILE));
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'delete' | null>(null);
+  const { user } = useSession();
+
+  // Archiving is easy to reverse, so it happens at once with Undo in the message.
+  async function toggleArchive() {
+    if (!record) return;
+    const archive = !record.archived;
+    setBusy(true);
+    try {
+      const saved = await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: archive } });
+      onSaved(saved);
+      toast(archive ? `${record.fullName} moved to the archive.` : 'Record restored.', 'success', {
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            try {
+              onSaved(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: !archive } }));
+            } catch (error) {
+              toast(errorMessage(error), 'error');
+            }
+          },
+        },
+      });
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+      setBusy(false);
+    }
+  }
   const formId = 'profile-form';
 
   // Put the cursor on the field that has the problem.
@@ -112,7 +143,7 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
   }
 
   if (confirm && record) {
-    return confirm === 'delete' ? (
+    return (
       <ConfirmDialog
         title="Delete this intern record?"
         message={
@@ -129,25 +160,6 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
         }}
         onClose={() => setConfirm(null)}
       />
-    ) : (
-      <ConfirmDialog
-        title={record.archived ? 'Restore this record?' : 'Archive this record?'}
-        tone="normal"
-        message={
-          <p className="field-hint" style={{ color: 'var(--muted)' }}>
-            {record.archived
-              ? `${record.fullName} goes back on the list of current interns.`
-              : `${record.fullName} moves to the Archived list. Nothing is deleted, and the submission link stops working.`}
-          </p>
-        }
-        confirmLabel={record.archived ? 'Restore record' : 'Archive record'}
-        onConfirm={async () => {
-          const saved = await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { archived: !record.archived } });
-          toast(record.archived ? 'Record restored.' : 'Record archived.');
-          onSaved(saved);
-        }}
-        onClose={() => setConfirm(null)}
-      />
     );
   }
 
@@ -161,12 +173,20 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
         <>
           {record ? (
             <div className="foot-start">
-              <button type="button" className="btn btn-text" onClick={() => setConfirm('archive')} disabled={busy}>
+              <button
+                type="button"
+                className="btn btn-text"
+                onClick={() => void toggleArchive()}
+                disabled={busy}
+                title={record.archived ? undefined : 'Hides the record from the list. Nothing is deleted.'}
+              >
                 {record.archived ? 'Restore from archive' : 'Archive'}
               </button>
-              <button type="button" className="btn btn-danger-text" onClick={() => setConfirm('delete')} disabled={busy}>
-                Delete record
-              </button>
+              {user.role === 'admin' ? (
+                <button type="button" className="btn btn-danger-text" onClick={() => setConfirm('delete')} disabled={busy}>
+                  Delete record
+                </button>
+              ) : null}
             </div>
           ) : null}
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
@@ -186,6 +206,23 @@ export function ProfileDialog({ record, onClose, onSaved, onDeleted }: Props) {
               {section.fields.map((field) => {
                 const id = `profile-${field.key}`;
                 const invalid = error?.field === field.key;
+                // An employee ID rarely changes, so once set it sits behind a pencil.
+                if (field.key === 'employeeId' && record?.profile.employeeId) {
+                  return (
+                    <LockedField
+                      key={field.key}
+                      id={id}
+                      label={PROFILE_FIELD_LABELS.employeeId}
+                      value={values.employeeId}
+                      onChange={(value) => setValues((current) => ({ ...current, employeeId: value }))}
+                      normalize={normalizeEmployeeId}
+                      emptyText="Not set"
+                      placeholder="APG-2026-108"
+                      invalid={invalid}
+                      hint={invalid ? <span className="field-error">{error.message}</span> : 'Change it only if it was entered wrong. It must match the attendance system.'}
+                    />
+                  );
+                }
                 return (
                   <div key={field.key} className={`field${field.span === 2 ? ' span-2' : field.span === 3 ? ' span-3' : ''}`}>
                     <label htmlFor={id}>

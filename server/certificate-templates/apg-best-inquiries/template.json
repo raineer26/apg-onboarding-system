@@ -72,7 +72,7 @@
     }
   ],
   "fields": [
-    {"key":"certificateNo","label":"Certificate number","group":"more","source":"{certificateNo}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
+    {"key":"employeeId","label":"Employee ID","group":"more","source":"{employeeId}","x":53.15,"y":41.99,"width":276.38,"align":"left","font":"arimo","size":11.01,"color":"#000000","letterSpacing":0.27},
     {"key":"heading","label":"Heading","group":"more","source":"CERTIFICATE OF RECOGNITION","x":229.61,"y":119.27,"width":392.35,"align":"center","font":"radley","size":19.65,"minSize":12.76,"color":"#000000","letterSpacing":0.61},
     {"key":"award","label":"Award","group":"more","source":"BEST IN INQUIRIES","x":57.4,"y":178.58,"width":744.09,"align":"center","font":"radley","size":63.81,"minSize":31.89,"color":"#bf9f49"},
     {"key":"presentedTo","label":"Opening line","group":"more","source":"This Certificate is proudly presented to","x":261.5,"y":212.07,"width":318.9,"align":"center","font":"radley","size":12.01,"minSize":9.04,"color":"#000000"},

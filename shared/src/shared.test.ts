@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EMPLOYEE_ID_PATTERN,
   EMPTY_PROFILE,
+  normalizeEmployeeId,
   REQUIREMENTS,
   certificateTexts,
   certificateValues,
   formatFullName,
+  formatHoursCompact,
+  formatHoursMinutes,
+  hoursFromParts,
+  hoursProgress,
+  missingItems,
+  reminderMessage,
+  type RequirementState,
+  weekdaysBetween,
   internshipStatus,
   layoutField,
   layoutSignatures,
@@ -71,12 +81,31 @@ describe('certificate text', () => {
     startDate: '2026-06-01',
   };
   const settings = { companyName: 'Alpha Premier Group of Companies', companyAddress: '' };
-  const values = certificateValues(profile, settings, { issueDate: '2026-10-22', certificateNo: 'APG - 2026 - 001' });
+  const values = certificateValues(profile, settings, { issueDate: '2026-10-22' });
 
   it('uses He or She from the profile, and leaves a gap when it is not set', () => {
     expect(resolveTemplateText('{He} finished; {his} hours.', values)).toBe('[He or She] finished; [his or her] hours.');
     const she = certificateValues({ ...profile, gender: 'female' }, settings, { issueDate: '2026-10-22' });
     expect(resolveTemplateText('{He} finished; {his} hours.', she)).toBe('She finished; her hours.');
+  });
+
+  it("prints the intern's employee ID, and nothing for a guest without one", () => {
+    expect(resolveTemplateText('{employeeId}', values)).toBe('[Employee ID]');
+    expect(missingTokens('{employeeId}', values)).toEqual(['employeeId']);
+    const withId = certificateValues({ ...profile, employeeId: 'APG-2026-108' }, settings, { issueDate: '2026-10-22' });
+    expect(resolveTemplateText('{employeeId}', withId)).toBe('APG-2026-108');
+    const guest = certificateValues(null, settings, { issueDate: '2026-02-14', recipientName: 'Group 1' });
+    expect(resolveTemplateText('{employeeId}', guest)).toBe('');
+    expect(missingTokens('{employeeId}', guest)).toEqual([]);
+    const guestWithId = certificateValues(null, settings, { issueDate: '2026-02-14', recipientName: 'Ana', employeeId: 'APG-2025-007' });
+    expect(resolveTemplateText('{employeeId}', guestWithId)).toBe('APG-2025-007');
+  });
+
+  it('tidies employee IDs as typed', () => {
+    expect(normalizeEmployeeId(' apg 2026 108 ')).toBe('APG-2026-108');
+    expect(normalizeEmployeeId('APG-2026-7')).toBe('APG-2026-007');
+    expect(normalizeEmployeeId('apg2026108')).toBe('APG-2026-108');
+    expect(EMPLOYEE_ID_PATTERN.test(normalizeEmployeeId('APG-26-108'))).toBe(false);
   });
 
   it('prints a typed name for a free-hand certificate without an intern', () => {
@@ -166,5 +195,87 @@ describe('certificate layout', () => {
   it('flags text that cannot fit at the smallest size', () => {
     const field = { key: 'b', label: 'Body', source: '', x: 0, y: 0, width: 50, align: 'left' as const, font: 'f', size: 10, minSize: 9, color: '#000', maxLines: 1 };
     expect(layoutField(field, 'x'.repeat(40), measure).overflow).toBe(true);
+  });
+});
+
+describe('OJT hours', () => {
+  it('formats hours the way the attendance system does', () => {
+    expect(formatHoursMinutes(384)).toBe('384h 00m');
+    expect(formatHoursMinutes(102.5)).toBe('102h 30m');
+    expect(formatHoursMinutes(-3)).toBe('0h 00m');
+    expect(formatHoursCompact(164)).toBe('164h');
+    expect(formatHoursCompact(164.25)).toBe('164h 15m');
+    expect(hoursFromParts(7, 45)).toBe(7.75);
+  });
+
+  it('counts weekdays only', () => {
+    // Fri 2026-11-20 to Mon 2026-11-23: Friday and Monday.
+    expect(weekdaysBetween('2026-11-20', '2026-11-23')).toBe(2);
+    expect(weekdaysBetween('2026-11-23', '2026-11-20')).toBe(0);
+  });
+
+  it('works out progress, remaining hours and the pace needed', () => {
+    const progress = hoursProgress({ completedHours: 384, requiredHours: 486, startDate: '2026-06-01', endDate: '2026-06-30' }, '2026-06-29');
+    expect(progress.remaining).toBe(102);
+    expect(progress.percent).toBe(79);
+    expect(progress.done).toBe(false);
+    expect(progress.weekdaysLeft).toBe(2); // Mon 29 and Tue 30
+    expect(progress.perWeekdayNeeded).toBe(51);
+    expect(progress.calendarPercent).toBeCloseTo(96.6, 1);
+  });
+
+  it('caps at 100% and has no pace once done', () => {
+    const progress = hoursProgress({ completedHours: 500, requiredHours: 486, startDate: null, endDate: null }, '2026-06-29');
+    expect(progress.percent).toBe(100);
+    expect(progress.remaining).toBe(0);
+    expect(progress.done).toBe(true);
+    expect(progress.perWeekdayNeeded).toBeNull();
+  });
+});
+
+describe('reminder message', () => {
+  const state = (key: string, submitted: boolean, original: boolean): RequirementState => ({
+    key: key as RequirementState['key'],
+    submitted,
+    originalReceived: original,
+    variant: null,
+    file: submitted ? { id: 1, name: 'x.pdf', size: 1, mimeType: 'application/pdf', uploadedAt: '', uploadedBy: '' } as never : null,
+    status: 'missing',
+  });
+
+  it('lists only what is still missing, copy by copy', () => {
+    const requirements = [
+      state('medical_certificate', false, false),
+      state('clearance', true, false),
+      state('mou', false, true),
+      state('endorsement_letter', true, true),
+      state('resume', false, false),
+    ];
+    expect(missingItems(requirements)).toEqual([
+      'Medical Certificate: scanned copy and physical copy',
+      'NBI or Police Clearance: physical copy',
+      'Memorandum of Understanding (MOU): scanned copy',
+      'CV or Résumé: soft copy',
+    ]);
+    const message = reminderMessage({
+      profile: { firstName: 'Ana', phone: '0917', school: 'X', course: '', emergencyContactName: 'Y' },
+      requirements,
+      url: 'http://192.168.1.14:4310/submit/abc',
+      linkExpiresOn: '2026-12-07',
+    });
+    expect(message).toContain('Hi Ana!');
+    expect(message).toContain('• Your details: course');
+    expect(message).toContain('http://192.168.1.14:4310/submit/abc');
+    expect(message).toContain('December 7, 2026');
+    expect(message).toContain('hand the physical copies');
+  });
+
+  it('thanks the intern when nothing is missing', () => {
+    const requirements = REQUIREMENTS.map((def) => state(def.key, true, true));
+    const message = reminderMessage({
+      profile: { firstName: 'Ana', phone: '1', school: '1', course: '1', emergencyContactName: '1' },
+      requirements,
+    });
+    expect(message).toBe('Hi Ana! This is APG HR. Thank you, we have all your internship requirements.');
   });
 });

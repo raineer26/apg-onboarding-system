@@ -55,7 +55,7 @@ const today = todayIso();
 const INTERNS: SeedIntern[] = [
   {
     profile: {
-      firstName: 'Juan', middleName: 'Santos', lastName: 'Dela Cruz', school: 'Sample State University',
+      employeeId: 'APG-2026-101', gender: 'male', firstName: 'Juan', middleName: 'Santos', lastName: 'Dela Cruz', school: 'Sample State University',
       course: 'BS Information Technology', department: 'IT', supervisor: 'Sample Supervisor',
       requiredHours: 486, completedHours: 486, startDate: shiftDays(today, -120), endDate: shiftDays(today, -5),
       email: 'juan.delacruz@example.test', phone: '0917 000 0001', address: 'Sample Street, Sample City',
@@ -67,7 +67,7 @@ const INTERNS: SeedIntern[] = [
   },
   {
     profile: {
-      firstName: 'Maria', middleName: 'Reyes', lastName: 'Bautista', school: 'Sample College of Business',
+      employeeId: 'APG-2026-102', gender: 'female', firstName: 'Maria', middleName: 'Reyes', lastName: 'Bautista', school: 'Sample College of Business',
       course: 'BS Business Administration, Major in Marketing', department: 'Marketing', supervisor: 'Sample Supervisor',
       requiredHours: 300, completedHours: 164, startDate: shiftDays(today, -40), endDate: shiftDays(today, 35),
       email: 'maria.bautista@example.test', phone: '0917 000 0002',
@@ -79,7 +79,7 @@ const INTERNS: SeedIntern[] = [
   },
   {
     profile: {
-      firstName: 'Jose', middleName: '', lastName: 'Ramos', suffix: 'Jr.', school: 'Sample Institute of Technology',
+      employeeId: 'APG-2026-103', gender: 'male', firstName: 'Jose', middleName: '', lastName: 'Ramos', suffix: 'Jr.', school: 'Sample Institute of Technology',
       course: 'BS Computer Science', department: 'IT', requiredHours: 600, completedHours: 72,
       startDate: shiftDays(today, -10), endDate: shiftDays(today, 80), email: 'jose.ramos@example.test',
     },
@@ -88,7 +88,7 @@ const INTERNS: SeedIntern[] = [
   },
   {
     profile: {
-      firstName: 'Andrea', middleName: 'Mae', lastName: 'Villanueva', school: 'Sample State University',
+      employeeId: 'APG-2026-104', gender: 'female', firstName: 'Andrea', middleName: 'Mae', lastName: 'Villanueva', school: 'Sample State University',
       course: 'BS Accountancy', department: 'Finance', requiredHours: 400, completedHours: 0,
       startDate: shiftDays(today, 14), endDate: shiftDays(today, 90),
     },
@@ -96,7 +96,7 @@ const INTERNS: SeedIntern[] = [
   },
   {
     profile: {
-      firstName: 'Carlo', middleName: 'Miguel', lastName: 'Peñaflor', school: 'Sample College of Arts and Design',
+      employeeId: 'APG-2026-105', gender: 'male', firstName: 'Carlo', middleName: 'Miguel', lastName: 'Peñaflor', school: 'Sample College of Arts and Design',
       course: 'Bachelor of Multimedia Arts', department: 'Creatives', supervisor: 'Sample Supervisor',
       requiredHours: 240, completedHours: 198, startDate: shiftDays(today, -50), endDate: shiftDays(today, 10),
     },
@@ -105,7 +105,7 @@ const INTERNS: SeedIntern[] = [
   },
   {
     profile: {
-      firstName: 'Patricia', middleName: 'Anne', lastName: 'Gomez', school: 'Sample Institute of Technology',
+      employeeId: 'APG-2026-106', gender: 'female', firstName: 'Patricia', middleName: 'Anne', lastName: 'Gomez', school: 'Sample Institute of Technology',
       course: 'BS Industrial Engineering', department: 'Operations', requiredHours: 500, completedHours: 500,
       startDate: shiftDays(today, -200), endDate: shiftDays(today, -60),
     },

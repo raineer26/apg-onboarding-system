@@ -5,8 +5,10 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SIGNATORIES,
   type SignatoryPreset,
-  formatCertificateNumber,
+  EMPLOYEE_ID_PATTERN,
   EMPTY_PROFILE,
+  MAX_SIGNATORIES,
+  isCustomSignatoryKey,
   type InternLinkInfo,
   type InternProfile,
   type InternRecord,
@@ -23,6 +25,7 @@ import {
   formatSortName,
   internshipStatus,
   isIsoDate,
+  normalizeEmployeeId,
   requirementStatus,
 } from '@apg/shared';
 import { type Db, all, nowIso, one, run } from './db/index.ts';
@@ -46,6 +49,7 @@ const COLUMNS: Record<ProfileField, string> = {
   emergencyContactPhone: 'emergency_contact_phone',
   school: 'school',
   course: 'course',
+  employeeId: 'employee_id',
   department: 'department',
   supervisor: 'supervisor',
   requiredHours: 'required_hours',
@@ -67,6 +71,7 @@ const MAX_LENGTH: Partial<Record<ProfileField, number>> = {
   emergencyContactPhone: 40,
   school: 160,
   course: 160,
+  employeeId: 20,
   department: 100,
   supervisor: 120,
 };
@@ -84,6 +89,7 @@ export interface InternRow {
   emergency_contact_phone: string;
   school: string;
   course: string;
+  employee_id: string;
   department: string;
   supervisor: string;
   required_hours: number;
@@ -134,7 +140,11 @@ export function parseProfile(body: unknown, allowed: readonly ProfileField[]): P
     const value = input[field];
     if (field === 'requiredHours' || field === 'completedHours') result[field] = parseHours(value, field);
     else if (field === 'startDate' || field === 'endDate') result[field] = parseDate(value, field);
-    else if (field === 'gender') {
+    else if (field === 'employeeId') {
+      const id = normalizeEmployeeId(str(value, 40));
+      if (id && !EMPLOYEE_ID_PATTERN.test(id)) throw badRequest('Type the employee ID like APG-2026-108.', field);
+      result.employeeId = id;
+    } else if (field === 'gender') {
       if (value !== '' && value !== 'male' && value !== 'female' && value !== null) throw badRequest('Choose He or She.', field);
       result.gender = (value || '') as InternProfile['gender'];
     }
@@ -149,6 +159,17 @@ export function parseProfile(body: unknown, allowed: readonly ProfileField[]): P
     throw badRequest('Enter a valid email address.', 'email');
   }
   return result;
+}
+
+/** Two interns cannot share an employee ID: it is how hours from the attendance system find the right person. */
+export function checkEmployeeId(db: Db, employeeId: string | undefined, exceptInternId?: number): void {
+  if (!employeeId) return;
+  const other = one<{ id: number; first_name: string; last_name: string }>(
+    db,
+    'SELECT id, first_name, last_name FROM interns WHERE employee_id = :id AND id != :except',
+    { id: employeeId, except: exceptInternId ?? 0 },
+  );
+  if (other) throw badRequest(`${other.first_name} ${other.last_name} already has the employee ID ${employeeId}.`, 'employeeId');
 }
 
 export function checkDates(profile: Pick<InternProfile, 'startDate' | 'endDate'>): void {
@@ -327,6 +348,7 @@ export function listSummaries(db: Db): InternSummary[] {
         id: row.id,
         fullName: formatFullName(profile),
         sortName: formatSortName(profile),
+        employeeId: profile.employeeId,
         school: profile.school,
         course: profile.course,
         department: profile.department,
@@ -419,18 +441,28 @@ export function getSettings(db: Db): AppSettings {
   const settings: AppSettings = { ...DEFAULT_SETTINGS, signatories: DEFAULT_SIGNATORIES.map((item) => ({ ...item })) };
   for (const row of all<{ key: string; value: string }>(db, 'SELECT key, value FROM settings')) {
     if (row.key === 'signatories') {
-      // Keep the four signatories in their fixed set; take saved names and roles where present.
+      // Keep the four signatories in their fixed set; take saved names and roles where present. An empty name falls
+      // back to the pre-filled one (to leave someone off a certificate, untick them in the editor).
       const saved = safeJsonArray(row.value) as Partial<SignatoryPreset>[];
-      settings.signatories = DEFAULT_SIGNATORIES.map((preset) => {
+      const standard = DEFAULT_SIGNATORIES.map((preset) => {
         const found = saved.find((item) => item?.key === preset.key);
         return {
           key: preset.key,
-          name: typeof found?.name === 'string' ? found.name : preset.name,
+          name: typeof found?.name === 'string' && found.name.trim() ? found.name : preset.name,
           role: typeof found?.role === 'string' && found.role ? found.role : preset.role,
+          signatureId: typeof found?.signatureId === 'number' ? found.signatureId : null,
         };
       });
-    } else if (row.key === 'nextCertificateNumber') {
-      settings.nextCertificateNumber = Math.max(1, Number.parseInt(row.value, 10) || 1);
+      // People added in Settings come after the four standard roles, in the order they were added.
+      const added = saved
+        .filter((item) => typeof item?.key === 'string' && isCustomSignatoryKey(item.key) && typeof item.name === 'string' && item.name.trim())
+        .map((item) => ({
+          key: item.key as string,
+          name: item.name as string,
+          role: typeof item.role === 'string' ? item.role : '',
+          signatureId: typeof item.signatureId === 'number' ? item.signatureId : null,
+        }));
+      settings.signatories = [...standard, ...added].slice(0, MAX_SIGNATORIES);
     } else if (row.key in settings) {
       (settings as unknown as Record<string, string>)[row.key] = row.value;
     }
@@ -446,13 +478,6 @@ export function saveSettings(db: Db, changes: Partial<AppSettings>): void {
       { key, value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? '') },
     );
   }
-}
-
-/** Hands out the next certificate number ("APG - 2026 - 113") and moves the counter on. */
-export function takeCertificateNumber(db: Db, year: string): string {
-  const settings = getSettings(db);
-  saveSettings(db, { nextCertificateNumber: settings.nextCertificateNumber + 1 });
-  return formatCertificateNumber(settings.certificatePrefix, year, settings.nextCertificateNumber);
 }
 
 export function safeJsonArray(text: string): unknown[] {

@@ -1,10 +1,10 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Request, RequestHandler, Response } from 'express';
-import type { HrUser } from '@apg/shared';
+import type { HrRole, HrUser } from '@apg/shared';
 import { SESSION_HOURS } from './config.ts';
 import { type Db, nowIso, one, run } from './db/index.ts';
-import { HttpError, setUser } from './http.ts';
+import { HttpError, currentUser, setUser } from './http.ts';
 
 const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: number, options: object) => Promise<Buffer>;
 
@@ -42,10 +42,11 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-interface UserRow {
+export interface UserRow {
   id: number;
   name: string;
   email: string;
+  role: string;
   active: number;
   created_at: string;
   last_login_at: string | null;
@@ -56,6 +57,7 @@ export function toHrUser(row: UserRow): HrUser {
     id: row.id,
     name: row.name,
     email: row.email,
+    role: row.role === 'staff' ? 'staff' : 'admin',
     active: row.active === 1,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
@@ -109,12 +111,32 @@ export function sessionUser(db: Db, req: Request): HrUser | null {
   if (!token) return null;
   const row = one<UserRow>(
     db,
-    `SELECT u.id, u.name, u.email, u.active, u.created_at, u.last_login_at
+    `SELECT u.id, u.name, u.email, u.role, u.active, u.created_at, u.last_login_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = :hash AND s.expires_at > :now AND u.active = 1`,
     { hash: sha256(token), now: nowIso() },
   );
   return row ? toHrUser(row) : null;
+}
+
+/** When the request's sign-in ends, or null when it is not signed in. */
+export function sessionExpiry(db: Db, req: Request): string | null {
+  const token = readCookie(req, SESSION_COOKIE);
+  if (!token) return null;
+  const row = one<{ expires_at: string }>(db, 'SELECT expires_at FROM sessions WHERE token_hash = :hash AND expires_at > :now', {
+    hash: sha256(token),
+    now: nowIso(),
+  });
+  return row?.expires_at ?? null;
+}
+
+/** Restarts the sign-in's clock ("Stay signed in"). Returns the new end time, or null if it already ended. */
+export function extendSession(db: Db, req: Request): { token: string; expiresAt: Date } | null {
+  const token = readCookie(req, SESSION_COOKIE);
+  if (!token || !sessionExpiry(db, req)) return null;
+  const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600_000);
+  run(db, 'UPDATE sessions SET expires_at = :expires WHERE token_hash = :hash', { expires: expiresAt.toISOString(), hash: sha256(token) });
+  return { token, expiresAt };
 }
 
 export function setSessionCookie(res: Response, token: string, expiresAt: Date, secure: boolean): void {
@@ -141,6 +163,20 @@ export function requireHr(db: Db): RequestHandler {
     setUser(req, user);
     next();
   };
+}
+
+/** For Settings, accounts, backups and deleting records. Runs after requireHr. */
+export const requireAdmin: RequestHandler = (req, _res, next) => {
+  if (currentUser(req).role !== 'admin') {
+    next(new HttpError(403, 'Only an admin can do this. Ask an HR admin.'));
+    return;
+  }
+  next();
+};
+
+export function parseRole(value: unknown): HrRole {
+  if (value !== 'admin' && value !== 'staff') throw new HttpError(400, 'Choose Admin or Staff.', 'role');
+  return value;
 }
 
 /**

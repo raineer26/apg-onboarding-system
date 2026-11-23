@@ -8,6 +8,7 @@ import {
   isIssuedDocumentKey,
   isRequirementKey,
   formatDateShort,
+  formatHoursMinutes,
 } from '@apg/shared';
 import {
   deleteIntern,
@@ -16,12 +17,14 @@ import {
   storeIssuedDocument,
   storeRequirementFile,
 } from '../actions.ts';
+import { requireAdmin } from '../auth.ts';
 import { LINK_DEFAULT_DAYS, LINK_MAX_DAYS } from '../config.ts';
 import { type AppContext, upload } from '../context.ts';
 import { nowIso, run } from '../db/index.ts';
 import { badRequest, currentUser, handle, idParam, notFound } from '../http.ts';
 import {
   checkDates,
+  checkEmployeeId,
   createLink,
   ensureRequirementRow,
   getInternRow,
@@ -68,6 +71,7 @@ export function internRoutes(ctx: AppContext): Router {
       if (!profile.firstName) throw badRequest('Enter the first name.', 'firstName');
       if (!profile.lastName) throw badRequest('Enter the last name.', 'lastName');
       checkDates(profile);
+      checkEmployeeId(db, profile.employeeId);
       const id = insertIntern(db, profile);
       logActivity(db, id, user.name, 'Created the intern record');
       res.status(201).json(loadRecord(db, id));
@@ -89,11 +93,19 @@ export function internRoutes(ctx: AppContext): Router {
       const before = rowToProfile(getInternRow(db, id));
       const changes = parseProfile(req.body, ALL_FIELDS);
       checkDates({ ...before, ...changes });
+      checkEmployeeId(db, changes.employeeId, id);
       const changed = (Object.keys(changes) as ProfileField[]).filter((field) => changes[field] !== before[field]);
       if (changed.length > 0) {
         updateIntern(db, id, changes);
         const names = changed.map((field) => PROFILE_FIELD_LABELS[field].toLowerCase());
-        logActivity(db, id, user.name, `Updated ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`);
+        logActivity(
+          db,
+          id,
+          user.name,
+          changed.length === 1 && changed[0] === 'completedHours'
+            ? `Set hours rendered to ${formatHoursMinutes(changes.completedHours ?? 0)} (was ${formatHoursMinutes(before.completedHours)})`
+            : `Updated ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`,
+        );
       }
       const archived = (req.body as { archived?: unknown }).archived;
       if (typeof archived === 'boolean') {
@@ -113,6 +125,7 @@ export function internRoutes(ctx: AppContext): Router {
 
   router.delete(
     '/interns/:id',
+    requireAdmin,
     handle((req, res) => {
       const user = currentUser(req);
       const id = idParam(req);
@@ -203,8 +216,8 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       getInternRow(db, id);
-      removeRequirementFile(ctx, id, requirementKeyParam(req.params.key), user.name);
-      res.json(loadRecord(db, id));
+      const undoId = removeRequirementFile(ctx, id, requirementKeyParam(req.params.key), user.name);
+      res.json({ ...loadRecord(db, id), undoId });
     }),
   );
 
@@ -228,8 +241,8 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       getInternRow(db, id);
-      removeIssuedDocument(ctx, id, documentKeyParam(req.params.key), user.name);
-      res.json(loadRecord(db, id));
+      const undoId = removeIssuedDocument(ctx, id, documentKeyParam(req.params.key), user.name);
+      res.json({ ...loadRecord(db, id), undoId });
     }),
   );
 

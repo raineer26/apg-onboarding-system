@@ -1,8 +1,9 @@
-import { Award, LogOut, RefreshCw, Settings, Users } from 'lucide-react';
+import { Award, LogOut, RefreshCw, Settings, Type, Users } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   type CertificateStatus,
   type InternshipStatus,
+  type Overview,
   type RequirementStatus,
   CERTIFICATE_STATUS_LABEL,
   INTERNSHIP_STATUS_LABEL,
@@ -10,7 +11,9 @@ import {
   OFFICE_TIME_ZONE,
 } from '@apg/shared';
 import logo from '../assets/logo-phoenix.png';
-import { errorMessage } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
+import { BackLink } from './BackLink.tsx';
+import { HelpButton } from './Guide.tsx';
 import { Link, useRouter } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -19,10 +22,30 @@ import { useSession } from '../session.tsx';
 // ---------------------------------------------------------------------------------------------------------------
 
 const SECTIONS = [
-  { to: '/', label: 'Interns', icon: Users, match: (path: string) => path === '/' || path.startsWith('/interns') },
-  { to: '/certificates', label: 'Certificates', icon: Award, match: (path: string) => path.startsWith('/certificates') },
-  { to: '/settings', label: 'Settings', icon: Settings, match: (path: string) => path.startsWith('/settings') },
+  { to: '/', label: 'Interns', icon: Users, match: (path: string) => path === '/' || path.startsWith('/interns'), count: () => 0, countLabel: '' },
+  {
+    to: '/certificates',
+    label: 'Certificates',
+    icon: Award,
+    match: (path: string) => path.startsWith('/certificates'),
+    count: (overview: Overview) => overview.certificateDrafts,
+    countLabel: 'drafts not saved yet',
+  },
+  { to: '/settings', label: 'Settings', icon: Settings, match: (path: string) => path.startsWith('/settings'), count: () => 0, countLabel: '' },
 ];
+
+/** Counts next to the section names, refreshed on every page change. */
+function useOverview(path: string): Overview | null {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Overview>('/overview', { signal: controller.signal })
+      .then(setOverview)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [path]);
+  return overview;
+}
 
 /** Tabs that are links, with the gold thumb sliding to the current one. */
 function SectionTabs() {
@@ -30,6 +53,7 @@ function SectionTabs() {
   const barRef = useRef<HTMLElement>(null);
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
   const activeIndex = SECTIONS.findIndex((section) => section.match(path));
+  const overview = useOverview(path);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -40,20 +64,69 @@ function SectionTabs() {
     window.addEventListener('resize', measure);
     document.fonts?.ready.then(measure).catch(() => {});
     return () => window.removeEventListener('resize', measure);
-  }, [activeIndex]);
+  }, [activeIndex, overview]);
 
   return (
     <nav className="tabs" aria-label="Sections" ref={barRef}>
       {thumb ? (
         <span className="tabs-thumb" style={{ width: thumb.width, transform: `translateX(${thumb.x}px)` }} aria-hidden />
       ) : null}
-      {SECTIONS.map((section, index) => (
-        <Link key={section.to} to={section.to} aria-current={index === activeIndex ? 'page' : undefined}>
-          <section.icon aria-hidden />
-          {section.label}
-        </Link>
-      ))}
+      {SECTIONS.map((section, index) => {
+        const count = overview ? section.count(overview) : 0;
+        return (
+          <Link key={section.to} to={section.to} aria-current={index === activeIndex ? 'page' : undefined}>
+            <section.icon aria-hidden />
+            {section.label}
+            {count ? (
+              <span className="nav-count tabular" title={`${count} ${section.countLabel}`}>
+                {count}
+                <span className="visually-hidden"> {section.countLabel}</span>
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
     </nav>
+  );
+}
+
+const TEXT_SIZE_KEY = 'apg:text-size';
+
+/** Applies the larger-text choice saved on this device. Called once before the first render. */
+export function applySavedTextSize(): void {
+  try {
+    if (localStorage.getItem(TEXT_SIZE_KEY) === 'large') document.documentElement.dataset.textSize = 'large';
+  } catch {
+    // Storage blocked: normal size.
+  }
+}
+
+/** "Larger text" switch, remembered on this device only. */
+function TextSizeToggle() {
+  const [large, setLarge] = useState(() => document.documentElement.dataset.textSize === 'large');
+  return (
+    <button
+      type="button"
+      className={`text-size-toggle${large ? ' is-on' : ''}`}
+      aria-pressed={large}
+      title={large ? 'Back to normal text size' : 'Make the text larger'}
+      onClick={() => {
+        const next = !large;
+        setLarge(next);
+        if (next) document.documentElement.dataset.textSize = 'large';
+        else delete document.documentElement.dataset.textSize;
+        try {
+          if (next) localStorage.setItem(TEXT_SIZE_KEY, 'large');
+          else localStorage.removeItem(TEXT_SIZE_KEY);
+        } catch {
+          // Storage blocked: the choice lasts until the page is reloaded.
+        }
+        window.dispatchEvent(new Event('resize'));
+      }}
+    >
+      <Type aria-hidden />
+      Larger text
+    </button>
   );
 }
 
@@ -71,6 +144,8 @@ export function Brand({ sub = 'Internship Records' }: { sub?: string }) {
 
 interface ShellProps {
   kicker?: string;
+  /** A "Back" link above the title for inner pages; allback is used when the page was opened directly. */
+  back?: { fallback: string; label: string };
   title: ReactNode;
   description?: ReactNode;
   toolbar?: ReactNode;
@@ -78,7 +153,7 @@ interface ShellProps {
   children: ReactNode;
 }
 
-export function Shell({ kicker = 'Intern records', title, description, toolbar, toolbarNote, children }: ShellProps) {
+export function Shell({ kicker = 'Intern records', back, title, description, toolbar, toolbarNote, children }: ShellProps) {
   const { user, signOut } = useSession();
   useEffect(() => {
     const text = typeof title === 'string' ? title : '';
@@ -92,11 +167,14 @@ export function Shell({ kicker = 'Intern records', title, description, toolbar, 
             <img src={logo} alt="" />
             <span className="brand-name">ALPHA PREMIER</span>
           </Link>
+          {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
           <p className="kicker">{kicker}</p>
           <h1>{title}</h1>
           {description ? <p className="description">{description}</p> : null}
         </div>
         <div className="header-links">
+          <HelpButton />
+          <TextSizeToggle />
           <span className="header-user" title={user.email}>
             {user.name}
           </span>
