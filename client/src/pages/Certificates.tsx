@@ -9,12 +9,15 @@ import {
   certificateKindInfo,
   formatDateShort,
   formatHoursCompact,
+  hoursProgress,
   isCertificateKind,
+  shownEndText,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
+import { InternMeta } from '../components/InternMeta.tsx';
 import {
   CertificateStatusText,
   InternshipStatusText,
@@ -181,7 +184,7 @@ export function CertificatesPage() {
 
   const visibleCompletion = useMemo(() => {
     return completionRows
-      .filter((row) => matchesQuery(`${row.intern.fullName} ${row.intern.school} ${row.intern.course}`, filters.q))
+      .filter((row) => matchesQuery(`${row.intern.fullName} ${row.intern.employeeId} ${row.intern.department} ${row.intern.school} ${row.intern.course}`, filters.q))
       .filter((row) => {
         switch (filters.status) {
           case 'ready':
@@ -198,7 +201,8 @@ export function CertificatesPage() {
       })
       .sort((a, b) => {
         const rank = (row: CompletionRow) => (row.intern.internshipStatus === 'finished' ? 0 : row.intern.internshipStatus === 'ongoing' ? 1 : 2);
-        return rank(a) - rank(b) || (a.intern.endDate ?? '9999').localeCompare(b.intern.endDate ?? '9999') || a.intern.sortName.localeCompare(b.intern.sortName);
+        const end = (row: CompletionRow) => hoursProgress(row.intern).shownEnd ?? '9999';
+        return rank(a) - rank(b) || end(a).localeCompare(end(b)) || a.intern.sortName.localeCompare(b.intern.sortName);
       });
   }, [completionRows, filters]);
 
@@ -364,7 +368,7 @@ export function CertificatesPage() {
           <label className="search">
             <span className="visually-hidden">Search certificates</span>
             <Search aria-hidden />
-            <input className="input" type="search" placeholder="Search intern name or school…" value={filters.q} onChange={(event) => update({ q: event.target.value })} />
+            <input className="input" type="search" placeholder="Search a name, employee ID or school…" value={filters.q} onChange={(event) => update({ q: event.target.value })} />
           </label>
           {/* Counts that double as the status filter: press one to show only those, press it again to show all. */}
           <ul className="attention-chips" aria-label="Show by status">
@@ -458,13 +462,13 @@ export function CertificatesPage() {
                   </td>
                   <td className="cell-name">
                     <Link to={`/interns/${row.intern.id}`}>{row.intern.fullName}</Link>
-                    <span className="cell-sub">{row.intern.school || 'School not set'}</span>
+                    <InternMeta intern={row.intern} />
                   </td>
                   <td data-label="Internship">
                     <InternshipStatusText status={row.intern.internshipStatus} />
                     {/* "No dates yet" already says there is no end date. */}
-                    {row.intern.endDate ? (
-                      <span className="cell-sub tabular nowrap">Ends {formatDateShort(row.intern.endDate)}</span>
+                    {shownEndText(row.intern) ? (
+                      <span className="cell-sub tabular nowrap">Ends {shownEndText(row.intern)}</span>
                     ) : row.intern.internshipStatus === 'not_scheduled' ? null : (
                       <span className="cell-sub tabular nowrap">No end date</span>
                     )}
@@ -475,15 +479,14 @@ export function CertificatesPage() {
                   </td>
                   <td data-label="Certificate">
                     <CertificateStatusText status={row.status} />
-                    <span className="cell-sub">
-                      {row.certificate?.file
-                        ? `Issued ${formatTimestampDate(row.certificate.file.uploadedAt)}`
-                        : row.certificate
-                          ? `Edited ${formatTimestampDate(row.certificate.updatedAt)}`
-                          : row.intern.internshipStatus === 'finished'
-                            ? 'Ready to prepare'
-                            : '—'}
-                    </span>
+                    {/* Under the status: when it was issued or edited, or that it is ready; nothing for one not started yet. */}
+                    {row.certificate?.file ? (
+                      <span className="cell-sub">Issued {formatTimestampDate(row.certificate.file.uploadedAt)}</span>
+                    ) : row.certificate ? (
+                      <span className="cell-sub">Edited {formatTimestampDate(row.certificate.updatedAt)}</span>
+                    ) : row.intern.internshipStatus === 'finished' ? (
+                      <span className="cell-sub">Ready to prepare</span>
+                    ) : null}
                   </td>
                   <td className="col-actions">
                     <div className="row-actions">

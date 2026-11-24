@@ -3,7 +3,6 @@ import {
   Award,
   Briefcase,
   CalendarRange,
-  ChevronDown,
   Eye,
   FileBadge,
   FileText,
@@ -13,17 +12,24 @@ import {
   Handshake,
   HeartPulse,
   History,
+  IdCard,
   Link2,
   Mail,
+  MapPin,
   Pencil,
+  Phone,
+  PhoneCall,
   Plus,
   Printer,
+  RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Timer,
   Trash2,
   Upload,
+  UserRound,
 } from 'lucide-react';
-import { type DragEvent, type ReactNode, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
   ACCEPT_DESCRIPTION,
@@ -45,7 +51,9 @@ import {
   formatHoursCompact,
   formatHoursMinutes,
   hoursProgress,
+  shownEndText,
 } from '@apg/shared';
+import logo from '../assets/logo-phoenix.png';
 import { api, errorMessage } from '../api.ts';
 import { ApgIdCard } from '../components/ApgIdCard.tsx';
 import { ConfirmDialog } from '../components/Dialog.tsx';
@@ -71,7 +79,7 @@ import { MultiUploadDialog } from './MultiUploadDialog.tsx';
 import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
 import { HistoryDialog, LinkDialog } from './RecordDialogs.tsx';
-import { SchoolContactLines, SchoolDialog } from './Schools.tsx';
+import { SchoolDialog } from './Schools.tsx';
 
 const TAB_DEFAULTS = { tab: 'requirements' };
 type RecordTab = 'requirements' | 'hours' | 'documents';
@@ -296,7 +304,7 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
             </label>
           </div>
         ) : (
-          <div className="copy-slot is-na" title="The CV needs no paper copy">
+          <div className="copy-slot is-na" title="This item needs no paper copy">
             No paper copy
           </div>
         )}
@@ -353,7 +361,7 @@ function RequirementsPanel({ record, onRecord, onView }: Omit<RowProps, 'def' | 
         </h2>
         <HelpTip label="How the checklist works" align="end">
           Tick <strong>Scan</strong> when the scanned copy is in and <strong>Paper</strong> when the signed paper is in the HR
-          cabinet (the CV needs no paper copy). Hover the eye to see the file's name; press it to preview the file.
+          cabinet. Hover the eye to see the file's name; press it to preview the file.
           <br />
           <br />
           Drop a file on a card to upload it there, or drop several anywhere on the checklist: each is matched to a
@@ -565,15 +573,6 @@ function DocumentsPanel({
 // Profile
 // ---------------------------------------------------------------------------------------------------------------
 
-function Item({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
-  return (
-    <div className={wide ? 'wide' : undefined}>
-      <dt>{label}</dt>
-      <dd className={value ? undefined : 'is-empty'}>{value || '—'}</dd>
-    </div>
-  );
-}
-
 /**
  * What the ID card does not show: school and course, OJT hours (completed of required, opens the OJT hours tab) and
  * the internship dates with where it stands.
@@ -616,7 +615,7 @@ function InternshipStrip({ record, onHours }: { record: InternRecord; onHours: (
         {/* With no dates at all, the status ("No dates yet") already says it. */}
         {p.startDate || p.endDate ? (
           <strong className="strip-value tabular">
-            {p.startDate ? formatDateShort(p.startDate) : 'No start date'} – {p.endDate ? formatDateShort(p.endDate) : 'no end date'}
+            {p.startDate ? formatDateShort(p.startDate) : 'No start date'} – {shownEndText(p) ?? 'no end date'}
           </strong>
         ) : null}
         <InternshipStatusText status={record.internshipStatus} />
@@ -625,78 +624,155 @@ function InternshipStrip({ record, onHours }: { record: InternRecord; onHours: (
   );
 }
 
-/** The intern's school coordinator from the school directory, or a button to add the school to it. */
-function SchoolCoordinator({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const school = record.school;
-  if (!record.profile.school.trim()) return null;
-  const hasContact = school && (school.coordinator || school.email || school.phone || school.address);
+const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+const dash = <span className="is-empty">—</span>;
+
+function BackRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
-    <div className="wide school-coordinator">
-      <dt>
-        OJT coordinator
-        <button type="button" className="btn btn-text btn-small" onClick={() => setEditing(true)}>
-          {school ? (hasContact ? 'Edit' : 'Add details') : 'Add to directory'}
-        </button>
-      </dt>
-      <dd>
-        {hasContact ? <SchoolContactLines school={school} /> : <span className="is-empty">{school ? 'No details yet' : 'Not in the school directory'}</span>}
-      </dd>
-      {editing ? (
-        <SchoolDialog
-          school={school ?? undefined}
-          defaultName={record.profile.school.trim()}
-          onSaved={() => {
-            setEditing(false);
-            onChanged();
-          }}
-          onClose={() => setEditing(false)}
-        />
-      ) : null}
-    </div>
+    <li>
+      <span className="id-back-icon" aria-hidden>
+        {icon}
+      </span>
+      <span className="id-back-text">
+        <span className="id-back-label">{label}</span>
+        <span className="id-back-value">{children}</span>
+      </span>
+    </li>
   );
 }
 
-const DETAILS_KEY = 'apg:record-details-open';
-
-/** Everything not on the ID card (contact details, supervisor, pronouns, school coordinator), folded by default. */
-function MoreDetails({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
+/**
+ * The intern's APG ID. The front is the picture of the printed card (from the attendance system), or a drawn one
+ * until there is a picture; clicking it turns the card over to the back, which holds the contact details in the
+ * style of the printed card's back.
+ */
+function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
   const p = record.profile;
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(DETAILS_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [flipped, setFlipped] = useState(false);
+  const [editingSchool, setEditingSchool] = useState(false);
+  const frontRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLDivElement>(null);
+  const turnedByUser = useRef(false);
+
+  // Only the face that shows can be reached with the keyboard; after turning it, focus follows to that face.
+  useEffect(() => {
+    frontRef.current?.toggleAttribute('inert', flipped);
+    backRef.current?.toggleAttribute('inert', !flipped);
+    if (!turnedByUser.current) return;
+    (flipped ? backRef.current?.querySelector<HTMLElement>('.id-turn') : frontRef.current)?.focus({ preventScroll: true });
+  }, [flipped]);
+
+  const turn = (next: boolean) => {
+    turnedByUser.current = true;
+    setFlipped(next);
+  };
+
+  const name = [p.firstName, p.lastName, p.suffix].map((part) => part.trim()).filter(Boolean).join(' ');
+  const school = record.school;
+  const coordinator = school ? [school.coordinator, school.phone || school.email].filter(Boolean).join(' · ') : '';
+  const emergency = [p.emergencyContactName, p.emergencyContactPhone].map((part) => part.trim()).filter(Boolean).join(' · ');
+
   return (
-    <details
-      className="more-details"
-      open={open}
-      onToggle={(event) => {
-        const next = (event.currentTarget as HTMLDetailsElement).open;
-        setOpen(next);
-        try {
-          localStorage.setItem(DETAILS_KEY, next ? '1' : '0');
-        } catch {
-          // Storage blocked: it stays as chosen for this visit.
-        }
-      }}
-    >
-      <summary>
-        Contact and other details
-        <ChevronDown aria-hidden />
-      </summary>
-      <dl className="profile-list">
-        <Item label="Email" value={p.email} wide />
-        <Item label="Mobile" value={p.phone} />
-        <Item label="Supervisor" value={p.supervisor} />
-        <Item label="Address" value={p.address} wide />
-        <Item label="Emergency contact" value={[p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')} wide />
-        <Item label="Pronouns on certificates" value={p.gender === 'male' ? 'He / his' : p.gender === 'female' ? 'She / her' : ''} wide />
-        <SchoolCoordinator record={record} onChanged={onChanged} />
-      </dl>
-    </details>
+    <div className={`id-flip${flipped ? ' is-flipped' : ''}${record.archived ? ' is-archived' : ''}`}>
+      <div className="id-flip-inner">
+        <button
+          ref={frontRef}
+          type="button"
+          className="id-face id-front"
+          onClick={() => turn(true)}
+          aria-label={`${name}'s ID. Turn it over to see the contact details.`}
+          title="Turn the ID over for the contact details"
+        >
+          {record.idCard ? <img src={`/api/files/${record.idCard.id}`} alt="" draggable={false} /> : <ApgIdCard profile={p} />}
+          {record.archived ? <span className="apg-id-stamp">Archived</span> : null}
+          <span className="id-turn-badge" aria-hidden>
+            <RefreshCw />
+          </span>
+        </button>
+
+        <div
+          ref={backRef}
+          className="id-face id-back"
+          onClick={(event) => {
+            if (!(event.target as HTMLElement).closest('a, button')) turn(false);
+          }}
+        >
+          <svg className="id-back-art" viewBox="0 0 638 1004" preserveAspectRatio="xMaxYMin slice" aria-hidden>
+            <defs>
+              <linearGradient id="idBackSteel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#f2f2f2" />
+                <stop offset=".45" stopColor="#9a9a9a" />
+                <stop offset="1" stopColor="#3b3b3b" />
+              </linearGradient>
+              <linearGradient id="idBackGold" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stopColor="#8a6620" />
+                <stop offset=".5" stopColor="#f2d989" />
+                <stop offset="1" stopColor="#a67c2e" />
+              </linearGradient>
+            </defs>
+            {/* Kept to the top right corner, so long emails and addresses never run under it. */}
+            <polygon points="440,0 638,0 638,190" fill="#262626" />
+            <polygon points="592,8 690,106 592,204 494,106" fill="url(#idBackSteel)" opacity=".9" />
+            <rect x="500" y="72" width="150" height="6" fill="url(#idBackGold)" />
+            <rect x="500" y="142" width="150" height="4" fill="url(#idBackGold)" />
+            <polyline points="392,0 520,128" stroke="#d8b65a" strokeWidth="3" fill="none" />
+            <polyline points="372,0 510,138" stroke="#d8b65a" strokeWidth="2" fill="none" />
+          </svg>
+
+          <h2 className="id-back-title">Contact details</h2>
+          <ul className="id-back-list">
+            <BackRow icon={<Phone />} label="Mobile">
+              {p.phone.trim() ? <a href={telHref(p.phone)}>{p.phone}</a> : dash}
+            </BackRow>
+            <BackRow icon={<Mail />} label="Email">
+              {p.email.trim() ? <a href={`mailto:${p.email}`}>{p.email}</a> : dash}
+            </BackRow>
+            <BackRow icon={<MapPin />} label="Address">
+              {p.address.trim() ? <span className="id-back-clamp" title={p.address}>{p.address}</span> : dash}
+            </BackRow>
+            <BackRow icon={<PhoneCall />} label="Emergency contact">
+              {emergency || dash}
+            </BackRow>
+            <BackRow icon={<UserRound />} label="Supervisor">
+              {p.supervisor.trim() || dash}
+            </BackRow>
+            <BackRow icon={<GraduationCap />} label="OJT coordinator">
+              {coordinator || <span className="is-empty">{p.school.trim() ? (school ? 'No details yet' : 'School not in the directory') : '—'}</span>}
+              {p.school.trim() ? (
+                <button type="button" className="id-back-link" onClick={() => setEditingSchool(true)}>
+                  {school ? 'Edit' : 'Add'}
+                </button>
+              ) : null}
+            </BackRow>
+            <BackRow icon={<FileBadge />} label="On certificates">
+              {p.gender === 'male' ? 'He / his' : p.gender === 'female' ? 'She / her' : dash}
+            </BackRow>
+          </ul>
+
+          <div className="id-back-foot">
+            <span className="id-back-who">
+              <strong>{name}</strong>
+              <span className="tabular">{p.employeeId ? `Employee no: ${p.employeeId}` : 'No employee ID yet'}</span>
+            </span>
+            <img src={logo} alt="" className="id-back-logo" />
+          </div>
+          <button type="button" className="id-turn" onClick={() => turn(false)} aria-label="Turn the ID back to the front" title="Turn back to the front">
+            <RotateCcw aria-hidden />
+          </button>
+        </div>
+      </div>
+      {editingSchool ? (
+        <SchoolDialog
+          school={school ?? undefined}
+          defaultName={p.school.trim()}
+          onSaved={() => {
+            setEditingSchool(false);
+            onChanged();
+          }}
+          onClose={() => setEditingSchool(false)}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -713,6 +789,29 @@ export function InternRecordPage({ internId }: { internId: number }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { user } = useSession();
   const toast = useToast();
+  const idPictureRef = useRef<HTMLInputElement>(null);
+
+  // The picture of the printed ID: for interns the attendance system has no picture of (or a newer card).
+  async function uploadIdPicture(internId: number, file: File) {
+    if (file.size > MAX_UPLOAD_BYTES) return toast('That picture is larger than 15 MB.', 'error');
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      setData(await api<InternRecord>(`/interns/${internId}/id-card`, { method: 'PUT', form }));
+      toast('ID picture saved.');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
+
+  async function removeIdPicture(internId: number) {
+    try {
+      setData(await api<InternRecord>(`/interns/${internId}/id-card`, { method: 'DELETE' }));
+      toast('ID picture removed. The drawn ID shows instead.');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
 
   // Archiving is easy to reverse, so it happens at once with Undo in the message.
   async function toggleArchive(record: InternRecord) {
@@ -769,6 +868,15 @@ export function InternRecordPage({ internId }: { internId: number }) {
                 onSelect: () => window.open(`/interns/${record.id}/print`, '_blank', 'noopener'),
               },
               {
+                label: record.idCard ? 'Change ID picture' : 'Upload ID picture',
+                icon: <IdCard aria-hidden />,
+                hint: 'A photo or scan of the printed ID (JPG, PNG or WebP)',
+                onSelect: () => idPictureRef.current?.click(),
+              },
+              ...(record.idCard
+                ? [{ label: 'Remove ID picture', icon: <IdCard aria-hidden />, hint: 'Show the drawn ID instead', onSelect: () => void removeIdPicture(record.id) }]
+                : []),
+              {
                 label: record.archived ? 'Restore from archive' : 'Archive',
                 icon: <Archive aria-hidden />,
                 hint: record.archived ? 'Back on the list of current interns' : 'Hide from the list; nothing is deleted',
@@ -783,13 +891,23 @@ export function InternRecordPage({ internId }: { internId: number }) {
             <Pencil aria-hidden />
             Edit profile
           </button>
+          <input
+            ref={idPictureRef}
+            type="file"
+            hidden
+            accept={ACCEPT_ATTRIBUTE.photo}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void uploadIdPicture(record.id, file);
+            }}
+          />
         </>
       }
     >
       <div className="record-grid">
         <div className="record-side">
-          <ApgIdCard profile={record.profile} archived={record.archived} />
-          <MoreDetails record={record} onChanged={reload} />
+          <IdFlip record={record} onChanged={reload} />
         </div>
         <div className="record-main">
           <InternshipStrip record={record} onHours={() => setTab({ tab: 'hours' })} />

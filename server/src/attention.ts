@@ -82,13 +82,20 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
         return { id: intern.id, name: intern.fullName, note: `${Math.round(progress.percent!)}% of hours, ${Math.round(progress.calendarPercent!)}% of the time` };
       }),
   );
+  // Ending soon: by the fixed end date, or else by the estimate from the intern's own pace.
+  const ending = interns
+    .filter((intern) => intern.internshipStatus === 'ongoing')
+    .map((intern) => ({ intern, progress: hoursProgress(intern, today) }))
+    .filter(({ progress }) => progress.shownEnd && progress.shownEnd <= addDays(today, 30))
+    .sort((a, b) => a.progress.shownEnd!.localeCompare(b.progress.shownEnd!));
   push(
     'ending',
     'info',
-    interns
-      .filter((intern) => intern.internshipStatus === 'ongoing' && intern.endDate && intern.endDate <= addDays(today, 30))
-      .sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? ''))
-      .map((intern) => ({ id: intern.id, name: intern.fullName, note: `Ends ${formatDateShort(intern.endDate!)}` })),
+    ending.map(({ intern, progress }) => ({
+      id: intern.id,
+      name: intern.fullName,
+      note: `Ends ${formatDateShort(progress.shownEnd!)}${progress.endIsEstimate ? ' (est.)' : ''}`,
+    })),
   );
   return items;
 }

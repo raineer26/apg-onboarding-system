@@ -233,6 +233,32 @@ export interface InternRecord {
   certificates: CertificateSummary[];
   /** The intern's school from the school directory (matched by name), or null when it is not in the directory. */
   school: (SchoolContact & { id: number; name: string }) | null;
+  /** The picture of the front of the intern's printed company ID (from the attendance system), if there is one. */
+  idCard: FileInfo | null;
+}
+
+/** One person from an attendance system backup, and what importing them would do here. */
+export interface AttendanceImportRow {
+  employeeId: string;
+  name: string;
+  role: string;
+  /** Hours rendered, worked out from the attendance log (8:00 to 17:00, less the 12:00–13:00 lunch, at most 8 a day). */
+  hours: number;
+  days: number;
+  firstDay: string | null;
+  hasIdCard: boolean;
+  /** create: new record; update: the record with this employee ID; clash: that ID belongs to someone else here. */
+  action: 'create' | 'update' | 'clash';
+  internId: number | null;
+  /** For a clash, the name on the record that already has the ID. */
+  existingName: string | null;
+}
+
+export interface AttendanceImportReport {
+  rows: AttendanceImportRow[];
+  /** People in the backup without an APG employee ID (e.g. an admin card), left out. */
+  skipped: number;
+  applied: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

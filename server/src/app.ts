@@ -9,6 +9,7 @@ import type { AppContext } from './context.ts';
 import { openDatabase } from './db/index.ts';
 import { errorHandler } from './http.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { attendanceRoutes } from './routes/attendance.ts';
 import { authRoutes } from './routes/auth.ts';
 import { certificateRoutes } from './routes/certificates.ts';
 import { internRoutes } from './routes/interns.ts';
@@ -69,6 +70,7 @@ export function createApp(ctx: AppContext): express.Express {
   api.use(certificateRoutes(ctx));
   api.use(adminRoutes(ctx));
   api.use(schoolRoutes(ctx));
+  api.use(attendanceRoutes(ctx));
   api.use(systemRoutes(ctx));
   api.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });

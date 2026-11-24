@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   Download,
-  GraduationCap,
   Plus,
   Search,
   SlidersHorizontal,
@@ -21,10 +20,12 @@ import {
   formatHoursCompact,
   hoursProgress,
   monthName,
+  shownEndText,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
 import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
+import { InternMeta } from '../components/InternMeta.tsx';
 import { AttentionPanel } from './AttentionPanel.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
@@ -89,8 +90,10 @@ function addDays(iso: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Ending within 30 days, by the fixed end date or else the estimate from the intern's pace. */
 function endingSoon(intern: InternSummary, today: string): boolean {
-  return intern.internshipStatus === 'ongoing' && !!intern.endDate && intern.endDate <= addDays(today, 30);
+  const end = hoursProgress(intern, today).shownEnd;
+  return intern.internshipStatus === 'ongoing' && !!end && end <= addDays(today, 30);
 }
 
 function matches(intern: InternSummary, f: Filters, today: string): boolean {
@@ -126,7 +129,7 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
 const SORTS: Record<string, (a: InternSummary, b: InternSummary) => number> = {
   name: (a, b) => a.sortName.localeCompare(b.sortName),
   start: (a, b) => (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
-  end: (a, b) => (a.endDate ?? '9999').localeCompare(b.endDate ?? '9999'),
+  end: (a, b) => (hoursProgress(a).shownEnd ?? '9999').localeCompare(hoursProgress(b).shownEnd ?? '9999'),
   hours: (a, b) => ratio(a.completedHours, a.requiredHours) - ratio(b.completedHours, b.requiredHours),
   requirements: (a, b) => a.requirementsComplete - b.requirementsComplete,
   updated: (a, b) => a.updatedAt.localeCompare(b.updatedAt),
@@ -252,7 +255,7 @@ function exportCsv(rows: InternSummary[]) {
   ];
   const lines = rows.map((intern) => [
     intern.fullName, intern.employeeId, intern.school, intern.course, intern.department, intern.supervisor, intern.startDate ?? '',
-    intern.endDate ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
+    shownEndText(intern, (iso) => iso) ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
     `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
     ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
     intern.archived ? 'Yes' : 'No',
@@ -622,21 +625,7 @@ function NameCell({ intern }: { intern: InternSummary }) {
         {intern.fullName}
       </Link>
       {intern.archived ? <span className="archived-tag">Archived</span> : null}
-      <span className="cell-sub intern-meta">
-        {intern.employeeId ? <span className="employee-id tabular">{intern.employeeId}</span> : null}
-        {intern.department ? (
-          <span className="intern-role" title={intern.department}>
-            {intern.department}
-          </span>
-        ) : null}
-        {intern.school ? (
-          <span className="intern-school" title={[intern.school, intern.course].filter(Boolean).join(' · ')}>
-            <GraduationCap aria-label="School" />
-            <span>{intern.school}</span>
-          </span>
-        ) : null}
-        {!intern.employeeId && !intern.department && !intern.school ? <span className="intern-school">Details not filled in yet</span> : null}
-      </span>
+      <InternMeta intern={intern} />
     </td>
   );
 }
@@ -650,7 +639,7 @@ function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void
         {/* With no dates, the status ("No dates yet") already says so. */}
         {intern.startDate || intern.endDate ? (
           <span className="cell-sub tabular nowrap">
-            {intern.startDate ? formatDateShort(intern.startDate) : 'No start date'} – {intern.endDate ? formatDateShort(intern.endDate) : 'no end date'}
+            {intern.startDate ? formatDateShort(intern.startDate) : 'No start date'} – {shownEndText(intern) ?? 'no end date'}
           </span>
         ) : null}
       </td>

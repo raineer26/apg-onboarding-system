@@ -1,12 +1,22 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { PassThrough } from 'node:stream';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { PDFDocument } from 'pdf-lib';
-import { type AttentionItem, type InternRecord, type SchoolEntry, type SubmissionView, todayIso } from '@apg/shared';
+import {
+  type AttendanceImportReport,
+  type AttentionItem,
+  type InternRecord,
+  type SchoolEntry,
+  type SubmissionView,
+  todayIso,
+} from '@apg/shared';
 import { createApp, createContext } from '../src/app.ts';
+import { ZipWriter } from '../src/zip.ts';
 import { hashPassword } from '../src/auth.ts';
 import { DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD } from '../src/demo.ts';
 import { loadConfig } from '../src/config.ts';
@@ -212,11 +222,13 @@ describe('intern records and the checklist', () => {
     expect(uploads().length).toBe(files - 1); // the replaced scan is gone for good
   });
 
-  it('does not ask for an original for the CV', async () => {
+  it('asks for a printed CV for the paper file too', async () => {
     const res = await agent.put(`/api/interns/${intern.id}/requirements/resume/file`).attach('file', PDF, 'Peñaflor CV.pdf');
     const item = (res.body as InternRecord).requirements.find((r) => r.key === 'resume')!;
-    expect(item.status).toBe('complete');
+    expect(item.status).toBe('needs_original');
     expect(item.file!.originalName).toBe('Peñaflor CV.pdf');
+    const done = await agent.patch(`/api/interns/${intern.id}/requirements/resume`).send({ originalReceived: true });
+    expect((done.body as InternRecord).requirements.find((r) => r.key === 'resume')!.status).toBe('complete');
   });
 
   it('lists interns with their progress', async () => {
@@ -674,6 +686,88 @@ describe('admins, staff, the activity log and backups', () => {
 
     await agent.delete(`/api/interns/${a.body.id}`);
     await agent.delete(`/api/interns/${b.body.id}`);
+  });
+
+  it('imports interns, hours and ID pictures from an attendance system backup', async () => {
+    // A small backup shaped like the attendance app's: a database (with a bank column that must never be read) and a picture.
+    const sourceFile = path.join(dataDir, 'fake-attendance.db');
+    const source = new DatabaseSync(sourceFile);
+    source.exec(`
+      CREATE TABLE users (user_id TEXT, full_name TEXT, department TEXT, gender TEXT, account_number TEXT);
+      CREATE TABLE attendance (user_id TEXT, attendance_date TEXT, time_in TEXT, time_out TEXT, status TEXT, wfh_hours INTEGER);
+      INSERT INTO users VALUES ('APG-2026-901', 'JUAN P. DELA CRUZ JR.', 'IT/ Marketing Associate', 'MALE', '000111');
+      INSERT INTO users VALUES ('APG-2026-902', 'Ana Santos', 'HR ASSOCIATE', 'FEMALE', '000222');
+      INSERT INTO users VALUES ('APG-2026-903', 'Rosa Lim', 'Admin Associate', NULL, '000333');
+      INSERT INTO users VALUES ('ADMIN_CARD_1', 'Front Desk', 'Admin', NULL, NULL);
+      INSERT INTO attendance VALUES ('APG-2026-901', '2026-11-02', '2026-11-02T07:45:00+08:00', '2026-11-02T17:30:00+08:00', 'COMPLETED', 0);
+      INSERT INTO attendance VALUES ('APG-2026-901', '2026-11-03', '2026-11-03T09:00:00+08:00', '2026-11-03T17:00:00+08:00', 'COMPLETED', 0);
+      INSERT INTO attendance VALUES ('APG-2026-901', '2026-11-04', '2026-11-04T08:00:00+08:00', NULL, 'WORKING', 0);
+      INSERT INTO attendance VALUES ('APG-2026-902', '2026-11-05', '2026-11-05T08:00:00+08:00', '2026-11-05T12:00:00+08:00', 'COMPLETED', 0);
+    `);
+    source.close();
+    const parts: Buffer[] = [];
+    const out = new PassThrough();
+    out.on('data', (part: Buffer) => parts.push(part));
+    const zip = new ZipWriter(out);
+    await zip.add('manifest.json', Buffer.from('{"format":"alpha-premier-application-backup","version":1}'));
+    await zip.add('database/attendance.db', fs.readFileSync(sourceFile), { compress: true });
+    await zip.add('data/photos/APG-2026-901.webp', Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBPVP8 '), Buffer.alloc(32)]));
+    await zip.finish();
+    const backup = Buffer.concat(parts);
+
+    // Someone here already has APG-2026-903, under another name: that one must be left alone.
+    const other = await agent.post('/api/interns').send({ firstName: 'Carla', lastName: 'Reyes', employeeId: 'APG-2026-903' });
+
+    expect((await staff.post('/api/attendance/import').attach('backup', backup, 'office.apbackup')).status).toBe(403);
+    const preview = await agent.post('/api/attendance/import').attach('backup', backup, 'office.apbackup');
+    expect(preview.status).toBe(200);
+    const report = preview.body as AttendanceImportReport;
+    expect(report.applied).toBe(false);
+    expect(report.skipped).toBe(1);
+    expect(report.rows.map((row) => [row.employeeId, row.action, row.hours])).toEqual([
+      ['APG-2026-901', 'create', 15],
+      ['APG-2026-902', 'create', 4],
+      ['APG-2026-903', 'clash', 0],
+    ]);
+    expect(report.rows[2].existingName).toBe('Carla Reyes');
+    expect(JSON.stringify(report)).not.toContain('000111');
+
+    const applied = (await agent.post('/api/attendance/import?apply=1').attach('backup', backup, 'office.apbackup')).body as AttendanceImportReport;
+    expect(applied.applied).toBe(true);
+    const juan = (await agent.get(`/api/interns/${applied.rows[0].internId}`)).body as InternRecord;
+    expect(juan.profile).toMatchObject({
+      firstName: 'Juan',
+      middleName: 'P.',
+      lastName: 'Dela Cruz',
+      suffix: 'Jr.',
+      employeeId: 'APG-2026-901',
+      department: 'IT / Marketing Associate',
+      gender: 'male',
+      completedHours: 15,
+      startDate: '2026-11-02',
+    });
+    expect(juan.idCard?.mimeType).toBe('image/webp');
+    const ana = (await agent.get(`/api/interns/${applied.rows[1].internId}`)).body as InternRecord;
+    expect(ana.profile.department).toBe('HR Associate');
+    expect(ana.idCard).toBeNull();
+    expect(((await agent.get(`/api/interns/${other.body.id}`)).body as InternRecord).profile.firstName).toBe('Carla');
+
+    // Importing again updates the same records instead of adding them twice, and leaves their hours alone (the
+    // INTERN DTR sheet keeps those).
+    await agent.patch(`/api/interns/${juan.id}`).send({ completedHours: 300 });
+    const again = (await agent.post('/api/attendance/import?apply=1').attach('backup', backup, 'office.apbackup')).body as AttendanceImportReport;
+    expect(again.rows.map((row) => row.action)).toEqual(['update', 'update', 'clash']);
+    expect(((await agent.get(`/api/interns/${juan.id}`)).body as InternRecord).profile.completedHours).toBe(300);
+
+    // HR can change or remove the ID picture by hand.
+    const changed = await staff.put(`/api/interns/${ana.id}/id-card`).attach('file', photo(6, 9), 'Ana ID.png');
+    expect(changed.status).toBe(200);
+    expect((changed.body as InternRecord).idCard?.mimeType).toBe('image/png');
+    expect((await staff.put(`/api/interns/${ana.id}/id-card`).attach('file', PDF, 'id.pdf')).status).toBe(400);
+    const removed = await staff.delete(`/api/interns/${ana.id}/id-card`);
+    expect((removed.body as InternRecord).idCard).toBeNull();
+
+    for (const id of [applied.rows[0].internId, applied.rows[1].internId, other.body.id]) await agent.delete(`/api/interns/${id}`);
   });
 
   it('always keeps one admin', async () => {

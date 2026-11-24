@@ -16,6 +16,7 @@ import { HelpTip } from '../components/HelpTip.tsx';
 import { LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
+import { AttendanceImportPanel } from './AttendanceImportPanel.tsx';
 import { BackupPanel } from './BackupPanel.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -648,6 +649,7 @@ export function SettingsPage() {
         <section className="settings-wide" aria-label="Backups">
           <p className="settings-group-label">Backups and data</p>
           <BackupPanel />
+          <AttendanceImportPanel />
         </section>
       ) : null}
 

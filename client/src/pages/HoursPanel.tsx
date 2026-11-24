@@ -6,6 +6,7 @@ import {
   formatHoursMinutes,
   hoursFromParts,
   hoursProgress,
+  shownEndText,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
@@ -116,7 +117,15 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
       </>
     );
   else if (progress.endDate) pace = `The end date has passed with ${formatHoursMinutes(progress.remaining)} still to go.`;
-  else pace = 'Add an end date to see the daily pace needed.';
+  else if (progress.projectedEnd && progress.pacePerWeekday)
+    // No fixed end date: the estimate follows how the intern actually reports.
+    pace = (
+      <>
+        At their pace of about <strong>{formatHoursMinutes(progress.pacePerWeekday)}</strong> a weekday, they should finish around{' '}
+        <strong>{formatDateShort(progress.projectedEnd)}</strong>. The estimate moves as their hours come in.
+      </>
+    );
+  else pace = 'Add a start date to estimate when they will finish.';
 
   return (
     <section className="panel" aria-labelledby="hours-heading">
@@ -142,7 +151,8 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
           value={progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : 'Not set'}
           label="Hours required"
         />
-        <HoursTile icon={<TrendingUp />} tone="amber" value={formatHoursMinutes(progress.remaining)} label="Remaining" />
+        {/* Without required hours there is nothing to count down from, so no "0h 00m" that looks like done. */}
+        <HoursTile icon={<TrendingUp />} tone="amber" value={progress.required ? formatHoursMinutes(progress.remaining) : '—'} label="Remaining" />
         <HoursTile
           icon={<CalendarDays />}
           tone="gold"
@@ -184,7 +194,7 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
         </div>
         <div className="hours-progress-foot tabular">
           <span>{progress.startDate ? formatDateShort(progress.startDate) : 'No start date'}</span>
-          <span>{progress.endDate ? formatDateShort(progress.endDate) : 'No end date'}</span>
+          <span>{shownEndText(record.profile) ?? 'No end date'}</span>
         </div>
         <p className="hours-pace">{pace}</p>
       </div>

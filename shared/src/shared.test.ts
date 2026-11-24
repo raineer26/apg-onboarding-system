@@ -12,6 +12,7 @@ import {
   guessRequirement,
   hoursFromParts,
   hoursProgress,
+  shownEndText,
   missingItems,
   reminderMessage,
   type RequirementState,
@@ -41,8 +42,9 @@ describe('requirement status', () => {
     expect(requirementStatus(medical, { submitted: true, hasFile: true, originalReceived: true })).toBe('complete');
   });
 
-  it('needs no paper original for the CV', () => {
-    expect(requirementStatus(resume, { submitted: true, hasFile: true, originalReceived: false })).toBe('complete');
+  it('needs a printed copy of the CV in the paper file too', () => {
+    expect(requirementStatus(resume, { submitted: true, hasFile: true, originalReceived: false })).toBe('needs_original');
+    expect(requirementStatus(resume, { submitted: true, hasFile: true, originalReceived: true })).toBe('complete');
   });
 
   it('matches files to requirements by their names', () => {
@@ -247,6 +249,27 @@ describe('OJT hours', () => {
     expect(progress.remaining).toBe(0);
     expect(progress.done).toBe(true);
     expect(progress.perWeekdayNeeded).toBeNull();
+    expect(progress.projectedEnd).toBeNull();
+  });
+
+  it('estimates the finish from the intern’s own pace when no end date is fixed', () => {
+    // Started Monday Nov 2; by Monday Nov 9 they have 40h over 5 weekdays (8 a day); 40h left = 5 more weekdays.
+    const steady = hoursProgress({ completedHours: 40, requiredHours: 80, startDate: '2026-11-02', endDate: null }, '2026-11-09');
+    expect(steady.pacePerWeekday).toBe(8);
+    expect(steady.projectedEnd).toBe('2026-11-13');
+    expect(steady).toMatchObject({ shownEnd: '2026-11-13', endIsEstimate: true });
+    // Half the pace (20h in 5 weekdays): 60h left at 4 a day = 15 weekdays, skipping weekends.
+    const slow = hoursProgress({ completedHours: 20, requiredHours: 80, startDate: '2026-11-02', endDate: null }, '2026-11-09');
+    expect(slow.projectedEnd).toBe('2026-11-27');
+    expect(shownEndText({ completedHours: 20, requiredHours: 80, startDate: '2026-11-02', endDate: null }, (iso) => iso, '2026-11-09')).toBe('2026-11-27 (est.)');
+    // A brand-new intern has no pace yet: a full day stands in.
+    expect(hoursProgress({ completedHours: 0, requiredHours: 16, startDate: '2026-11-09', endDate: null }, '2026-11-09').projectedEnd).toBe('2026-11-10');
+  });
+
+  it('shows a fixed end date as it is', () => {
+    const fixed = hoursProgress({ completedHours: 20, requiredHours: 80, startDate: '2026-11-02', endDate: '2026-12-18' }, '2026-11-09');
+    expect(fixed).toMatchObject({ shownEnd: '2026-12-18', endIsEstimate: false });
+    expect(shownEndText({ completedHours: 20, requiredHours: 80, startDate: '2026-11-02', endDate: '2026-12-18' }, (iso) => iso, '2026-11-09')).toBe('2026-12-18');
   });
 });
 
@@ -272,7 +295,7 @@ describe('reminder message', () => {
       'Medical Certificate: scanned copy and physical copy',
       'NBI or Police Clearance: physical copy',
       'Memorandum of Understanding (MOU): scanned copy',
-      'CV or Résumé: soft copy',
+      'CV or Résumé: soft copy and physical copy',
     ]);
     const message = reminderMessage({
       profile: { firstName: 'Ana', phone: '0917', school: 'X', course: '', emergencyContactName: 'Y' },

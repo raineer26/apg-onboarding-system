@@ -9,7 +9,7 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   CV or Résumé, each a card with a **Scan** and a **Paper** box:
   - **Scan**: ticked when the scanned copy is in. The stored file is an eye icon: hover for its name, size and date,
     press to preview it; replace and remove appear when the card is hovered. Drop a file on a card to upload it.
-  - **Paper**: ticked when the signed paper is in the HR cabinet (the CV needs none).
+  - **Paper**: ticked when the paper copy is in the intern's file in the HR cabinet (the CV too).
 
   Each card's icon, top edge and status line are green when complete, amber when one copy is missing, and coral when
   nothing has come in; a line of five segments above the cards shows the whole checklist at a glance.
@@ -27,14 +27,28 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
   - Export of what's on screen to a spreadsheet (CSV).
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
-- **Intern record**: the intern's **APG ID**, drawn like the printed company ID (logo, the tall ALPHA PREMIER, photo,
-  name in gold, role, QR code and employee number; a silhouette until photos come from the attendance system), with
-  contact details, supervisor, pronouns and the school's OJT coordinator folded under "Contact and other details".
-  Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
+- **Intern record**: the intern's **APG ID**. The front is the picture of their printed ID from the attendance system
+  (or, until there is one, a drawn card in the same design). Click it to turn it over: the back, styled like the
+  printed card's back, holds the contact details (mobile, email, address, emergency contact, supervisor, school OJT
+  coordinator, He/She on certificates). Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
   status, then three tabs: **Requirements** (a progress line and one card per requirement, plus a drop tile for
   several files), **OJT hours** and **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
   intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
   minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+- **End dates are estimates until fixed:** an intern's end date depends on how they report, so when HR has not set one,
+  Onboard estimates it from the intern's own pace (hours so far over the weekdays since they started) and shows it as
+  "Dec 3, 2026 (est.)" on the list, the intern page, Certificates and the print sheet. The estimate moves as their hours
+  come in, and "ending soon" uses it too. A finished intern's end date is the day they reached their required hours.
+- **ID picture by hand:** an intern page's More menu can change or remove the picture of the printed ID (JPG, PNG or
+  WebP), for interns the attendance system has no picture of.
+- **Import from the attendance system** (Settings → Backups and data, admins): choose an attendance backup
+  (`.apbackup`), check what will change, then import. Interns are matched by APG employee ID: new ones are added with
+  their name, role, He/She, hours rendered, first day and ID picture; ones already here get their role, He/She, first
+  day and ID picture updated (names and hours are never changed: the INTERN DTR sheet is the record of hours, as it also
+  has the days before the kiosk started). An ID that already belongs to a differently named record here is listed and
+  left alone.
+  Hours count 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day. Payroll and bank details in the backup are
+  never read or kept.
 - **School directory** (the **Schools** tab): each school's OJT coordinator, email, phone, office address and notes, with
   the school's interns. Interns are linked by the school name on their profile (capital letters and extra spaces don't
   matter), and the coordinator shows on the intern's record and print sheet. Schools that interns list but that have no

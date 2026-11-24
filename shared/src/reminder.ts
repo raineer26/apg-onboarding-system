@@ -33,7 +33,8 @@ export function missingItems(requirements: readonly RequirementState[]): string[
     if (!state) continue;
     const scan = scanDone({ submitted: state.submitted, hasFile: Boolean(state.file), originalReceived: state.originalReceived });
     const paper = physicalDone(def, { submitted: state.submitted, hasFile: Boolean(state.file), originalReceived: state.originalReceived });
-    const copy = def.needsOriginal ? 'scanned copy' : 'soft copy';
+    // The CV is a file of its own (PDF or Word), not a scan of a paper.
+    const copy = def.accepts === 'document' ? 'soft copy' : 'scanned copy';
     if (!scan && !paper) lines.push(`${def.label}: ${copy} and physical copy`);
     else if (!scan) lines.push(`${def.label}: ${copy}`);
     else if (!paper) lines.push(`${def.label}: physical copy`);

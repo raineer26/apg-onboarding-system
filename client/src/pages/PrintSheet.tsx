@@ -10,6 +10,7 @@ import {
   formatDateLong,
   formatHoursMinutes,
   hoursProgress,
+  shownEndText,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
@@ -56,7 +57,7 @@ export function PrintSheet({ internId }: { internId: number }) {
     ['Mobile', p.phone],
     ['Address', p.address],
     ['Emergency contact', [p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')],
-    ['Internship', `${p.startDate ? formatDateLong(p.startDate) : 'No start date'} to ${p.endDate ? formatDateLong(p.endDate) : 'no end date'} (${INTERNSHIP_STATUS_LABEL[record.internshipStatus]})`],
+    ['Internship', `${p.startDate ? formatDateLong(p.startDate) : 'No start date'} to ${shownEndText(p, formatDateLong) ?? 'no end date'} (${INTERNSHIP_STATUS_LABEL[record.internshipStatus]})`],
   ];
 
   return (
@@ -149,7 +150,8 @@ export function PrintSheet({ internId }: { internId: number }) {
                 </tr>
                 <tr>
                   <th scope="row">Remaining</th>
-                  <td>{formatHoursMinutes(hours.remaining)}</td>
+                  {/* Without required hours there is nothing to count down from. */}
+                  <td>{hours.required ? formatHoursMinutes(hours.remaining) : '—'}</td>
                 </tr>
                 <tr>
                   <th scope="row">Progress</th>

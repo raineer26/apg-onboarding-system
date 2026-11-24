@@ -5,7 +5,8 @@
  *   "Original received" checkbox, and the stored file must be a scan of it.
  * - `accepts`: which file types can be uploaded for the item.
  */
-export type FileKind = 'scan' | 'document';
+/** photo is the picture of the intern's printed company ID (it comes over from the attendance system as WebP). */
+export type FileKind = 'scan' | 'document' | 'photo';
 
 export interface RequirementVariant {
   value: string;
@@ -74,7 +75,8 @@ export const REQUIREMENTS: readonly RequirementDefinition[] = [
     key: 'resume',
     label: 'CV or Résumé',
     shortLabel: 'CV',
-    needsOriginal: false,
+    // A printed copy goes into the intern's paper file too (2026-11-24).
+    needsOriginal: true,
     accepts: 'document',
     hint: 'Your CV or résumé as a PDF or Word file.',
   },
@@ -114,16 +116,19 @@ export const ACCEPTED_MIME_TYPES: Record<FileKind, readonly string[]> = {
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
+  photo: ['image/jpeg', 'image/png', 'image/webp'],
 };
 
 export const ACCEPT_ATTRIBUTE: Record<FileKind, string> = {
   scan: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
   document: '.pdf,.jpg,.jpeg,.png,.doc,.docx',
+  photo: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp',
 };
 
 export const ACCEPT_DESCRIPTION: Record<FileKind, string> = {
   scan: 'PDF, JPG or PNG',
   document: 'PDF, Word, JPG or PNG',
+  photo: 'JPG, PNG or WebP',
 };
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -170,13 +175,3 @@ export const REQUIREMENT_STATUS_LABEL: Record<RequirementStatus, string> = {
   needs_scan: 'Scanned copy pending',
   missing: 'Not submitted',
 };
-
-export const REQUIREMENT_GROUPS: readonly { key: string; title: string; hint: string; needsOriginal: boolean }[] = [
-  {
-    key: 'signed',
-    title: 'Signed documents',
-    hint: 'Needs a scanned copy here and the physical copy in the HR cabinet.',
-    needsOriginal: true,
-  },
-  { key: 'soft', title: 'Soft copy only', hint: 'A PDF or Word file is enough.', needsOriginal: false },
-];

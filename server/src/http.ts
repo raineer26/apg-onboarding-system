@@ -33,6 +33,10 @@ export function errorHandler(error: unknown, req: Request, res: Response, next: 
     return;
   }
   const code = (error as { code?: string })?.code;
+  if (code === 'LIMIT_FILE_SIZE' && req.path.endsWith('/attendance/import')) {
+    res.status(413).json({ error: 'That backup is larger than 200 MB. Make a new backup in the attendance app and try again.' });
+    return;
+  }
   if (code === 'LIMIT_FILE_SIZE') {
     res.status(413).json({ error: 'That file is larger than 15 MB. Scan it at a lower resolution and try again.' });
     return;

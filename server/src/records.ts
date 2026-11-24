@@ -98,6 +98,7 @@ export interface InternRow {
   end_date: string | null;
   gender: string;
   archived_at: string | null;
+  id_card_file_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -311,6 +312,7 @@ export function loadRecord(db: Db, id: number): InternRecord {
     certificates: listCertificates(db, id),
     // (free-hand certificates linked to this intern are included; those for people outside the system are not)
     school: schoolOf(db, profile.school),
+    idCard: row.id_card_file_id && files.get(row.id_card_file_id) ? toFileInfo(files.get(row.id_card_file_id)!) : null,
   };
 }
 

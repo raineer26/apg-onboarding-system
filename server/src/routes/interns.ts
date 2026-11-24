@@ -17,6 +17,7 @@ import {
   storeIssuedDocument,
   storeRequirementFile,
 } from '../actions.ts';
+import { storeIdCard } from '../attendanceImport.ts';
 import { requireAdmin } from '../auth.ts';
 
 /** "a", "a and b", "a, b and c" */
@@ -25,7 +26,7 @@ function listWords(words: string[]): string {
 }
 import { LINK_DEFAULT_DAYS, LINK_MAX_DAYS } from '../config.ts';
 import { type AppContext, upload } from '../context.ts';
-import { nowIso, run } from '../db/index.ts';
+import { nowIso, run, transaction } from '../db/index.ts';
 import { badRequest, currentUser, handle, idParam, notFound } from '../http.ts';
 import {
   checkDates,
@@ -223,6 +224,43 @@ export function internRoutes(ctx: AppContext): Router {
       getInternRow(db, id);
       const undoId = removeRequirementFile(ctx, id, requirementKeyParam(req.params.key), user.name);
       res.json({ ...loadRecord(db, id), undoId });
+    }),
+  );
+
+  // --- ID picture: the front of the intern's printed company ID ----------------------------------------------------
+
+  router.put(
+    '/interns/:id/id-card',
+    upload.single('file'),
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      getInternRow(db, id);
+      if (!req.file) throw badRequest('Choose a picture of the ID (JPG, PNG or WebP).');
+      const file = req.file;
+      transaction(db, () => {
+        storeIdCard(ctx, id, file.buffer, file.originalname, user.name);
+        logActivity(db, id, user.name, 'Uploaded a picture of the ID');
+      });
+      res.json(loadRecord(db, id));
+    }),
+  );
+
+  router.delete(
+    '/interns/:id/id-card',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      const row = getInternRow(db, id);
+      if (row.id_card_file_id) {
+        const fileId = row.id_card_file_id;
+        transaction(db, () => {
+          run(db, 'UPDATE interns SET id_card_file_id = NULL WHERE id = :id', { id });
+          ctx.files.remove(db, fileId);
+          logActivity(db, id, user.name, 'Removed the picture of the ID');
+        });
+      }
+      res.json(loadRecord(db, id));
     }),
   );
 

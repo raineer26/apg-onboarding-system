@@ -1,4 +1,4 @@
-import { isIsoDate, todayIso } from './format.ts';
+import { formatDateShort, isIsoDate, todayIso } from './format.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -55,6 +55,32 @@ export interface HoursProgress {
   perWeekdayNeeded: number | null;
   /** How far through the internship dates today is, 0–100, or null without both dates. */
   calendarPercent: number | null;
+  /** Hours the intern has averaged a weekday since they started (8 until there are a few days to go on). */
+  pacePerWeekday: number | null;
+  /**
+   * When they will likely finish at that pace, counting weekdays from today. End dates are not fixed in advance: they
+   * follow how the intern actually reports. Null once done, without required hours, or before a start date.
+   */
+  projectedEnd: string | null;
+  /** The end date to show: the fixed one if HR set it, otherwise the estimate (see `endIsEstimate`). */
+  shownEnd: string | null;
+  endIsEstimate: boolean;
+}
+
+const addDays = (iso: string, days: number) => new Date(utc(iso) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** The date on which `count` more weekdays will have passed, counting `from` itself if it is a weekday. */
+function afterWeekdays(from: string, count: number): string {
+  let date = from;
+  let left = count;
+  for (;;) {
+    const day = new Date(utc(date)).getUTCDay();
+    if (day !== 0 && day !== 6) {
+      left -= 1;
+      if (left <= 0) return date;
+    }
+    date = addDays(date, 1);
+  }
 }
 
 export function hoursProgress(
@@ -75,5 +101,41 @@ export function hoursProgress(
     const span = utc(endDate) - utc(startDate);
     calendarPercent = Math.round(Math.min(1, Math.max(0, (utc(today) - utc(startDate)) / span)) * 1000) / 10;
   }
-  return { rendered, required, remaining, percent, done, startDate, endDate, weekdaysLeft, perWeekdayNeeded, calendarPercent };
+  // The pace: hours so far over the weekdays since the start (up to yesterday, as today is not over yet). With fewer
+  // than three weekdays to go on, a full 8-hour day stands in.
+  let pacePerWeekday: number | null = null;
+  let projectedEnd: string | null = null;
+  if (startDate && required && !done) {
+    const elapsed = today > startDate ? weekdaysBetween(startDate, addDays(today, -1)) : 0;
+    pacePerWeekday = elapsed >= 3 && rendered > 0 ? Math.min(8, rendered / elapsed) : 8;
+    const daysNeeded = Math.max(1, Math.ceil(remaining / pacePerWeekday));
+    projectedEnd = afterWeekdays(today < startDate ? startDate : today, daysNeeded);
+  }
+  const shownEnd = endDate ?? projectedEnd;
+  return {
+    rendered,
+    required,
+    remaining,
+    percent,
+    done,
+    startDate,
+    endDate,
+    weekdaysLeft,
+    perWeekdayNeeded,
+    calendarPercent,
+    pacePerWeekday,
+    projectedEnd,
+    shownEnd,
+    endIsEstimate: !endDate && Boolean(projectedEnd),
+  };
+}
+
+/** The end date as people should read it: "Dec 3, 2026", or "Dec 3, 2026 (est.)" for an estimate; null when there is none. */
+export function shownEndText(
+  profile: Parameters<typeof hoursProgress>[0],
+  format: (iso: string) => string = formatDateShort,
+  today: string = todayIso(),
+): string | null {
+  const progress = hoursProgress(profile, today);
+  return progress.shownEnd ? `${format(progress.shownEnd)}${progress.endIsEstimate ? ' (est.)' : ''}` : null;
 }
