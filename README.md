@@ -1,9 +1,20 @@
-# APG Internship Onboarding and Records System
+# APG Onboard and APG Certify
 
-One place for APG HR to keep each intern's onboarding records, instead of Drive folders and Sheets:
+Two small web apps for APG HR, used side by side and signed in to with the same HR account:
+
+- **APG Onboard** (port 4310): each intern's onboarding record, instead of Drive folders and Sheets: profile,
+  requirements, OJT hours, ID card, intern links and the school directory.
+- **APG Certify** (port 4320): certificates: Certificates of Completion, awards and custom certificates, with their
+  templates, signatories and signature pictures.
+
+A switch at the top of every page moves between them. Certify reads interns from Onboard and files each Certificate of
+Completion back onto the intern's record in Onboard (see [How the two apps work together](#how-the-two-apps-work-together)).
+The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-SPLIT.md](docs/ONBOARD-CERTIFY-SPLIT.md).
+
+## APG Onboard
 
 - **Intern profile**: name, school, course, contact details, emergency contact, role (e.g. IT / Marketing Associate, as
-  in the attendance system), supervisor, required and completed OJT hours, and start and end dates. The profile also
+  in the attendance system), required and completed OJT hours, and start and end dates. The profile also
   supplies the details printed on the Certificate of Completion.
 - **Requirements checklist**: Medical Certificate, NBI or Police Clearance, MOU, Recommendation or Endorsement Letter, and
   CV or Résumé, each a card with a **Scan** and a **Paper** box:
@@ -24,20 +35,24 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
     school, role and archived.
   - Each row shows the intern's name with their employee ID, role and school underneath.
-  - Grouping, sortable columns, and a **Checklist** view showing every intern's scan and paper status at a glance.
+  - Grouping, sortable columns, and a **Checklist** view with one mark per requirement: a check when every copy is
+    in, the name of the copy still missing ("Paper" or "Scan"), or a cross when nothing has come in. Interns with
+    everything in fold into one line at the bottom ("13 interns have everything in. Show them").
+  - Long lists come in pages: 10 to a page, or 25 or 50 ("Show" under the list, remembered on that computer). The
+    same goes for Schools, HR accounts, an intern's History, and the Activity log (25 to a page there).
   - Export of what's on screen to a spreadsheet (CSV).
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
 - **Intern record**: the intern's **APG ID**. The front is the picture of their printed ID from the attendance system
   (or, until there is one, a drawn card in the same design). Click it to turn it over: the back, styled like the
-  printed card's back, holds the contact details (mobile, email, address, emergency contact, supervisor, school OJT
+  printed card's back, holds the contact details (mobile, email, address, emergency contact, school OJT
   coordinator, He/She on certificates). Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
   status, then three tabs: **Requirements** (a progress line and one card per requirement, plus a drop tile for
-  several files), **OJT hours** and **Documents & certificates**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
+  several files), **OJT hours** and **Documents**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
   intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
   minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
 - **End dates are estimates until fixed:** an intern's end date depends on how they report, so when HR has not set one,
   Onboard estimates it from the intern's own pace (hours so far over the weekdays since they started) and shows it as
-  "Dec 3, 2026 (est.)" on the list, the intern page, Certificates and the print sheet. The estimate moves as their hours
+  "Dec 3, 2026 (est.)" on the list, the intern page, the print sheet and in Certify. The estimate moves as their hours
   come in, and "ending soon" uses it too. A finished intern's end date is the day they reached their required hours.
 - **ID picture by hand:** an intern page's More menu can change or remove the picture of the printed ID (JPG, PNG or
   WebP), for interns the attendance system has no picture of.
@@ -54,56 +69,107 @@ One place for APG HR to keep each intern's onboarding records, instead of Drive 
   matter), and the coordinator shows on the intern's record and print sheet. Schools that interns list but that have no
   details yet are flagged. Renaming a school updates its interns' profiles.
 - **Search everything**: press Ctrl+K (or Search at the top) to jump to an intern (by name, employee ID, school or
-  course), a school or coordinator, a certificate, or a page.
+  course), a school or coordinator, or a page.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
   with the link, and shows a QR code the intern can scan (also saved as an image for printing).
 - **Easy to use**: a "New here?" tip under Help on first visit, which opens the five "How it works" steps (Help shows
   them any time), "?" tips that explain statuses, a Larger
-  text switch, a Back link on inner pages, counts on the menu (e.g. certificate drafts), Undo after removing a file or
-  deleting a certificate, and a warning with "Stay signed in" before the 12-hour sign-in ends.
-- **Admin and staff accounts**: staff do the daily work. Only admins can delete intern records, change Settings, manage
-  accounts and make backups. The system always keeps at least one admin.
+  text switch, a Back link on inner pages, Undo after removing a file, and a warning with "Stay signed in" before the
+  12-hour sign-in ends.
+- **Admin and staff accounts** (Settings → HR accounts, used by both apps): staff do the daily work. Only admins can
+  delete intern records, change Settings, manage accounts and make backups. There is always at least one admin.
 - **Activity log**: every change across the system, with search and a filter by person (Settings → Activity log).
-- **Company-issued documents**: the Internship Work Plan, the Certificate of Completion and the intern's awards live in
-  the same record.
+- **Company-issued documents** (the Documents tab): the Internship Work Plan and the Certificate of Completion. The
+  Certificate of Completion is made in Certify (**Open in Certify**) and lands here by itself when issued; a signed scan
+  can be uploaded instead. Below them, the tab lists the awards and other certificates the intern received in
+  Certify, including group certificates they are a member of (read from Certify; each opens there).
+- **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
+  screens. Columns stack on tablets, and tables turn into cards on phones.
+- **Intern links**: HR can send an intern a private link (the **Intern link** button on their record). The intern opens a
+  phone-friendly page in three steps:
+  1. **Your details**: name, gender (required; sets He or She on the certificate), mobile, email, home address,
+     emergency contact, school and course. Every field is checked as they type and again on the server: names in
+     letters only, an 11-digit Philippine mobile number (typed any common way, saved as 0917 123 4567), a real email,
+     a full address, and an emergency contact who is someone else. Names are tidied (capitals, spaces). **Save and
+     continue** saves them.
+  2. **Requirements**: each file is sent to HR the moment it finishes uploading, and its card turns green with
+     "Sent to HR", the file name and the time. **Take photos** snaps each page of a paper document and sends them as
+     one PDF (up to 10 pages). A paper that is not ready yet can be marked **I'll send this later**: the intern can
+     still submit, HR's record shows "Intern will send it later", and sending the file later clears it. To submit,
+     every requirement is either sent or marked for later.
+  3. **Review and submit**: everything at a glance, a confirmation box, then **Submit to HR**. A confirmation screen
+     shows when it was received. HR sees "submitted on …" in the Intern link dialog and in the record's history; if
+     the intern changes something afterwards, the page asks them to submit again.
+
+  A link reaches only that intern's record, never shows any stored file, expires on a set date, and HR can turn it off
+  at any time.
+- **History**: every record keeps a log of who uploaded, ticked or changed what, and when.
+
+## APG Certify
+
 - **Certificates**: four kinds, using APG's own Canva designs (same artwork, fonts and layout).
   - **Certificate of Completion**: one per intern.
   - **Best in Listing** and **Best in Inquiries**: awards, given per period (e.g. "October 2026").
   - **Custom certificate**: free-hand, for events such as "Mr. and Ms. APG" or "Mr. Valentine". Pick the individual
     layout (award title, one name, citation) or the group layout (group name and its members). It can go to an intern
-    or to anyone typed in, and every line starts as lorem ipsum to replace.
+    or to anyone typed in. Its wording starts from the award or event typed (e.g. "In recognition of being named
+    **Mr. Valentine**…"), ready to edit. The group layout lists its members from a members list: interns ticked from the
+    list (their certificates then show on their Documents tab in Onboard) and names typed for anyone else.
 
-  They are made from the intern's record or from the **Certificates** page, which lists every certificate with filters
-  (for example "finished, not issued yet"). In the editor the text fills itself in from the profile and Settings,
+  Certify's home is a certificate maker: **Make a certificate** shows the five designs (drawn with sample words); pick
+  one, choose who receives it from the list of intern names and employee IDs (or type a name for a custom
+  certificate), and the editor opens. Below it, **Certificates made** lists every certificate with a search, a type
+  filter and All / Drafts / Issued. Onboard's **Open in Certify** opens an intern's Certificate of Completion directly.
+  Certify shows no internship details, hours or checklists: those stay in Onboard. In the editor the text fills itself in from the intern's profile in Onboard and Certify's Settings,
   including he/she wording from the intern's pronouns. HR can click any text to change it, make words bold, see the
-  result live on the template, download the PDF, and issue it (save it to the record). For the Certificate of Completion, a signed
-  scan can be uploaded instead. The editor also has Undo/Redo (Ctrl+Z / Ctrl+Y) and zoom.
+  result live on the template, download the PDF, and issue it. An issued Certificate of Completion goes onto the
+  intern's record in Onboard; awards and custom certificates are kept in Certify. The editor also has Undo/Redo
+  (Ctrl+Z / Ctrl+Y) and zoom, and a deleted certificate can be put back with Undo for 30 minutes.
 
   Working with several at once:
   - **Make a copy** starts a new certificate with the same text changes and signatories, for another intern or the next
     event (e.g. next year's "Mr. Valentine").
-  - **New certificate → Several interns** starts the same certificate for many interns in one go ("Tick finished
-    interns" for Certificates of Completion).
-  - On the Certificates page, tick rows to **Prepare** them, **Issue** them (any that still need a detail
-    are listed), or **Download** them as one ZIP.
-- **Signature pictures**: admins can upload each signatory's signature in Settings (a PNG with a clear background is
-  best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
+  - **Several interns** (when choosing who receives a Completion or award certificate) starts the same certificate
+    for many interns in one go.
+  - In **Certificates made**, tick rows to **Issue** them (any that still need a detail are listed) or **Download**
+    them as one ZIP.
+- **Signature pictures**: admins can upload each signatory's signature in Certify's Settings (a PNG with a clear
+  background is best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
   by hand.
 - **Signatories**: HR-Marketing Officer, PRESIDENT/CEO, HR-Marketing Associate and IT Administrator, with their names
-  pre-filled. Names and roles can be changed in Settings. Each certificate has a tick box per signatory, and the
+  pre-filled. Names and roles can be changed in Certify's Settings. Each certificate has a tick box per signatory, and the
   signature row spreads itself out for one to four of them. Names, roles and order can also be changed for one certificate only.
 - **Filled in from the profile**: the ID at the top left of a certificate is the intern's **Employee ID** (e.g.
   `APG-2026-108`, the same ID as in the attendance system), and the He/She wording follows the intern's pronouns. Both
   are kept on the profile; each intern's Employee ID is unique and is how the attendance connection will find them.
-- **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
-  screens. Columns stack on tablets, and tables turn into cards on phones.
-- **Intern links**: HR can send an intern a private link (the **Intern link** button on their record). The intern opens a phone-friendly page to fill in
-  their own details and upload their requirement scans. On a phone, **Take photos** snaps each page of a paper document
-  and sends them as one PDF (up to 10 pages). A link reaches only that intern's record, never shows any stored
-  file, expires on a set date, and HR can turn it off at any time.
-- **History**: every record keeps a log of who uploaded, ticked or changed what, and when.
+- **Save as template** (the editor's More menu): keeps a certificate's design, wording and signatories under a name,
+  without the person's name, employee ID or members. Saved templates appear under **Your templates** on the
+  Certificates page, drawn like the designs, and start new certificates the same way.
+- **Names typed by hand are tidied**: extra spaces go; a name typed all in small letters or all in capitals gets its
+  capitals ("juan s dela cruz jr" becomes "Juan S. Dela Cruz Jr."), and so do slips like "maria SANTOS", while
+  deliberate spellings stay ("Juan dela Cruz", "McDonald"). Titles and group names typed in small letters are
+  capitalized too ("best team of the year" becomes "Best Team of the Year"); capitals in titles are kept (IT, APG).
+- **Long lists** come in pages: 10 to a page, or 25 or 50. "Your templates" shows one row, with "Show all" when there
+  are more.
+- **Backups**: Certify's own, in its Settings (download, or a copy every day to a folder), like Onboard's.
 
-Only HR accounts can sign in. The look follows [DESIGN.md](DESIGN.md), the Alpha Premier gold-and-black design used
+## How the two apps work together
+
+- **Interns live in Onboard.** Certify keeps no copy: it asks Onboard for the list of names and employee IDs to pick
+  from, and only when a certificate is drawn, for that one intern's details (He/She, school, course, role,
+  dates, hours). Contact details, papers and links never leave Onboard.
+- **The bridge** is a few addresses on Onboard (`/api/bridge/…`) that only Certify's server can use: it sends an app
+  key that browsers never see. Onboard makes the key on first start (`data/bridge.key`) and Certify reads the same
+  file; on separate computers, give both apps the same `APG_BRIDGE_KEY`.
+- **Issuing a Certificate of Completion** in Certify sends the PDF over the bridge: it appears on the intern's
+  Documents tab in Onboard, and their history says who issued it.
+- **Sign-in** (for now): HR accounts are kept in Onboard. Certify passes sign-in through to Onboard and asks it who the
+  browser's sign-in belongs to, so one sign-in opens both. Connecting to APG Keystone accounts is Step 2 of
+  [the split plan](docs/ONBOARD-CERTIFY-SPLIT.md).
+- **Links between them** use the same computer name with the other app's port (5180/5181 while developing,
+  4310/4320 installed). A build can point elsewhere with `VITE_ONBOARD_URL` / `VITE_CERTIFY_URL`.
+
+Only HR accounts can sign in to either app. The look follows [DESIGN.md](DESIGN.md), the Alpha Premier gold-and-black design used
 by the attendance system.
 
 ## Stack
@@ -112,9 +178,9 @@ This uses the same tools as the Alpha Premier attendance system, minus the deskt
 
 | Layer | Technology |
 | --- | --- |
-| Screens | React 18, TypeScript, Vite, lucide-react (`client/`) |
-| Server | Node.js, Express, helmet, express-rate-limit, multer (`server/`) |
-| Database | SQLite built into Node (`node:sqlite`), WAL mode, numbered migrations (`server/src/db/migrations`) |
+| Screens | React 18, TypeScript, Vite, lucide-react (`client/`: `index.html` is Onboard, `certify.html` is Certify) |
+| Servers | Node.js, Express, helmet, express-rate-limit, multer: Onboard in `server/`, Certify in `certify/` |
+| Databases | SQLite built into Node (`node:sqlite`), WAL mode, numbered migrations: `data/app.db` (Onboard), `data/certify/certify.db` (Certify) |
 | PDFs | pdf-lib with @pdf-lib/fontkit, using the same font files as the on-screen preview |
 | Shared rules | Requirement list, status rules, certificate text and layout (`shared/`), used by both the server and the screens |
 
@@ -133,8 +199,12 @@ Needs **Node.js 22.13 or newer** (built and tested on Node 24).
 ```powershell
 npm install
 npm run seed      # optional: adds a demo HR account and six made-up interns
-npm run dev       # opens the server on :4310 and the screens on http://localhost:5180
+npm run dev       # Onboard on http://localhost:5180 and Certify on http://localhost:5181 (servers on :4310 and :4320)
 ```
+
+Certificates made before the split (in Onboard's old Certificates page) move into Certify once with
+`npm run move-certificates`. It copies every certificate, the PDFs of issued awards, the signatories and their
+signature pictures, and stops if Certify already has certificates.
 
 On a fresh install with no seed, the first visit asks you to create the first HR account. After `npm run seed`, the
 sign-in page shows the demo account's email and password, with a button that fills them in (they are set in
@@ -146,12 +216,13 @@ the account is turned off in Settings. Do one of those before real use.
 ```powershell
 npm install
 npm run build
-npm start         # http://localhost:4310, and http://<this-PC's-IP>:4310 on the office network
+npm start         # Onboard on http://<this-PC>:4310 and Certify on http://<this-PC>:4320
 ```
 
 1. In **Settings → IT setup → Intern link address**, set the link address to this PC's network address. The page lists the
    addresses it can see. Without it, links start with `localhost` and only open on that PC.
-2. Allow port 4310 through Windows Firewall for the private network.
+2. Allow ports 4310 (Onboard, also used by intern links) and 4320 (Certify) through Windows Firewall for the private
+   network.
 3. To keep it running after sign-out or a restart, start `npm start` from Task Scheduler at startup, or install it as a
    service with a tool such as NSSM.
 4. If interns must reach the links from outside the office, the system needs to sit behind HTTPS on a public address
@@ -159,26 +230,33 @@ npm start         # http://localhost:4310, and http://<this-PC's-IP>:4310 on the
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `APG_PORT` | `4310` | Port the server listens on |
+| `APG_PORT` | `4310` | Port Onboard listens on |
 | `APG_HOST` | `0.0.0.0` | Network interface (`127.0.0.1` keeps it to this PC) |
-| `APG_DATA_DIR` | `./data` | Where the database and uploaded files are kept |
-| `APG_SECURE_COOKIES` | off | Set to `1` when the system is served over HTTPS |
+| `APG_DATA_DIR` | `./data` | Where Onboard's database and uploaded files are kept |
+| `APG_CERTIFY_PORT` | `4320` | Port Certify listens on |
+| `APG_CERTIFY_DATA_DIR` | `./data/certify` | Where Certify's database and files are kept |
+| `APG_ONBOARD_URL` | `http://127.0.0.1:4310` | Where Certify's server reaches Onboard |
+| `APG_BRIDGE_KEY` | from `data/bridge.key` | The app key for the bridge; the same on both apps (at least 16 characters) |
+| `APG_BRIDGE_KEY_FILE` | `./data/bridge.key` | Where Certify reads the key when `APG_BRIDGE_KEY` is not set |
+| `APG_SECURE_COOKIES` | off | Set to `1` when the apps are served over HTTPS |
 
 ## Data, backups and privacy
 
-Everything lives in the **`data/` folder**: `app.db` (the database) and `uploads/` (every scan and issued document).
-The folder is in `.gitignore` and must never be committed.
+Everything lives in the **`data/` folder**: Onboard's `app.db` and `uploads/` (every scan and issued document),
+`bridge.key`, and Certify's `certify/` folder (`certify.db` and its `uploads/`). The folder is in `.gitignore` and must
+never be committed.
 
-Back it up from **Settings → Backups** (admins only):
+Each app backs up its own data from its **Settings** (admins only):
 
 - **Download a backup** gives one ZIP with a safe copy of the database and every stored file, taken while the system
   keeps running.
 - **Save a copy every day to this folder** keeps daily ZIPs in a folder on the server PC (a synced company drive or a
   network drive is best) and deletes the oldest beyond the number to keep.
-- To restore, follow the `READ ME.txt` inside the ZIP: stop the system, set the old `data` folder aside, put `app.db`
-  and `uploads/` from the ZIP into a new `data` folder, and start again.
+- To restore, follow the `READ ME.txt` inside the ZIP: stop the app, set its old folder aside, put the database and
+  `uploads/` from the ZIP into a new folder, and start again.
 
-Removed files and deleted certificates stay restorable with Undo for 30 minutes, then are deleted for good.
+Removed files (Onboard) and deleted certificates (Certify) stay restorable with Undo for 30 minutes, then are deleted
+for good.
 
 Medical certificates and clearances count as sensitive personal information under the Data Privacy Act (RA 10173).
 The system is built around that:
@@ -193,7 +271,7 @@ The system is built around that:
 
 ## Certificate templates
 
-A template is a folder in [server/certificate-templates/](server/certificate-templates). The five templates there are
+A template is a folder in [certify/certificate-templates/](certify/certificate-templates). The five templates there are
 rebuilt from APG's Canva certificate design:
 
 | Folder | Kind | Canva page |
@@ -201,7 +279,7 @@ rebuilt from APG's Canva certificate design:
 | `apg-completion` | `completion` | Certificate of Completion |
 | `apg-best-listing` | `best_listing` | Best in Listing |
 | `apg-best-inquiries` | `best_inquiries` | Best in Inquiries |
-| `apg-custom-individual` | `custom` | Same layout as the award pages, with lorem ipsum text |
+| `apg-custom-individual` | `custom` | Same layout as the award pages, worded from the award title |
 | `apg-custom-group` | `custom` | Group recognition |
 
 The Canva pages are A4 landscape, so the templates are too (842 × 595 PDF points). The artwork in `apg-artwork/` is
@@ -221,7 +299,7 @@ certificates of that kind. It holds:
 
 A field's `source` text can use these tokens, which fill in from the profile, the issue date and Settings:
 
-`{fullName}`, `{firstName}`, `{lastName}`, `{school}`, `{course}`, `{department}`, `{supervisor}`, `{requiredHours}`,
+`{fullName}`, `{firstName}`, `{lastName}`, `{school}`, `{course}`, `{department}`, `{requiredHours}`,
 `{completedHours}`, `{hours}` (completed hours, or the required hours if no completed hours are entered yet),
 `{startDate}`, `{endDate}`, `{He}`, `{he}`, `{His}`, `{his}`, `{him}` (from the intern's pronouns), `{issueDate}`,
 `{issueDay}` (e.g. 22nd), `{issueMonth}`, `{issueYear}`, `{awardPeriod}`, `{awardTitle}`, `{employeeId}` (blank for someone outside the intern list),
@@ -234,19 +312,21 @@ all under the SIL Open Font License.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Server and screens with live reload |
-| `npm run build` | Builds the screens into `client/dist` |
-| `npm start` | Runs the server, which also serves the built screens |
-| `npm run seed` | Adds demo data to an empty database |
-| `npm test` | Shared-rule tests and API tests (sign-in, checklist, uploads, links, certificates) |
-| `npm run typecheck` | TypeScript checks for all three packages |
+| `npm run dev` | Both apps, servers and screens, with live reload |
+| `npm run build` | Builds the screens into `client/dist` (Onboard) and `client/dist-certify` (Certify) |
+| `npm start` | Runs both servers, which also serve the built screens (`start:onboard` / `start:certify` for one) |
+| `npm run seed` | Adds demo data to an empty Onboard database |
+| `npm run move-certificates` | One-time move of certificates made before the split, from Onboard into Certify |
+| `npm test` | Shared-rule tests, Onboard's API tests (sign-in, checklist, uploads, links, the bridge) and Certify's (run against a real Onboard) |
+| `npm run typecheck` | TypeScript checks for all four packages |
 
 ## Layout
 
 ```text
-client/    React screens: sign-in, intern list, intern record, certificate editor, settings, intern submission page
-server/    Express API, SQLite, file storage, PDF generation, certificate templates
-shared/    Requirement list, statuses, certificate tokens and text layout used by both sides
-scripts/   Dev launcher
+client/    React screens for both apps: src/ is Onboard (and the shared parts), src/certify/ is Certify
+server/    APG Onboard's server: Express API, SQLite, file storage, intern links, the bridge for Certify
+certify/   APG Certify's server: certificates, templates, PDF generation, signatories; talks to Onboard over the bridge
+shared/    Requirement list, statuses, certificate tokens and text layout used by all of them
+scripts/   Launchers that start both apps
 data/      Database and uploaded files (created at runtime, not committed)
 ```

@@ -129,12 +129,6 @@ describe('HR accounts', () => {
     expect((await request(app).post('/api/auth/extend')).status).toBe(401);
   });
 
-  it('counts drafts for the section menu', async () => {
-    const res = await agent.get('/api/overview');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ certificateDrafts: 0 });
-  });
-
   it('blocks writes sent from another site', async () => {
     const res = await agent.post('/api/interns').set('Origin', 'http://evil.example').send({ firstName: 'A', lastName: 'B' });
     expect(res.status).toBe(403);
@@ -248,10 +242,37 @@ describe('intern records and the checklist', () => {
       expect((view.body as SubmissionView).firstName).toBe('Ana');
       expect(JSON.stringify(view.body)).not.toContain('requiredHours');
 
-      await request(app).patch(`/api/submit/${token}/profile`).send({ phone: '0917 000 0000', requiredHours: 1 });
+      // Every detail is checked together; the answer names each field that needs fixing.
+      const partial = await request(app).patch(`/api/submit/${token}/profile`).send({ phone: '12345', requiredHours: 1 });
+      expect(partial.status).toBe(400);
+      expect(Object.keys(partial.body.fields)).toEqual(
+        expect.arrayContaining(['gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone']),
+      );
+      expect(partial.body.fields.phone).toMatch(/11-digit/);
+      const details = {
+        firstName: 'ana',
+        middleName: 'Lopez',
+        lastName: 'REYES',
+        suffix: '',
+        gender: 'female',
+        phone: '+63 917 000 0000',
+        email: 'Ana.Reyes@Example.test',
+        address: '12 Mabini St., Brgy. San Antonio, Pasig City',
+        emergencyContactName: 'maria reyes',
+        emergencyContactPhone: '0917 000 0000',
+        school: 'Sample State University',
+        course: 'BS Information Technology',
+        requiredHours: 1,
+      };
+      const sameNumber = await request(app).patch(`/api/submit/${token}/profile`).send(details);
+      expect(sameNumber.body).toMatchObject({ field: 'emergencyContactPhone', error: expect.stringMatching(/someone else/) });
+      const saved = await request(app).patch(`/api/submit/${token}/profile`).send({ ...details, emergencyContactPhone: '(02) 8123 4567' });
+      expect(saved.status).toBe(200);
       const record = (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
-      expect(record.profile.phone).toBe('0917 000 0000');
+      // Tidied: capitals, the mobile number's format and the email.
+      expect(record.profile).toMatchObject({ firstName: 'Ana', lastName: 'Reyes', phone: '0917 000 0000', email: 'ana.reyes@example.test', emergencyContactName: 'Maria Reyes' });
       expect(record.profile.requiredHours).toBe(486);
+      expect(record.submittedAt).toBeNull();
 
       const up = await request(app)
         .put(`/api/submit/${token}/requirements/clearance/file`)
@@ -293,6 +314,38 @@ describe('intern records and the checklist', () => {
       expect(refused.body.error).toMatch(/10 pages/);
     });
 
+    it('submits to HR once the details are complete, and notices changes made after', async () => {
+      expect((await request(app).post(`/api/submit/${token}/submit`).send({})).body.field).toBe('confirm');
+      // Each requirement is sent or marked "I'll send this later" before submitting.
+      const unanswered = await request(app).post(`/api/submit/${token}/submit`).send({ confirm: true });
+      expect(unanswered.status).toBe(400);
+      expect(unanswered.body).toMatchObject({ field: 'requirements', error: expect.stringContaining("I'll send this later") });
+      const before = (await request(app).get(`/api/submit/${token}`)).body as SubmissionView;
+      const open = before.requirements.filter((item) => !item.fileName).map((item) => item.key);
+      for (const key of open) {
+        const marked = await request(app).put(`/api/submit/${token}/requirements/${key}/later`).send({ later: true });
+        expect(marked.body.requirements.find((item: { key: string }) => item.key === key).later).toBe(true);
+      }
+      const sentKey = before.requirements.find((item) => item.fileName)!.key;
+      expect((await request(app).put(`/api/submit/${token}/requirements/${sentKey}/later`).send({ later: true })).status).toBe(400);
+      // HR sees it on the record.
+      const marked = (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
+      expect(marked.requirements.filter((item) => item.later).map((item) => item.key).sort()).toEqual([...open].sort());
+      const submitted = await request(app).post(`/api/submit/${token}/submit`).send({ confirm: true });
+      expect(submitted.status).toBe(200);
+      expect(submitted.body.submittedAt).toBeTruthy();
+      expect(submitted.body.changedSinceSubmit).toBe(false);
+      const record = (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
+      expect(record.submittedAt).toBe(submitted.body.submittedAt);
+      const history = (await agent.get(`/api/interns/${intern.id}/activity`)).body as { action: string }[];
+      expect(history.some((entry) => /^Submitted their onboarding details \(\d of 5 requirements sent, \d to follow\)$/.test(entry.action))).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      // Sending one of the "later" files clears its mark.
+      const later = await request(app).put(`/api/submit/${token}/requirements/mou/file`).attach('file', PDF, 'mou.pdf');
+      expect(later.body.changedSinceSubmit).toBe(true);
+      expect(later.body.requirements.find((item: { key: string }) => item.key === 'mou')).toMatchObject({ later: false, fileName: 'mou.pdf' });
+    });
+
     it('stops working once HR turns it off', async () => {
       await agent.delete(`/api/interns/${intern.id}/link`);
       expect((await request(app).get(`/api/submit/${token}`)).status).toBe(410);
@@ -300,153 +353,55 @@ describe('intern records and the checklist', () => {
     });
   });
 
-  describe('certificates', () => {
-    let completionId: number;
+  it('tidies the employee ID and keeps it to one intern', async () => {
+    const tidy = await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'apg 2026 108' });
+    expect(tidy.body.profile.employeeId).toBe('APG-2026-108');
+    expect((await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'APG-26-1' })).body.field).toBe('employeeId');
+    const duplicate = await agent.post('/api/interns').send({ firstName: 'Dup', lastName: 'Licate', employeeId: 'APG-2026-108' });
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.body.error).toContain('already has the employee ID');
+  });
 
-    it('keeps one Certificate of Completion per intern and fills it from the profile', async () => {
-      const first = await agent.post('/api/certificates').send({ internId: intern.id, kind: 'completion' });
-      expect(first.status).toBe(201);
-      const again = await agent.post('/api/certificates').send({ internId: intern.id, kind: 'completion' });
-      expect(again.body.id).toBe(first.body.id);
-      completionId = first.body.id;
-      const editor = await agent.get(`/api/certificates/${completionId}`);
-      expect(editor.status).toBe(200);
-      expect(editor.body.certificate.status).toBe('draft');
-      expect(editor.body.template.kind).toBe('completion');
-      expect(editor.body.template.fields.length).toBeGreaterThan(5);
-      expect(editor.body.template.fields.some((field: { key: string }) => field.key === 'employeeId')).toBe(true);
-      // The top-left ID is the intern's employee ID from the profile: tidied, checked, and one per intern.
-      const tidy = await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'apg 2026 108' });
-      expect(tidy.body.profile.employeeId).toBe('APG-2026-108');
-      expect((await agent.patch(`/api/interns/${intern.id}`).send({ employeeId: 'APG-26-1' })).body.field).toBe('employeeId');
-      const duplicate = await agent.post('/api/interns').send({ firstName: 'Dup', lastName: 'Licate', employeeId: 'APG-2026-108' });
-      expect(duplicate.status).toBe(400);
-      expect(duplicate.body.error).toContain('already has the employee ID');
-      // The Completion template starts with three signatories ticked, in the Canva design's order.
-      expect(editor.body.draft.signatories.filter((s: { include: boolean }) => s.include).map((s: { key: string }) => s.key)).toEqual([
-        'hr_marketing_officer',
-        'president',
-        'hr_marketing_associate',
-      ]);
-      const templateKey = editor.body.template.key;
-      const layout = await agent.post('/api/certificate-layout').send({
-        templateKey,
-        texts: { recipientName: 'Ana L. Reyes', body: 'word '.repeat(52) },
-        signatories: [{ key: 'a', name: 'One', role: 'Role' }, { key: 'b', name: 'Two', role: 'Role' }],
-      });
-      const name = layout.body.fields.find((f: { key: string }) => f.key === 'recipientName');
-      const body = layout.body.fields.find((f: { key: string }) => f.key === 'body');
-      expect(name.lines[0].text).toBe('Ana L. Reyes');
-      // Long text shrinks to stay within its lines...
-      expect(body.lines.length).toBeLessThanOrEqual(2);
-      expect(body.size).toBeLessThan(11.29);
-      expect(body.overflow).toBe(false);
-      expect(layout.body.rules).toHaveLength(2);
-      // ...and text that cannot fit even at the smallest size is flagged so the editor can warn.
-      const tooLong = await agent.post('/api/certificate-layout').send({ templateKey, texts: { body: 'word '.repeat(200) } });
-      expect(tooLong.body.fields.find((f: { key: string }) => f.key === 'body').overflow).toBe(true);
+  describe('the bridge for APG Certify', () => {
+    const key = () => ctx.bridgeKey;
+
+    it('answers only with the app key, never to an HR sign-in', async () => {
+      expect(key().length).toBeGreaterThanOrEqual(32);
+      expect(fs.readFileSync(path.join(dataDir, 'bridge.key'), 'utf8').trim()).toBe(key());
+      expect((await request(app).get('/api/bridge/interns')).status).toBe(401);
+      expect((await agent.get('/api/bridge/interns')).status).toBe(401);
+      expect((await request(app).get('/api/bridge/interns').set('X-APG-Bridge-Key', 'not-the-key-0123456789')).status).toBe(401);
+      expect((await request(app).get('/api/bridge/interns').set('X-APG-Bridge-Key', key())).status).toBe(200);
     });
 
-    it('refuses to save while details are missing, then saves the PDF to the record', async () => {
-      const blocked = await agent
-        .post(`/api/certificates/${completionId}/issue`)
-        .send({ issueDate: '2026-10-01', overrides: {} });
-      expect(blocked.status).toBe(400);
-      expect(blocked.body.error).toMatch(/he or she/i);
+    it('gives Certify what certificates need, without contact details', async () => {
+      await agent.patch(`/api/interns/${intern.id}`).send({ email: 'ana@example.test', phone: '09171234567', address: 'Pasig' });
+      const list = (await request(app).get('/api/bridge/interns').set('X-APG-Bridge-Key', key())).body as Record<string, unknown>[];
+      const mine = list.find((item) => item.id === intern.id)!;
+      expect(mine).toMatchObject({ fullName: 'Ana L. Reyes', coc: null });
+      // Only what it takes to pick the person: no papers, hours or school in the list.
+      for (const key of ['requirements', 'completedHours', 'school', 'internshipStatus']) expect(Object.keys(mine)).not.toContain(key);
+      const detail = await request(app).get(`/api/bridge/interns/${intern.id}`).set('X-APG-Bridge-Key', key());
+      expect(detail.body.profile).toMatchObject({ firstName: 'Ana', requiredHours: 486, email: '', phone: '', address: '' });
+      expect((await request(app).get('/api/bridge/interns/99999').set('X-APG-Bridge-Key', key())).status).toBe(404);
+    });
 
-      await agent.patch(`/api/interns/${intern.id}`).send({ gender: 'female', department: 'Marketing' });
-      // Signatories come pre-filled, so nothing blocks on missing names.
-      const prefilled = (await agent.get('/api/settings')).body.settings.signatories as { name: string; role: string }[];
-      expect(prefilled.map((item) => item.role)).toEqual(['HR-Marketing Officer', 'PRESIDENT/CEO', 'HR-Marketing Associate', 'IT Administrator']);
-      expect(prefilled.every((item) => item.name.length > 0)).toBe(true);
-
-      const settings = await agent.put('/api/settings').send({
-        signatories: [
-          { key: 'hr_marketing_officer', name: 'Test Officer', role: 'HR-Marketing Officer' },
-          { key: 'president', name: 'Test President', role: 'PRESIDENT/CEO' },
-          { key: 'hr_marketing_associate', name: 'Test Associate', role: 'HR-Marketing Associate' },
-          { key: 'it_admin', name: 'Test Admin', role: 'IT Admin' },
-        ],
-      });
-      expect(settings.body.settings.signatories[3]).toMatchObject({ key: 'it_admin', name: 'Test Admin' });
-      // Tick the IT Admin too: four signatories.
-      const editor = await agent.get(`/api/certificates/${completionId}`);
-      const four = editor.body.draft.signatories.map((s: { key: string }) => ({ ...s, include: true }));
-      const issued = await agent
-        .post(`/api/certificates/${completionId}/issue`)
-        .send({ issueDate: '2026-10-01', overrides: { title: 'CERTIFICATE' }, signatories: four });
-      expect(issued.status).toBe(200);
-      expect(issued.body.certificate.status).toBe('saved');
+    it('files the Certificate of Completion Certify issues on the Documents tab', async () => {
+      const missingActor = await request(app).put(`/api/bridge/interns/${intern.id}/coc`).set('X-APG-Bridge-Key', key()).attach('file', PDF, 'coc.pdf');
+      expect(missingActor.status).toBe(400);
+      const filed = await request(app)
+        .put(`/api/bridge/interns/${intern.id}/coc`)
+        .set('X-APG-Bridge-Key', key())
+        .field('actor', 'Test HR')
+        .attach('file', PDF, 'Certificate of Completion - Ana L. Reyes.pdf');
+      expect(filed.status).toBe(200);
+      expect(filed.body).toMatchObject({ source: 'generated', file: { originalName: 'Certificate of Completion - Ana L. Reyes.pdf', uploadedBy: 'Test HR (Certify)' } });
       const record = (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
-      const coc = record.documents.find((doc) => doc.key === 'coc')!;
-      expect(coc.source).toBe('generated');
-      expect(record.certificates.find((c) => c.kind === 'completion')!.status).toBe('saved');
-      const pdf = await agent.get(`/api/files/${coc.file!.id}`).buffer(true);
+      expect(record.documents.find((doc) => doc.key === 'coc')!.source).toBe('generated');
+      const pdf = await request(app).get(`/api/bridge/interns/${intern.id}/coc`).set('X-APG-Bridge-Key', key()).buffer(true);
       expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
-    });
-
-    it('makes awards per period and deletes an award with its PDF', async () => {
-      const made = await agent
-        .post('/api/certificates')
-        .send({ internId: intern.id, kind: 'best_listing', awardPeriod: 'October 2026' });
-      expect(made.status).toBe(201);
-      expect(made.body.awardPeriod).toBe('October 2026');
-      const second = await agent.post('/api/certificates').send({ internId: intern.id, kind: 'best_inquiries' });
-      expect(second.body.id).not.toBe(made.body.id);
-
-      const editor = await agent.get(`/api/certificates/${made.body.id}`);
-      const citation = editor.body.template.fields.find((f: { key: string }) => f.key === 'citation');
-      expect(citation.source).toContain('**creating high-quality property listings**');
-      // Awards start with the HR officer only, worded as on the Canva design.
-      expect(editor.body.draft.signatories.filter((s: { include: boolean }) => s.include)).toEqual([
-        { key: 'hr_marketing_officer', include: true, name: '', role: 'HR Officer' },
-      ]);
-
-      const before = uploads().length;
-      const saved = await agent
-        .post(`/api/certificates/${made.body.id}/issue`)
-        .send({ issueDate: '2026-11-01', awardPeriod: 'October 2026', overrides: {} });
-      expect(saved.status).toBe(200);
-      expect(uploads().length).toBe(before + 1);
-
-      const listing = (await agent.get('/api/certificates?kind=best_listing')).body;
-      expect(listing).toHaveLength(1);
-      expect(listing[0]).toMatchObject({ status: 'saved', awardPeriod: 'October 2026', internName: 'Ana L. Reyes' });
-
-      const removed = await agent.delete(`/api/certificates/${made.body.id}`);
-      expect(removed.status).toBe(200);
-      expect((await agent.get('/api/certificates?kind=best_listing')).body).toHaveLength(0);
-      // Undo brings it back with its PDF; after the undo window the trash is emptied for good.
-      const undone = await agent.post(`/api/undo/${removed.body.undoId}`);
-      expect(undone.status).toBe(200);
-      expect((await agent.get('/api/certificates?kind=best_listing')).body).toHaveLength(1);
-      expect((await agent.post(`/api/undo/${removed.body.undoId}`)).status).toBe(404);
-      await agent.delete(`/api/certificates/${made.body.id}`);
-      purgeTrash(ctx, Date.now() + 31 * 60_000);
-      expect(uploads().length).toBe(before);
-    });
-
-    it('makes a free-hand certificate for someone outside the system', async () => {
-      const missingTitle = await agent.post('/api/certificates').send({ kind: 'custom', recipientName: 'Sample Person' });
-      expect(missingTitle.status).toBe(400);
-      const layouts = (await agent.get('/api/certificate-templates?kind=custom')).body as { key: string; default: boolean }[];
-      expect(layouts.length).toBeGreaterThanOrEqual(2);
-      const group = layouts.find((item) => !item.default)!;
-      const made = await agent
-        .post('/api/certificates')
-        .send({ kind: 'custom', templateKey: group.key, awardTitle: 'Mr. and Ms. APG', recipientName: 'Team Sample' });
-      expect(made.status).toBe(201);
-      expect(made.body).toMatchObject({ internId: null, internName: 'Team Sample', awardTitle: 'Mr. and Ms. APG', templateKey: group.key });
-      const editor = await agent.get(`/api/certificates/${made.body.id}`);
-      expect(editor.body.template.key).toBe(group.key);
-      expect(editor.body.template.fields.some((f: { source: string }) => /lorem/i.test(f.source))).toBe(true);
-
-      const saved = await agent.post(`/api/certificates/${made.body.id}/issue`).send({ issueDate: '2026-02-14' });
-      expect(saved.status).toBe(200);
-      expect(saved.body.certificate.status).toBe('saved');
-      const pdf = await agent.get(`/api/files/${saved.body.certificate.file.id}`).buffer(true);
-      expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
-      expect((await agent.delete(`/api/certificates/${made.body.id}`)).status).toBe(200);
+      // The finished intern with a certificate no longer shows under "needs a certificate".
+      expect(((await agent.get('/api/attention')).body as AttentionItem[]).find((item) => item.key === 'certificate')?.interns.some((i) => i.id === intern.id) ?? false).toBe(false);
     });
   });
 
@@ -479,144 +434,6 @@ describe('admins, staff, the activity log and backups', () => {
     expect((await staff.post('/api/users').send({ name: 'A', email: 'a@example.test', password: 'whatever-123' })).status).toBe(403);
     expect((await staff.get('/api/backup/download')).status).toBe(403);
     expect((await agent.delete(`/api/interns/${intern.body.id}`)).status).toBe(204);
-  });
-
-  it('lets admins add signatories beyond the four standard roles, and remove them', async () => {
-    const before = (await agent.get('/api/settings')).body.settings.signatories as { key: string; name: string; role: string }[];
-    const added = await agent.put('/api/settings').send({
-      signatories: [...before, { key: 'custom_abcd1234', name: 'MS. SAMPLE GUEST', role: 'Guest Speaker' }],
-    });
-    expect(added.status).toBe(200);
-    expect(added.body.settings.signatories).toHaveLength(before.length + 1);
-    expect(added.body.settings.signatories.at(-1)).toEqual({ key: 'custom_abcd1234', name: 'MS. SAMPLE GUEST', role: 'Guest Speaker', signatureId: null });
-    const empty = await agent.put('/api/settings').send({ signatories: [...before, { key: 'custom_efgh5678', name: '', role: 'X' }] });
-    expect(empty.status).toBe(400);
-    const tooMany = Array.from({ length: 7 }, (_, i) => ({ key: `custom_many${i}aaa`, name: `Person ${i}`, role: '' }));
-    expect((await agent.put('/api/settings').send({ signatories: [...before, ...tooMany] })).status).toBe(400);
-    // Removing a person: send the list without them. The four standard roles always stay.
-    const removed = await agent.put('/api/settings').send({ signatories: before.slice(0, 2) });
-    expect(removed.body.settings.signatories.map((item: { key: string }) => item.key)).toEqual(before.slice(0, 4).map((item) => item.key));
-  });
-
-  it('adds signatories from the certificate editor: to Settings for admins, or for one certificate', async () => {
-    const saved = await agent.post('/api/signatories').send({ name: 'MS. EDITOR ADDED', role: 'Judge' });
-    expect(saved.status).toBe(201);
-    expect(saved.body.signatory.key).toMatch(/^custom_/);
-    expect(saved.body.settings.signatories.some((item: { name: string }) => item.name === 'MS. EDITOR ADDED')).toBe(true);
-    expect((await staff.post('/api/signatories').send({ name: 'X' })).status).toBe(403);
-    expect((await agent.post('/api/signatories').send({ name: '' })).status).toBe(400);
-
-    const made = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'Guest Team', awardTitle: 'Test Award' });
-    expect(made.status).toBe(201);
-    const draft = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft;
-    // The person saved to Settings shows up on new certificates, unticked.
-    expect(draft.signatories.some((item: { key: string; include: boolean }) => item.key === saved.body.signatory.key && !item.include)).toBe(true);
-    const put = await staff.put(`/api/certificates/${made.body.id}`).send({
-      ...draft,
-      signatories: [
-        ...draft.signatories,
-        { key: 'once_abcd1234', include: true, name: 'MR. ONE OFF', role: 'Guest Judge' },
-        { key: 'once_efgh5678', include: true, name: '', role: 'No name' },
-      ],
-    });
-    expect(put.status).toBe(200);
-    const after = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft.signatories as { key: string; name: string }[];
-    expect(after.find((item) => item.key === 'once_abcd1234')?.name).toBe('MR. ONE OFF');
-    expect(after.some((item) => item.key === 'once_efgh5678')).toBe(false); // nameless one-offs are dropped
-    const pdf = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
-    expect(pdf.status).toBe(200);
-    await agent.delete(`/api/certificates/${made.body.id}`);
-  });
-
-  it('makes a copy of a certificate for someone else, keeping the text edits and signatories', async () => {
-    const source = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'First Winner', awardTitle: 'Mr. Valentine 2026' });
-    const draft = (await staff.get(`/api/certificates/${source.body.id}`)).body.draft;
-    await staff.put(`/api/certificates/${source.body.id}`).send({
-      ...draft,
-      employeeId: 'APG-2026-001',
-      overrides: { citation: 'For being the **kindest** colleague.', recipientName: 'Someone Typed' },
-      signatories: draft.signatories.map((item: { key: string }, i: number) => ({ ...item, include: i < 2 })),
-    });
-    const copy = await staff.post(`/api/certificates/${source.body.id}/copy`).send({ internId: null, recipientName: 'Next Winner', awardTitle: 'Mr. Valentine 2027' });
-    expect(copy.status).toBe(201);
-    expect(copy.body).toMatchObject({ kind: 'custom', internName: 'Next Winner', awardTitle: 'Mr. Valentine 2027', status: 'draft' });
-    const copied = (await staff.get(`/api/certificates/${copy.body.id}`)).body;
-    expect(copied.template.key).toBe(draft.templateKey);
-    expect(copied.draft.overrides).toEqual({ citation: 'For being the **kindest** colleague.' }); // the person's own name is not copied
-    expect(copied.draft.employeeId).toBe('');
-    expect(copied.draft.signatories.filter((item: { include: boolean }) => item.include)).toHaveLength(2);
-    await agent.delete(`/api/certificates/${source.body.id}`);
-    await agent.delete(`/api/certificates/${copy.body.id}`);
-  });
-
-  it('starts, saves and downloads certificates for several interns at once', async () => {
-    const a = await staff.post('/api/interns').send({ firstName: 'Batch', lastName: 'One', gender: 'female', employeeId: 'APG-2026-901', department: 'IT' });
-    const b = await staff.post('/api/interns').send({ firstName: 'Batch', lastName: 'Two' });
-    const ids = [a.body.id, b.body.id];
-    const made = await staff.post('/api/certificates/batch').send({ kind: 'best_listing', internIds: ids, awardPeriod: 'December 2026' });
-    expect(made.status).toBe(201);
-    expect(made.body.created).toBe(2);
-    expect(made.body.certificates.map((item: { awardPeriod: string }) => item.awardPeriod)).toEqual(['December 2026', 'December 2026']);
-    const completion = await staff.post('/api/certificates/batch').send({ kind: 'completion', internIds: ids });
-    expect((await staff.post('/api/certificates/batch').send({ kind: 'completion', internIds: ids })).body.created).toBe(0); // one each
-    expect((await staff.post('/api/certificates/batch').send({ kind: 'custom', internIds: ids })).status).toBe(400);
-
-    const certIds = made.body.certificates.map((item: { id: number }) => item.id);
-    const saved = await staff.post('/api/certificates/batch-save').send({ ids: certIds });
-    expect(saved.status).toBe(200);
-    const [first, second] = saved.body.results;
-    expect(first.ok).toBe(true);
-    expect(second.ok).toBe(false); // no employee ID on the second intern's profile
-    expect(second.error).toMatch(/employee id/i);
-
-    const zip = await staff.get(`/api/certificates/zip?ids=${certIds.join(',')}`).buffer(true).parse((response, done) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => done(null, Buffer.concat(chunks)));
-    });
-    expect(zip.status).toBe(200);
-    const body = zip.body as Buffer;
-    expect(body.readUInt32LE(0)).toBe(0x04034b50);
-    expect(body.readUInt16LE(body.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10)).toBe(2);
-    expect(body.includes(Buffer.from('Best in Listing - Batch One (December 2026).pdf'))).toBe(true);
-    expect(body.includes(Buffer.from('- draft.pdf'))).toBe(true); // the unsaved one comes as a draft
-    for (const item of completion.body.certificates) await agent.delete(`/api/certificates/${item.id}`);
-    for (const id of ids) await agent.delete(`/api/interns/${id}`);
-  });
-
-  it('prints signature pictures only when a certificate asks for them', async () => {
-    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-    expect((await staff.put('/api/signatories/hr_marketing_officer/signature').attach('file', tinyPng, 'sig.png')).status).toBe(403);
-    expect((await agent.put('/api/signatories/hr_marketing_officer/signature').attach('file', PDF, 'sig.pdf')).status).toBe(400);
-    const uploaded = await agent.put('/api/signatories/hr_marketing_officer/signature').attach('file', tinyPng, 'sig.png');
-    expect(uploaded.status).toBe(200);
-    const officer = uploaded.body.settings.signatories.find((item: { key: string }) => item.key === 'hr_marketing_officer');
-    expect(officer.signatureId).toBeGreaterThan(0);
-    const picture = await staff.get('/api/signatories/hr_marketing_officer/signature');
-    expect(picture.status).toBe(200);
-    expect(picture.headers['content-type']).toContain('image/png');
-    // Saving Settings keeps the picture.
-    const resaved = await agent.put('/api/settings').send({ signatories: uploaded.body.settings.signatories.map((item: object) => ({ ...item, signatureId: 999 })) });
-    expect(resaved.body.settings.signatories.find((item: { key: string }) => item.key === 'hr_marketing_officer').signatureId).toBe(officer.signatureId);
-
-    const made = await staff.post('/api/certificates').send({ kind: 'custom', internId: null, recipientName: 'Signed Team', awardTitle: 'Signature Test' });
-    const draft = (await staff.get(`/api/certificates/${made.body.id}`)).body.draft;
-    expect(draft.printSignatures).toBe(false);
-    const images = (pdf: Buffer) => pdf.toString('latin1').split('/Subtype /Image').length - 1;
-    const plain = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
-    await staff.put(`/api/certificates/${made.body.id}`).send({ ...draft, printSignatures: true });
-    const signed = await staff.get(`/api/certificates/${made.body.id}/pdf`).buffer(true);
-    expect(images(signed.body)).toBeGreaterThan(images(plain.body)); // the picture (and its transparency mask)
-    const layout = await staff.post('/api/certificate-layout').send({
-      templateKey: draft.templateKey,
-      texts: {},
-      signatories: [{ key: 'hr_marketing_officer', name: 'A', role: 'B', image: true }],
-    });
-    expect(layout.body.images).toHaveLength(1);
-
-    expect((await agent.delete('/api/signatories/hr_marketing_officer/signature')).status).toBe(200);
-    expect((await staff.get('/api/signatories/hr_marketing_officer/signature')).status).toBe(404);
-    await agent.delete(`/api/certificates/${made.body.id}`);
   });
 
   it('lists what needs attention, most urgent first', async () => {
@@ -791,6 +608,21 @@ describe('admins, staff, the activity log and backups', () => {
     expect(found.entries[0].action).toContain('Staff Member');
     expect(found.entries[0].internName).toBeNull();
     expect(found.actors).toContain('Test HR');
+  });
+
+  it('splits the activity log into numbered pages', async () => {
+    const first = (await staff.get('/api/activity?size=2')).body;
+    expect(first.page).toBe(1);
+    expect(first.size).toBe(2);
+    expect(first.entries).toHaveLength(2);
+    expect(first.total).toBeGreaterThan(3);
+    const second = (await staff.get('/api/activity?size=2&page=2')).body;
+    expect(second.page).toBe(2);
+    expect(second.entries[0].id).toBeLessThan(first.entries[1].id);
+    // A page past the end shows the last page; a size out of range falls back to 25.
+    const last = Math.ceil(first.total / 2);
+    expect((await staff.get('/api/activity?size=2&page=9999')).body.page).toBe(last);
+    expect((await staff.get('/api/activity?size=5000')).body.size).toBe(25);
   });
 
   it('downloads a backup with the database and every file', async () => {

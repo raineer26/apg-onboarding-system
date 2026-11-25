@@ -1,4 +1,4 @@
-import { ISSUED_DOCUMENTS, type IssuedDocumentKey, type RequirementKey, certificateKindInfo, getRequirement } from '@apg/shared';
+import { ISSUED_DOCUMENTS, type IssuedDocumentKey, type RequirementKey, getRequirement } from '@apg/shared';
 import type { AppContext } from './context.ts';
 import { type Db, all, nowIso, one, run, transaction } from './db/index.ts';
 import { HttpError, notFound } from './http.ts';
@@ -7,6 +7,7 @@ import { logActivity, touchIntern } from './records.ts';
 /** How long something removed can still be brought back with "Undo". */
 export const TRASH_MINUTES = 30;
 
+/** ('certificate' rows are from before APG Certify took over certificates.) */
 export type TrashKind = 'requirement_file' | 'issued_document' | 'certificate';
 
 interface TrashRow {
@@ -52,14 +53,14 @@ export function purgeTrash(ctx: AppContext, now = Date.now()): number {
 
 const UNDO_TOO_LATE = 'This can no longer be undone.';
 
-/** Puts a removed item back. Returns the intern it belongs to (if any) and, for a certificate, its id. */
+/** Puts a removed item back. Returns the intern it belongs to. */
 export function undoTrash(ctx: AppContext, id: number, actor: string): { internId: number | null; certificateId: number | null } {
   const { db } = ctx;
   const row = one<TrashRow>(db, 'SELECT * FROM trash WHERE id = :id', { id });
   if (!row) throw notFound(UNDO_TOO_LATE);
   if (Date.parse(row.created_at) < Date.now() - TRASH_MINUTES * 60_000) throw new HttpError(410, UNDO_TOO_LATE);
   const payload = JSON.parse(row.payload) as Record<string, unknown>;
-  let certificateId: number | null = null;
+  const certificateId: number | null = null;
 
   transaction(db, () => {
     if (row.kind === 'requirement_file') {
@@ -92,32 +93,9 @@ export function undoTrash(ctx: AppContext, id: number, actor: string): { internI
         at: String(payload.issuedAt ?? nowIso()),
       });
       logActivity(db, row.intern_id, actor, `Undid removing the ${ISSUED_DOCUMENTS.find((doc) => doc.key === key)?.label ?? key}`);
-    } else if (row.kind === 'certificate') {
-      const cert = payload.row as Record<string, string | number | null>;
-      // Rows put in the trash before the employee ID change used the old column name.
-      if ('certificate_no' in cert) {
-        cert.employee_id = '';
-        delete cert.certificate_no;
-      }
-      if (cert.kind === 'completion' && cert.intern_id) {
-        const exists = one(db, "SELECT 1 AS x FROM certificate_docs WHERE intern_id = :i AND kind = 'completion'", { i: cert.intern_id });
-        if (exists) throw new HttpError(409, 'A new Certificate of Completion was started since, so this one cannot be put back.');
-      }
-      const columns = Object.keys(cert);
-      const sameId = one(db, 'SELECT 1 AS x FROM certificate_docs WHERE id = :id', { id: cert.id });
-      const insertColumns = sameId ? columns.filter((column) => column !== 'id') : columns;
-      certificateId = run(
-        db,
-        `INSERT INTO certificate_docs (${insertColumns.join(', ')}) VALUES (${insertColumns.map((column) => `:${column}`).join(', ')})`,
-        Object.fromEntries(insertColumns.map((column) => [column, cert[column]])),
-      ).lastInsertRowid;
-      const info = certificateKindInfo(cert.kind as never);
-      logActivity(
-        db,
-        (cert.intern_id as number | null) ?? null,
-        actor,
-        `Undid deleting the ${info.freeHand ? `"${cert.award_title}"` : info.label} certificate`,
-      );
+    } else {
+      // Certificates moved to APG Certify; one deleted here before the split can no longer be put back.
+      throw new HttpError(410, UNDO_TOO_LATE);
     }
     run(db, 'DELETE FROM trash WHERE id = :id', { id });
     if (row.intern_id) touchIntern(db, row.intern_id);

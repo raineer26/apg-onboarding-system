@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   Download,
   Plus,
   Search,
@@ -24,6 +25,8 @@ import {
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
+import { Pager, usePaging } from '../components/Pager.tsx';
+import { appUrl } from '../apps.ts';
 import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
 import { InternMeta } from '../components/InternMeta.tsx';
 import { AttentionPanel } from './AttentionPanel.tsx';
@@ -120,7 +123,7 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) {
     const haystack =
-      `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department} ${intern.supervisor}`.toLowerCase();
+      `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department}`.toLowerCase();
     if (!words.every((word) => haystack.includes(word))) return false;
   }
   return true;
@@ -190,30 +193,36 @@ function RequirementsCellSummary({ intern }: { intern: InternSummary }) {
   );
 }
 
-/** Two small marks per requirement: the scanned copy and the physical copy. */
-function CopyMarks({ cell }: { cell: RequirementCell }) {
+/**
+ * One mark per requirement in the Checklist: a check when every copy needed is in, the missing copy's name ("Paper"
+ * or "Scan") when one is still to come, and a cross when nothing has come in. Only what is missing is spelled out.
+ */
+function RequirementMark({ cell }: { cell: RequirementCell }) {
   const def = REQUIREMENTS.find((item) => item.key === cell.key)!;
-  const title = `${def.label}: ${REQUIREMENT_STATUS_LABEL[cell.status]}. Scanned copy ${cell.scan ? 'stored' : 'not yet'}${
-    cell.physical === null ? '; no physical copy needed' : `; physical copy ${cell.physical ? 'received' : 'not yet'}`
+  const paperMissing = cell.physical === false;
+  const title = `${def.label}: scanned copy ${cell.scan ? 'stored' : 'not yet'}${
+    cell.physical === null ? '' : `, paper copy ${cell.physical ? 'in the cabinet' : 'not yet'}`
   }.`;
-  return (
-    <span className="copy-marks" title={title}>
-      <span className={`copy-mark ${cell.scan ? 'is-done' : 'is-missing'}`}>
-        <span aria-hidden>{cell.scan ? '✓' : '✗'}</span>
-        <span className="visually-hidden">Scanned copy </span>Scan
-        <span className="visually-hidden">{cell.scan ? ' stored' : ' missing'}</span>
+  if (cell.scan && !paperMissing) {
+    return (
+      <span className="req-mark is-done" title={title}>
+        <Check aria-hidden />
+        <span className="visually-hidden">{def.label}: all in</span>
       </span>
-      {cell.physical === null ? (
-        <span className="copy-mark is-na">
-          <span className="visually-hidden">Physical copy </span>Not needed
-        </span>
-      ) : (
-        <span className={`copy-mark ${cell.physical ? 'is-done' : 'is-missing'}`}>
-          <span aria-hidden>{cell.physical ? '✓' : '✗'}</span>
-          <span className="visually-hidden">Physical copy </span>Paper
-          <span className="visually-hidden">{cell.physical ? ' received' : ' missing'}</span>
-        </span>
-      )}
+    );
+  }
+  if (!cell.scan && (paperMissing || cell.physical === null)) {
+    return (
+      <span className="req-mark is-none" title={title}>
+        <X aria-hidden />
+        <span className="visually-hidden">{def.label}: nothing in yet</span>
+      </span>
+    );
+  }
+  return (
+    <span className="req-mark is-partial" title={title}>
+      <span className="visually-hidden">{def.label}: still missing the </span>
+      {cell.scan ? 'Paper' : 'Scan'}
     </span>
   );
 }
@@ -248,13 +257,13 @@ function csvCell(value: string | number): string {
 
 function exportCsv(rows: InternSummary[]) {
   const header = [
-    'Name', 'Employee ID', 'School', 'Course', 'Role', 'Supervisor', 'Start date', 'End date', 'Required hours', 'Completed hours',
+    'Name', 'Employee ID', 'School', 'Course', 'Role', 'Start date', 'End date', 'Required hours', 'Completed hours',
     'Internship', 'Requirements complete',
     ...REQUIREMENTS.map((item) => item.label),
     'Archived',
   ];
   const lines = rows.map((intern) => [
-    intern.fullName, intern.employeeId, intern.school, intern.course, intern.department, intern.supervisor, intern.startDate ?? '',
+    intern.fullName, intern.employeeId, intern.school, intern.course, intern.department, intern.startDate ?? '',
     shownEndText(intern, (iso) => iso) ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
     `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
     ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
@@ -311,17 +320,27 @@ export function InternList() {
     return rows;
   }, [interns, filters, today]);
 
+  // Checklist: interns with every paper in fold into one line, so the table shows only what still needs collecting.
+  const [showComplete, setShowComplete] = useState(false);
+  const checklist = filters.view === 'checklist';
+  const complete = useMemo(() => (checklist ? visible.filter((intern) => intern.requirementsComplete === intern.requirementsTotal) : []), [checklist, visible]);
+  const listed = useMemo(
+    () => (checklist && !showComplete ? visible.filter((intern) => intern.requirementsComplete !== intern.requirementsTotal) : visible),
+    [checklist, showComplete, visible],
+  );
+  const paging = usePaging(listed, [filters, showComplete], 'interns');
+
   const groups = useMemo(() => {
-    if (filters.group === 'none') return [{ key: 'all', label: '', rows: visible }];
+    if (filters.group === 'none') return [{ key: 'all', label: '', rows: paging.rows }];
     const map = new Map<string, { key: string; label: string; order: string; rows: InternSummary[] }>();
-    for (const intern of visible) {
+    for (const intern of paging.rows) {
       const group = groupKey(intern, filters.group);
       const entry = map.get(group.key) ?? { ...group, rows: [] };
       entry.rows.push(intern);
       map.set(group.key, entry);
     }
     return [...map.values()].sort((a, b) => a.order.localeCompare(b.order));
-  }, [visible, filters.group]);
+  }, [paging.rows, filters.group]);
 
   // The chips under the filters: one per filter that is not at its default, each with its own clear button.
   const chips: { key: keyof Filters; label: string }[] = [];
@@ -385,7 +404,7 @@ export function InternList() {
           version={interns}
           active={attentionFilter}
           onAction={(key) => {
-            if (key === 'certificate') return navigate('/certificates?kind=completion&status=ready');
+            if (key === 'certificate') return window.location.assign(appUrl('certify', '/'));
             // Pressing the count that is already on shows everyone again.
             if (key === attentionFilter) update(key === 'physical' || key === 'scan' ? { req: 'any' } : { internship: 'any' });
             else if (key === 'physical') quick({ req: 'physical' });
@@ -484,9 +503,17 @@ export function InternList() {
         <div className={`table-wrap${filters.view === 'checklist' ? ' is-checklist' : ''}`}>
           {filters.view === 'checklist' ? (
             <p className="table-legend">
-              <span className="copy-mark is-done">Scan</span> scanned copy stored
-              <span className="copy-mark is-done">Paper</span> physical copy in the HR cabinet
-              <span className="copy-mark is-missing">Scan</span> still missing
+              <span className="req-mark is-done">
+                <Check aria-hidden />
+              </span>
+              all in
+              <span className="req-mark is-partial">Paper</span>
+              <span className="req-mark is-partial">Scan</span>
+              the copy still missing
+              <span className="req-mark is-none">
+                <X aria-hidden />
+              </span>
+              nothing in yet
             </p>
           ) : null}
           <table className={`data-table${filters.view === 'checklist' ? ' checklist-table' : ''}`}>
@@ -559,6 +586,17 @@ export function InternList() {
               ))
             )}
           </table>
+          {result.state === 'ready' && checklist && complete.length ? (
+            <button type="button" className="fold-row" onClick={() => setShowComplete((value) => !value)} aria-expanded={showComplete}>
+              <span className="req-mark is-done">
+                <Check aria-hidden />
+              </span>
+              {showComplete
+                ? `Hide the ${complete.length} ${complete.length === 1 ? 'intern' : 'interns'} with everything in`
+                : `${complete.length === visible.length ? 'All' : ''} ${complete.length} ${complete.length === 1 ? 'intern has' : 'interns have'} everything in. Show them`.trim()}
+            </button>
+          ) : null}
+          <Pager paging={paging} noun="interns" />
           {result.state === 'ready' && visible.length === 0 ? (
             <div className="empty-state">
               {interns.length === 0 ? (
@@ -662,8 +700,8 @@ function ChecklistRow({ intern, onOpen }: { intern: InternSummary; onOpen: () =>
     <tr className="is-link" onClick={onOpen}>
       <NameCell intern={intern} />
       {REQUIREMENTS.map((item) => (
-        <td key={item.key} data-label={item.shortLabel}>
-          <CopyMarks cell={intern.requirements.find((cell) => cell.key === item.key)!} />
+        <td key={item.key} data-label={item.shortLabel} className="req-cell">
+          <RequirementMark cell={intern.requirements.find((cell) => cell.key === item.key)!} />
         </td>
       ))}
       <td className="tabular" data-label="Done">

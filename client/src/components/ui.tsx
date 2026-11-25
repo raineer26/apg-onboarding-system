@@ -1,4 +1,4 @@
-import { Award, GraduationCap, LogOut, RefreshCw, Settings, Type, Users } from 'lucide-react';
+import { Award, type LucideIcon, LogOut, RefreshCw, Type, UserRoundCheck } from 'lucide-react';
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -13,9 +13,9 @@ import {
 } from '@apg/shared';
 import logo from '../assets/logo-phoenix.png';
 import { api, errorMessage } from '../api.ts';
+import { type AppKey, appUrl } from '../apps.ts';
 import { BackLink } from './BackLink.tsx';
-import { HelpButton } from './Guide.tsx';
-import { SearchPalette } from './SearchPalette.tsx';
+import { MoreMenu } from './MoreMenu.tsx';
 import { Link, useRouter } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -23,54 +23,76 @@ import { useSession } from '../session.tsx';
 // Page shell
 // ---------------------------------------------------------------------------------------------------------------
 
-const SECTIONS = [
-  { to: '/', label: 'Interns', icon: Users, match: (path: string) => path === '/' || path.startsWith('/interns'), count: () => 0, countLabel: '' },
-  {
-    to: '/certificates',
-    label: 'Certificates',
-    icon: Award,
-    match: (path: string) => path.startsWith('/certificates'),
-    count: (overview: Overview) => overview.certificateDrafts,
-    countLabel: 'draft',
-  },
-  {
-    to: '/schools',
-    label: 'Schools',
-    icon: GraduationCap,
-    match: (path: string) => path.startsWith('/schools'),
-    count: () => 0,
-    countLabel: '',
-  },
-  {
-    to: '/settings',
-    label: 'Settings',
-    icon: Settings,
-    match: (path: string) => path.startsWith('/settings') || path.startsWith('/activity'),
-    count: () => 0,
-    countLabel: '',
-  },
+/** One entry of an app's section menu. */
+export interface FrameSection {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  match: (path: string) => boolean;
+  /** A small count after the label (e.g. drafts not issued yet), from the app's /overview. */
+  count?: (overview: Overview) => number;
+  countLabel?: string;
+}
+
+/** What makes the shared page frame one app or the other. */
+export interface AppInfo {
+  key: AppKey;
+  /** "APG Onboard": the browser tab's title after the page name. */
+  title: string;
+  sections: FrameSection[];
+  /** Extra header buttons, e.g. search and the guide. */
+  tools?: ReactNode;
+}
+
+const AppInfoContext = createContext<AppInfo | null>(null);
+
+const APPS: { key: AppKey; label: string; icon: LucideIcon; hint: string }[] = [
+  { key: 'onboard', label: 'Onboard', icon: UserRoundCheck, hint: 'APG Onboard: interns, papers, hours and IDs' },
+  { key: 'certify', label: 'Certify', icon: Award, hint: 'APG Certify: certificates and awards' },
 ];
 
+/** The two APG apps side by side in the header: the one open is lit; the other is a link to it. */
+function AppSwitch({ current }: { current: AppKey }) {
+  return (
+    <nav className="app-switch" aria-label="APG apps">
+      {APPS.map((item) =>
+        item.key === current ? (
+          <span key={item.key} aria-current="page" title={item.hint}>
+            <item.icon aria-hidden />
+            {item.label}
+          </span>
+        ) : (
+          <a key={item.key} href={appUrl(item.key, '/')} title={`Open ${item.hint}`}>
+            <item.icon aria-hidden />
+            {item.label}
+          </a>
+        ),
+      )}
+    </nav>
+  );
+}
+
 /** Counts next to the section names, refreshed on every page change. */
-function useOverview(path: string): Overview | null {
+function useOverview(path: string, wanted: boolean): Overview | null {
   const [overview, setOverview] = useState<Overview | null>(null);
   useEffect(() => {
+    if (!wanted) return;
     const controller = new AbortController();
     api<Overview>('/overview', { signal: controller.signal })
       .then(setOverview)
       .catch(() => {});
     return () => controller.abort();
-  }, [path]);
+  }, [path, wanted]);
   return overview;
 }
 
 /** Tabs that are links, with the gold thumb sliding to the current one. */
-function SectionTabs() {
+function SectionTabs({ sections }: { sections: FrameSection[] }) {
   const { path } = useRouter();
   const barRef = useRef<HTMLElement>(null);
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
-  const activeIndex = SECTIONS.findIndex((section) => section.match(path));
-  const overview = useOverview(path);
+  const activeIndex = sections.findIndex((section) => section.match(path));
+  const overview = useOverview(path, sections.some((section) => section.count));
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -88,8 +110,8 @@ function SectionTabs() {
       {thumb ? (
         <span className="tabs-thumb" style={{ width: thumb.width, transform: `translateX(${thumb.x}px)` }} aria-hidden />
       ) : null}
-      {SECTIONS.map((section, index) => {
-        const count = overview ? section.count(overview) : 0;
+      {sections.map((section, index) => {
+        const count = overview && section.count ? section.count(overview) : 0;
         return (
           <Link key={section.to} to={section.to} aria-current={index === activeIndex ? 'page' : undefined}>
             <section.icon aria-hidden />
@@ -118,6 +140,18 @@ export function applySavedTextSize(): void {
   }
 }
 
+function applyTextSize(large: boolean): void {
+  if (large) document.documentElement.dataset.textSize = 'large';
+  else delete document.documentElement.dataset.textSize;
+  try {
+    if (large) localStorage.setItem(TEXT_SIZE_KEY, 'large');
+    else localStorage.removeItem(TEXT_SIZE_KEY);
+  } catch {
+    // Storage blocked: the choice lasts until the page is reloaded.
+  }
+  window.dispatchEvent(new Event('resize'));
+}
+
 /** "Larger text" switch, remembered on this device only. */
 function TextSizeToggle() {
   const [large, setLarge] = useState(() => document.documentElement.dataset.textSize === 'large');
@@ -130,15 +164,7 @@ function TextSizeToggle() {
       onClick={() => {
         const next = !large;
         setLarge(next);
-        if (next) document.documentElement.dataset.textSize = 'large';
-        else delete document.documentElement.dataset.textSize;
-        try {
-          if (next) localStorage.setItem(TEXT_SIZE_KEY, 'large');
-          else localStorage.removeItem(TEXT_SIZE_KEY);
-        } catch {
-          // Storage blocked: the choice lasts until the page is reloaded.
-        }
-        window.dispatchEvent(new Event('resize'));
+        applyTextSize(next);
       }}
     >
       <Type aria-hidden />
@@ -183,8 +209,9 @@ const FrameContext = createContext<FrameSlots | null>(null);
  * The header and section menu, kept on screen while moving between pages, so only the content below changes (no
  * reload feel, and the gold highlight slides to the new section).
  */
-export function AppFrame({ children }: { children: ReactNode }) {
+export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode }) {
   const { user, signOut } = useSession();
+  const [largeText, setLargeText] = useState(() => document.documentElement.dataset.textSize === 'large');
   const [slots, setSlots] = useState<FrameSlots>({ title: null, toolbar: null, note: null });
   const slotRef = (name: keyof FrameSlots) => (element: HTMLElement | null) =>
     setSlots((current) => (current[name] === element ? current : { ...current, [name]: element }));
@@ -195,33 +222,54 @@ export function AppFrame({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <header className="app-header">
         <div className="header-title">
-          <Link to="/" className="brand" aria-label="APG Internship Records home">
-            <img src={logo} alt="" />
-            <span className="brand-name">ALPHA PREMIER</span>
-          </Link>
+          <div className="brand-row">
+            <Link to="/" className="brand" aria-label={`${app.title} home`}>
+              <img src={logo} alt="" />
+              <span className="brand-name">ALPHA PREMIER</span>
+            </Link>
+            <AppSwitch current={app.key} />
+          </div>
           <div className="header-title-slot" ref={titleRef} />
         </div>
         <div className="header-links">
-          <SearchPalette />
-          <HelpButton />
+          {app.tools}
           <TextSizeToggle />
+          {/* Phones: the name, Larger text and Sign out share one small menu. */}
+          <span className="account-menu">
+            <MoreMenu
+              label={user.name.split(' ')[0]}
+              items={[
+                {
+                  label: largeText ? 'Normal text size' : 'Larger text',
+                  icon: <Type aria-hidden />,
+                  onSelect: () => {
+                    applyTextSize(!largeText);
+                    setLargeText(!largeText);
+                  },
+                },
+                { label: 'Sign out', icon: <LogOut aria-hidden />, hint: `${user.name} · ${user.email}`, onSelect: () => void signOut() },
+              ]}
+            />
+          </span>
           <span className="header-user" title={user.email}>
             {user.name}
           </span>
-          <button type="button" onClick={() => void signOut()}>
+          <button type="button" className="header-signout" onClick={() => void signOut()}>
             <LogOut aria-hidden />
             Sign out
           </button>
         </div>
       </header>
       <div className="app-toolbar">
-        <SectionTabs />
+        <SectionTabs sections={app.sections} />
         <div className="toolbar-actions" ref={toolbarRef} />
         <div className="toolbar-note" ref={noteRef} />
       </div>
-      <FrameContext.Provider value={slots}>
-        <main>{children}</main>
-      </FrameContext.Provider>
+      <AppInfoContext.Provider value={app}>
+        <FrameContext.Provider value={slots}>
+          <main>{children}</main>
+        </FrameContext.Provider>
+      </AppInfoContext.Provider>
     </div>
   );
 }
@@ -233,20 +281,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
  */
 export function Shell({ kicker, back, title, description, toolbar, toolbarNote, children }: ShellProps) {
   const slots = useContext(FrameContext);
+  const appTitle = useContext(AppInfoContext)?.title ?? 'APG';
   useEffect(() => {
     const text = typeof title === 'string' ? title : '';
-    document.title = text ? `${text} · APG Internship Records` : 'APG Internship Records';
-  }, [title]);
-  if (!slots) {
-    // Not inside the frame (should not happen): give the page its own.
-    return (
-      <AppFrame>
-        <Shell kicker={kicker} back={back} title={title} description={description} toolbar={toolbar} toolbarNote={toolbarNote}>
-          {children}
-        </Shell>
-      </AppFrame>
-    );
-  }
+    document.title = text ? `${text} · ${appTitle}` : appTitle;
+  }, [title, appTitle]);
+  if (!slots) return <div className="page-content">{children}</div>;
   const head = (
     <>
       {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
@@ -402,8 +442,10 @@ export type Loadable<T> = { state: 'loading' } | { state: 'ready'; data: T } | {
 const loadCache = new Map<string, unknown>();
 
 /** Forgets kept results (on sign-out, so the next person never sees them). */
-export function clearLoadCache(): void {
-  loadCache.clear();
+/** Forgets remembered page data: one entry, or all of it (e.g. on sign-out). */
+export function clearLoadCache(key?: string): void {
+  if (key) loadCache.delete(key);
+  else loadCache.clear();
 }
 
 /**

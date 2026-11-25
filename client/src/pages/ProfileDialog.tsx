@@ -44,7 +44,7 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
       { key: 'suffix', autoComplete: 'off', hint: 'Jr., III' },
       { key: 'email', type: 'email', autoComplete: 'off' },
       { key: 'phone', type: 'tel', autoComplete: 'off' },
-      { key: 'gender', type: 'gender', hint: 'Used in certificate wording.' },
+      { key: 'gender', type: 'gender', hint: 'Sets He or She in certificate wording.' },
       { key: 'address', span: 2, autoComplete: 'off' },
       { key: 'emergencyContactName', span: 2, autoComplete: 'off' },
       { key: 'emergencyContactPhone', type: 'tel', autoComplete: 'off' },
@@ -62,7 +62,6 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
     fields: [
       { key: 'employeeId', autoComplete: 'off', hint: 'Same as in the attendance system, e.g. APG-2026-108.' },
       { key: 'department', hint: 'As in the attendance system, e.g. IT / Marketing Associate.' },
-      { key: 'supervisor' },
       { key: 'requiredHours', type: 'number' },
       { key: 'startDate', type: 'date' },
       { key: 'endDate', type: 'date' },

@@ -103,7 +103,7 @@ export function internRoutes(ctx: AppContext): Router {
       const changed = (Object.keys(changes) as ProfileField[]).filter((field) => changes[field] !== before[field]);
       if (changed.length > 0) {
         updateIntern(db, id, changes);
-        const names = changed.map((field) => (field === 'gender' ? 'pronouns' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
+        const names = changed.map((field) => (field === 'gender' ? 'gender' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
         logActivity(
           db,
           id,
@@ -146,7 +146,8 @@ export function internRoutes(ctx: AppContext): Router {
     handle((req, res) => {
       const id = idParam(req);
       getInternRow(db, id);
-      res.json(listActivity(db, id));
+      // The History window shows these a page at a time.
+      res.json(listActivity(db, id, 500));
     }),
   );
 

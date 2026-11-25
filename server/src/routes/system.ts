@@ -3,12 +3,14 @@ import { type ActivityLogEntry, type ActivityLogPage, formatFullName } from '@ap
 import { requireAdmin } from '../auth.ts';
 import { backupFileName, backupStatus, checkBackupFolder, runFolderBackup, saveBackupSettings, writeBackup } from '../backup.ts';
 import type { AppContext } from '../context.ts';
-import { all } from '../db/index.ts';
+import { all, one } from '../db/index.ts';
 import { badRequest, currentUser, handle, idParam, str } from '../http.ts';
 import { loadRecord, logActivity } from '../records.ts';
 import { undoTrash } from '../trash.ts';
 
-const PAGE_SIZE = 60;
+/** The activity log shows this many to a page unless another size (up to 50) is asked for. */
+const PAGE_SIZE = 25;
+const MAX_PAGE_SIZE = 50;
 
 /** Undo, the system-wide activity log, and backups. */
 export function systemRoutes(ctx: AppContext): Router {
@@ -26,15 +28,12 @@ export function systemRoutes(ctx: AppContext): Router {
   router.get(
     '/activity',
     handle((req, res) => {
-      const before = Number(req.query.before);
       const q = str(req.query.q, 80).toLowerCase();
       const actor = str(req.query.actor, 120);
-      const params: Record<string, string | number> = { limit: PAGE_SIZE + 1 };
+      const askedSize = Number(req.query.size);
+      const size = Number.isInteger(askedSize) && askedSize >= 1 && askedSize <= MAX_PAGE_SIZE ? askedSize : PAGE_SIZE;
+      const params: Record<string, string | number> = {};
       const where: string[] = [];
-      if (Number.isInteger(before) && before > 0) {
-        where.push('a.id < :before');
-        params.before = before;
-      }
       if (actor) {
         where.push('a.actor = :actor');
         params.actor = actor;
@@ -45,6 +44,11 @@ export function systemRoutes(ctx: AppContext): Router {
         );
         params.q = `%${q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
       }
+      const filter = `FROM activity a LEFT JOIN interns i ON i.id = a.intern_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
+      const total = one<{ total: number }>(db, `SELECT COUNT(*) AS total ${filter}`, params)?.total ?? 0;
+      const pages = Math.max(1, Math.ceil(total / size));
+      const askedPage = Number(req.query.page);
+      const page = Math.min(Number.isInteger(askedPage) && askedPage >= 1 ? askedPage : 1, pages);
       const rows = all<{
         id: number;
         actor: string;
@@ -58,12 +62,11 @@ export function systemRoutes(ctx: AppContext): Router {
       }>(
         db,
         `SELECT a.id, a.actor, a.action, a.created_at, a.intern_id, i.first_name, i.middle_name, i.last_name, i.suffix
-           FROM activity a LEFT JOIN interns i ON i.id = a.intern_id
-          ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-          ORDER BY a.id DESC LIMIT :limit`,
-        params,
+           ${filter}
+          ORDER BY a.id DESC LIMIT :limit OFFSET :offset`,
+        { ...params, limit: size, offset: (page - 1) * size },
       );
-      const entries: ActivityLogEntry[] = rows.slice(0, PAGE_SIZE).map((row) => ({
+      const entries: ActivityLogEntry[] = rows.map((row) => ({
         id: row.id,
         actor: row.actor,
         action: row.action,
@@ -73,12 +76,14 @@ export function systemRoutes(ctx: AppContext): Router {
           ? formatFullName({ firstName: row.first_name, middleName: row.middle_name ?? '', lastName: row.last_name ?? '', suffix: row.suffix ?? '' })
           : null,
       }));
-      const page: ActivityLogPage = {
+      const result: ActivityLogPage = {
         entries,
-        next: rows.length > PAGE_SIZE ? entries[entries.length - 1].id : null,
+        total,
+        page,
+        size,
         actors: all<{ actor: string }>(db, 'SELECT DISTINCT actor FROM activity ORDER BY actor COLLATE NOCASE LIMIT 100').map((row) => row.actor),
       };
-      res.json(page);
+      res.json(result);
     }),
   );
 

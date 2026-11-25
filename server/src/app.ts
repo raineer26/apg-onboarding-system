@@ -3,7 +3,6 @@ import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import { requireHr, sameOriginWrites } from './auth.ts';
-import { CertificateTemplates } from './certificates.ts';
 import type { ServerConfig } from './config.ts';
 import type { AppContext } from './context.ts';
 import { openDatabase } from './db/index.ts';
@@ -11,7 +10,8 @@ import { errorHandler } from './http.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { attendanceRoutes } from './routes/attendance.ts';
 import { authRoutes } from './routes/auth.ts';
-import { certificateRoutes } from './routes/certificates.ts';
+import { bridgeRoutes, resolveBridgeKey } from './routes/bridge.ts';
+import { certifyRoutes } from './routes/certify.ts';
 import { internRoutes } from './routes/interns.ts';
 import { schoolRoutes } from './routes/schools.ts';
 import { submitRoutes } from './routes/submit.ts';
@@ -22,8 +22,8 @@ export async function createContext(config: ServerConfig, dbFile = path.join(con
   return {
     db: openDatabase(dbFile),
     files: new FileStore(config.dataDir),
-    templates: await CertificateTemplates.load(config.templatesDir),
     config,
+    bridgeKey: resolveBridgeKey(config.dataDir, config.bridgeKey),
   };
 }
 
@@ -63,11 +63,13 @@ export function createApp(ctx: AppContext): express.Express {
   });
   api.use(authRoutes(ctx));
   api.use(submitRoutes(ctx));
+  // APG Certify's server (with the app key, not an HR sign-in).
+  api.use(bridgeRoutes(ctx, ctx.bridgeKey));
 
   // Everything below needs a signed-in HR account.
   api.use(requireHr(ctx.db));
   api.use(internRoutes(ctx));
-  api.use(certificateRoutes(ctx));
+  api.use(certifyRoutes(ctx));
   api.use(adminRoutes(ctx));
   api.use(schoolRoutes(ctx));
   api.use(attendanceRoutes(ctx));

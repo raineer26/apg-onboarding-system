@@ -101,6 +101,14 @@ h1, h2, h3, p { margin: 0; }
 .brand img { width: 30px; height: 30px; object-fit: contain; }
 .brand-name { font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 700; letter-spacing: .04em; color: var(--ink); white-space: nowrap; }
 .brand-sub { display: block; color: var(--quiet); font-size: var(--fs-12); font-weight: 500; }
+/* The brand and the two APG apps (Onboard, Certify) side by side; the one open is lit gold. */
+.brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 4px; }
+.brand-row .brand { margin-bottom: 0; }
+.app-switch { display: inline-flex; padding: 2px; border: 1px solid rgba(198, 162, 84, .24); border-radius: 999px; background: rgba(0, 0, 0, .25); }
+.app-switch > * { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border-radius: 999px; color: var(--muted); font-size: var(--fs-12); font-weight: 600; letter-spacing: .02em; text-decoration: none; white-space: nowrap; transition: color 160ms ease-out, background-color 160ms ease-out; }
+.app-switch svg { width: 13px; height: 13px; }
+.app-switch [aria-current] { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.app-switch a:hover, .app-switch a:focus-visible { color: var(--gold-bright); background: rgba(198, 162, 84, .1); }
 .kicker { color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
 .header-title h1 { margin: 2px 0 1px; font-family: 'Orbitron', sans-serif; font-size: var(--fs-20); font-weight: 600; line-height: 1.25; letter-spacing: .02em; overflow-wrap: anywhere; }
 .header-title .description { color: var(--muted); font-size: var(--fs-14); }
@@ -180,6 +188,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .panel-head h2 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-16); font-weight: 600; letter-spacing: .03em; }
 .panel-head .panel-meta { color: var(--muted); font-size: var(--fs-12); }
+.panel-text { color: var(--muted); font-size: var(--fs-14); line-height: 1.55; }
+.panel-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .panel-sub { margin-top: 3px; color: var(--quiet); font-size: var(--fs-12); }
 .section-label { margin: 14px 0 8px; color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
 .section-label:first-child { margin-top: 0; }
@@ -378,7 +388,10 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 /* Replace and remove float over the card's corner, so they never squeeze the title. */
 .req-card-tools { position: absolute; top: 8px; right: 8px; padding: 1px; background: rgba(21, 20, 16, .94); border-radius: var(--radius-md); }
 .req-card-tools .icon-btn { width: 28px; height: 28px; }
-.req-variant { width: 100%; height: 30px; }
+.variant-pick { display: inline-flex; gap: 4px; }
+.variant-pick button { height: 26px; padding: 0 12px; white-space: nowrap; color: var(--muted); background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .25); border-radius: 999px; font: inherit; font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
+.variant-pick button:hover:not(:disabled) { color: var(--ink); border-color: rgba(198, 162, 84, .55); }
+.variant-pick button.is-on { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); border-color: transparent; }
 .req-card-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
 .copy-slot { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; min-height: 40px; padding: 4px 5px 4px 10px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .2); border-radius: var(--radius-md); transition: border-color 140ms ease-out, background-color 140ms ease-out; }
 .copy-slot.is-in { background: rgba(198, 162, 84, .09); border-color: rgba(198, 162, 84, .5); }
@@ -396,6 +409,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 :is(.req-card, .doc-row):is(:hover, :focus-within) .row-more { opacity: 1; }
 @media (hover: none) { .row-more { opacity: 1; } }
 .doc-icons { display: inline-flex; align-items: center; justify-content: flex-start; gap: 2px; width: 94px; }
+/* No file yet: no empty space where the eye goes, so every row's buttons end at the same edge. */
+.doc-icons:empty { display: none; }
 .req-upload { color: var(--muted); border: 1px dashed rgba(198, 162, 84, .45); }
 .req-upload:hover:not(:disabled) { color: var(--gold-bright); border-color: var(--gold); }
 /* The eye: the one file icon, gold so it reads as "there is a file". */
@@ -562,6 +577,17 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .intern-option:has(input[type="checkbox"]) .intern-option-meta { grid-column: 2; }
 .intern-option:has(input[type="checkbox"]) .status { grid-column: 3; }
 .intern-picker-note { margin: 2px 0 8px; }
+/* Certify's picker: a name and its employee ID per row, nothing else. */
+.intern-options .intern-option { display: flex; align-items: center; gap: 10px; }
+.intern-options .intern-option .intern-option-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intern-options .intern-option .employee-id { flex: none; margin: 0; }
+.intern-options .intern-option .status { flex: none; }
+.intern-options .intern-option input[type="checkbox"] { flex: none; }
+.new-cert-fields { display: grid; grid-template-columns: minmax(0, 340px); gap: 12px; margin-bottom: 4px; }
+.picker-modes { margin-bottom: 10px; }
+.picker-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.picker-search .search { flex: 1 1 260px; max-width: none; }
+.picker-search .pick-tools { display: inline-flex; align-items: center; gap: 4px; }
 /* Short windows (a 150% laptop): one scroll for the whole dialog, not a list scrolling inside it */
 @media (max-height: 820px) {
   .intern-options { max-height: none; overflow: visible; }
@@ -695,9 +721,10 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .help-tip.is-end .help-tip-bubble { right: -8px; left: auto; }
 
 /* Back link above the page title */
-.back-link { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 4px; color: var(--muted); font-size: var(--fs-12); font-weight: 600; text-decoration: none; }
-.back-link svg { width: 15px; height: 15px; transition: transform 180ms var(--ease-soft); }
-.back-link:hover, .back-link:focus-visible { color: var(--gold-bright); }
+/* "Back to …": a clear button above an inner page's title, not a small line of text. */
+.back-link { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 4px 0 8px; padding: 0 12px 0 9px; color: var(--ink); background: rgba(0, 0, 0, .28); border: 1px solid rgba(198, 162, 84, .4); border-radius: 999px; font-size: var(--fs-12); font-weight: 600; text-decoration: none; transition: border-color 160ms ease-out, background-color 160ms ease-out, color 160ms ease-out; }
+.back-link svg { width: 15px; height: 15px; color: var(--gold-bright); transition: transform 180ms var(--ease-soft); }
+.back-link:hover, .back-link:focus-visible { color: var(--gold-bright); background: rgba(198, 162, 84, .1); border-color: var(--gold); }
 .back-link:hover svg { transform: translateX(-3px); }
 
 /* Undo in messages */
@@ -817,20 +844,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
 /* --- Intern submission page (phones first, full text sizes) ----------------------------------------------- */
-.submit-shell { --fs-14: .875rem; --fs-16: 1rem; --fs-20: 1.25rem; --fs-28: 1.75rem; width: min(820px, calc(100% - 32px)); margin: 0 auto; padding-bottom: 40px; }
-.submit-shell .app-header { align-items: center; }
-.submit-hero { margin: 22px 0 16px; animation: fade-up 520ms var(--ease-soft) backwards; }
-.submit-hero h1 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-28); font-weight: 600; line-height: 1.2; }
-.submit-hero p { max-width: 62ch; margin-top: 6px; color: var(--muted); }
-.submit-req { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 12px 0; border-top: 1px solid rgba(198, 162, 84, .12); }
-.submit-req:first-of-type { border-top: 0; }
-.submit-req h3 { font-size: var(--fs-14); font-weight: 600; }
-.submit-req .hint { color: var(--quiet); font-size: var(--fs-12); }
-.submit-req .req-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.submit-req .select { width: auto; height: 34px; }
-.submit-req .status { white-space: normal; overflow-wrap: anywhere; align-items: baseline; }
-.submit-req .status::before { transform: translateY(-1px); }
-
 /* --- Screen sizes ----------------------------------------------------------------------------------------------
    Base sizes target a 1920x1080 laptop at 150% (1280 wide). Wider windows (100-125% scaling, big monitors) get
    the full text sizes and more room; tablets stack the columns; phones turn table rows into cards. */
@@ -892,8 +905,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
   .filter-row .view-switch { margin-left: auto; }
   .toolbar-note { text-align: left; }
   .activity-list li { grid-template-columns: minmax(0, 1fr); }
-  .submit-req { grid-template-columns: minmax(0, 1fr); }
-  .submit-req .req-side { justify-content: flex-start; }
   .kind-bar .segmented { width: 100%; overflow-x: auto; }
 }
 @media (max-width: 520px) {
@@ -1039,6 +1050,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
   .help-hint::before { right: auto; left: 30px; }
 }
 @media print { .help-hint { display: none; } }
+/* On phones the bubble would sit on top of the menu and buttons; Help itself is still there. */
+@media (max-width: 700px) { .help-hint { display: none; } }
 
 /* "More" menu for less-used actions */
 .more-menu { position: relative; display: inline-flex; }
@@ -1217,3 +1230,284 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
   .school-interns { grid-column: 1; grid-row: 2; }
   .school-actions { grid-column: 2; grid-row: 1; }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   APG Certify's home: the designs to start from, then the certificates made
+   --------------------------------------------------------------------------------------------------------------- */
+.page-section-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.page-section-title .group-count { margin-left: 0; letter-spacing: 0; }
+.design-gallery { margin-bottom: 26px; }
+.design-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1100px) { .design-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.design-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0 0 10px; color: inherit; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; animation: fade-up 520ms var(--ease-soft) 80ms backwards; }
+.design-thumb { display: block; aspect-ratio: 842 / 595; margin-bottom: 7px; overflow: hidden; background: rgba(255, 255, 255, .06); border: 1px solid rgba(198, 162, 84, .22); border-radius: var(--radius-md); box-shadow: 0 10px 26px rgba(0, 0, 0, .4); transition: transform 200ms var(--ease-soft), border-color 160ms ease-out, box-shadow 200ms ease-out; }
+.design-thumb svg { display: block; width: 100%; height: 100%; }
+.design-thumb .cert-loading { font-size: var(--fs-12); }
+.design-card:hover .design-thumb, .design-card:focus-visible .design-thumb { border-color: var(--gold); box-shadow: 0 14px 32px rgba(0, 0, 0, .5), 0 0 0 3px rgba(198, 162, 84, .16); transform: translateY(-2px); }
+.design-card:focus-visible { outline: none; }
+.design-name { color: var(--ink); font-size: var(--fs-14); font-weight: 600; }
+.design-card:hover .design-name { color: var(--gold-bright); }
+.design-sub { color: var(--quiet); font-size: var(--fs-12); }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.list-head .page-section-title { margin: 0; }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.list-tools .search { width: 260px; max-width: 100%; }
+.list-tools .filter-select .select { width: auto; min-width: 150px; }
+.data-table .name-link { padding: 0; color: var(--ink); background: none; border: 0; font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 600; letter-spacing: .01em; text-align: left; cursor: pointer; }
+.data-table .name-link:hover, .data-table .name-link:focus-visible { color: var(--gold-bright); }
+.cert-kind { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.cert-kind svg { flex: none; width: 15px; height: 15px; color: var(--gold); }
+@media (max-width: 700px) {
+  .design-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .list-tools, .list-tools .search { width: 100%; }
+  .list-tools .filter-select { flex: 1 1 auto; }
+  .list-tools .filter-select .select { width: 100%; }
+}
+
+/* Group members: chips for the names chosen, a short intern list to tick, and a box for names not on it. */
+.members-picker { display: grid; gap: 8px; }
+.member-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.member-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 28px; padding: 0 2px 0 10px; color: var(--ink); background: rgba(198, 162, 84, .12); border: 1px solid rgba(198, 162, 84, .4); border-radius: 999px; font-size: var(--fs-12); font-weight: 600; }
+.member-chip.is-typed { background: rgba(255, 255, 255, .05); border-style: dashed; }
+.member-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-chip button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 50%; cursor: pointer; }
+.member-chip button:hover, .member-chip button:focus-visible { color: var(--danger); background: rgba(239, 170, 146, .12); }
+.member-chip svg { width: 13px; height: 13px; }
+.members-picker .search { max-width: none; }
+.intern-options.is-short { max-height: 180px; margin-top: 0; overflow: auto; }
+.member-add { display: flex; gap: 8px; }
+.member-add .input { flex: 1 1 auto; }
+.member-count { display: inline-flex; align-items: center; gap: 5px; }
+.member-count svg { width: 13px; height: 13px; color: var(--gold); }
+
+/* Saved templates: under the designs, each with a delete button on its picture. */
+.page-section-sub { margin: 18px 0 10px; color: var(--muted); font-size: var(--fs-12); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.design-card-wrap { position: relative; min-width: 0; }
+.design-card-wrap .design-card { width: 100%; }
+.design-delete { position: absolute; top: 6px; right: 6px; background: rgba(13, 12, 10, .85); opacity: 0; transition: opacity 140ms ease-out; }
+.design-card-wrap:hover .design-delete, .design-delete:focus-visible { opacity: 1; }
+@media (hover: none) { .design-delete { opacity: 1; } }
+
+/* Checklist: one mark per requirement. A check when all is in, the missing copy's name, or a cross for nothing yet. */
+.req-mark { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 9px; border: 1px solid transparent; border-radius: 999px; font-size: var(--fs-12); font-weight: 600; line-height: 1; white-space: nowrap; }
+.req-mark svg { width: 13px; height: 13px; stroke-width: 3; }
+.req-mark.is-done, .req-mark.is-none { width: 22px; padding: 0; }
+.req-mark.is-done { color: var(--success); background: rgba(152, 210, 168, .13); }
+.req-mark.is-none { color: var(--danger); background: rgba(239, 170, 146, .06); border: 1px dashed rgba(239, 170, 146, .4); }
+.req-mark.is-partial { color: var(--amber); background: rgba(233, 176, 76, .1); border-color: rgba(233, 176, 76, .38); }
+.checklist-table .req-cell { text-align: left; }
+.table-legend .req-mark { margin-left: 10px; }
+.table-legend .req-mark:first-child { margin-left: 0; }
+.table-legend .req-mark + .req-mark { margin-left: 2px; }
+.fold-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; color: var(--muted); background: rgba(152, 210, 168, .04); border: 0; border-top: 1px solid rgba(198, 162, 84, .14); font: inherit; font-size: var(--fs-12); font-weight: 600; text-align: left; cursor: pointer; }
+.fold-row:hover, .fold-row:focus-visible { color: var(--ink); background: rgba(152, 210, 168, .08); }
+
+/* Pages of a long table: "26–50 of 140" and the page buttons, under the table. */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; border-top: 1px solid rgba(198, 162, 84, .14); }
+.pager-count { color: var(--quiet); font-size: var(--fs-12); }
+.pager-size { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--quiet); font-size: var(--fs-12); }
+.pager-size .select { min-width: 64px; }
+.school-panel .pager { margin: 8px -18px -16px; }
+.pager-buttons { display: inline-flex; align-items: center; gap: 2px; }
+.pager-page { min-width: 30px; height: 30px; padding: 0 6px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
+.pager-page:hover { color: var(--ink); background: rgba(198, 162, 84, .08); }
+.pager-page.is-current { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); }
+.pager-gap { min-width: 18px; color: var(--quiet); text-align: center; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   The intern's link page: phone first, three steps (details, requirements, review and submit)
+   --------------------------------------------------------------------------------------------------------------- */
+.submit-shell { --fs-14: .875rem; --fs-16: 1rem; --fs-20: 1.25rem; --fs-28: 1.75rem; width: min(1120px, calc(100% - 64px)); margin: 0 auto; padding-bottom: 48px; }
+.submit-header { display: flex; align-items: center; padding: 14px 0 12px; border-bottom: 1px solid transparent; border-image: linear-gradient(90deg, transparent, rgba(198, 162, 84, .55) 50%, transparent) 1; }
+.submit-hero { margin: 22px 0 16px; animation: fade-up 520ms var(--ease-soft) backwards; }
+.submit-hero h1 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-28); font-weight: 600; line-height: 1.2; }
+.submit-hero p { max-width: 62ch; margin-top: 6px; color: var(--muted); font-size: var(--fs-14); line-height: 1.55; }
+.submit-hero strong { color: var(--ink); }
+.submit-loading { margin-top: 40px; color: var(--muted); text-align: center; }
+
+/* The three steps: a numbered dot each, ticked when done; the current one lit gold. */
+.stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.stepper button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 12px; color: var(--muted); background: rgba(0, 0, 0, .22); border: 1px solid rgba(198, 162, 84, .2); border-radius: var(--radius-lg); font: inherit; text-align: left; cursor: pointer; transition: border-color 160ms ease-out, background-color 160ms ease-out; }
+.stepper button:hover { border-color: rgba(198, 162, 84, .5); }
+.stepper .is-current button { color: var(--ink); background: rgba(198, 162, 84, .1); border-color: var(--gold); }
+.stepper-dot { display: grid; flex: none; place-items: center; width: 26px; height: 26px; color: var(--gold-bright); border: 1.5px solid rgba(198, 162, 84, .55); border-radius: 50%; font-size: var(--fs-12); font-weight: 700; }
+.stepper-dot svg { width: 14px; height: 14px; stroke-width: 3; }
+.stepper .is-done .stepper-dot { color: #11100c; background: var(--success); border-color: var(--success); }
+.stepper .is-current .stepper-dot { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); border-color: transparent; }
+.stepper-text { display: grid; min-width: 0; }
+.stepper-label { overflow: hidden; color: inherit; font-size: var(--fs-12); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.stepper-sub { color: var(--quiet); font-size: var(--fs-12); }
+.submit-banner { margin-bottom: 14px; }
+
+.submit-panel { padding: 18px 20px 20px; }
+.submit-panel h2 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-16); font-weight: 600; }
+.submit-intro { margin-top: 4px; color: var(--muted); font-size: var(--fs-14); line-height: 1.55; }
+.submit-intro strong { color: var(--ink); }
+.submit-step { display: grid; gap: 16px; margin-top: 16px; }
+.submit-step-note { color: var(--quiet); font-size: var(--fs-12); }
+
+/* Step 1: fields in small groups, two to a row on wider screens. */
+.submit-group { min-width: 0; margin: 0; padding: 14px 0 0; border: 0; border-top: 1px solid rgba(198, 162, 84, .14); }
+.submit-group legend { float: left; width: 100%; margin-bottom: 10px; padding: 0; color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.submit-group legend + * { clear: both; }
+/* Wide screens: a row of six, so short fields sit three to a row. Narrower: two to a row; phones: one. */
+.submit-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 16px; }
+.submit-grid .f-2 { grid-column: span 2; }
+.submit-grid .f-3 { grid-column: span 3; }
+.submit-grid .f-4 { grid-column: span 4; }
+.submit-grid .f-6 { grid-column: 1 / -1; }
+@media (max-width: 900px) {
+  .submit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .submit-grid .f-2, .submit-grid .f-3, .submit-grid .f-4 { grid-column: span 1; }
+}
+.submit-grid .input, .submit-grid .select { height: 40px; font-size: var(--fs-14); }
+.submit-group .field label { font-size: var(--fs-12); }
+
+/* The buttons at the end of each step; they stay in reach at the bottom of a phone screen. */
+.submit-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin: 0 -20px -20px; padding: 12px 20px; background: linear-gradient(180deg, #17160f, #0f0e0b); border-top: 1px solid rgba(198, 162, 84, .18); border-radius: 0 0 var(--radius-lg) var(--radius-lg); box-shadow: 0 -10px 24px rgba(0, 0, 0, .35); }
+.submit-actions .btn { height: 40px; }
+.submit-actions .btn-outline:first-child { margin-right: auto; }
+.submit-actions-note { color: var(--quiet); font-size: var(--fs-12); }
+.submit-actions .btn-outline:first-child + .submit-actions-note { margin-right: auto; }
+
+/* Step 2: one card per requirement, green once it is with HR. */
+.submit-reqs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .submit-reqs { grid-template-columns: minmax(0, 1fr); } }
+.submit-req.is-later { border-color: rgba(233, 176, 76, .4); }
+.later-check { white-space: normal; color: var(--muted); font-size: var(--fs-12); }
+.later-check input { width: 16px; height: 16px; }
+.review-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .review-grid { grid-template-columns: minmax(0, 1fr); } }
+.review-reqs .is-later svg { color: var(--amber); }
+.review-reqs .is-missing { color: var(--danger); }
+.req-card-later { display: block; margin-top: 2px; color: var(--amber); font-size: var(--fs-12); font-weight: 600; }
+.submit-req { display: grid; gap: 8px; padding: 14px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .18); border-radius: var(--radius-lg); transition: border-color 300ms ease-out, background-color 300ms ease-out; }
+.submit-req.is-sent { border-color: rgba(152, 210, 168, .35); }
+.submit-req.is-fresh { background: rgba(152, 210, 168, .06); }
+.submit-req-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.submit-req h3 { font-size: var(--fs-14); font-weight: 600; }
+.submit-req .hint { color: var(--quiet); font-size: var(--fs-12); line-height: 1.5; }
+.submit-req-file { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: var(--fs-12); }
+.submit-req-file svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--success); }
+.submit-req-file span { display: grid; min-width: 0; }
+.submit-req-file strong { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.submit-req-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.submit-req-actions .select { width: auto; height: 36px; }
+.submit-req-actions .btn { height: 36px; }
+
+/* Step 3: what will be sent, then the confirmation box. */
+.review-block { padding: 14px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .18); border-radius: var(--radius-lg); }
+.review-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.review-head h3 { color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.review-list { display: grid; gap: 8px; margin: 0; }
+.review-list > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 2px 12px; }
+.review-list dt { color: var(--quiet); font-size: var(--fs-12); }
+.review-list dd { margin: 0; color: var(--ink); font-size: var(--fs-14); overflow-wrap: anywhere; }
+.review-missing { color: var(--danger); }
+.review-reqs { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.review-reqs li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-14); }
+.review-reqs svg { flex: none; width: 16px; height: 16px; }
+.review-reqs .is-sent svg { color: var(--success); }
+.review-reqs .is-missing svg { color: var(--danger); }
+.review-req-state { margin-left: auto; color: var(--quiet); font-size: var(--fs-12); }
+.review-block .hint { color: var(--quiet); font-size: var(--fs-12); line-height: 1.5; }
+.confirm-check { white-space: normal; color: var(--ink); font-size: var(--fs-14); }
+.confirm-check input { width: 18px; height: 18px; }
+
+/* Done, or a link that no longer works. */
+.submit-message { display: grid; justify-items: center; gap: 8px; padding: 30px 22px; text-align: center; }
+.submit-message > svg { width: 44px; height: 44px; color: var(--danger); }
+.submit-message.is-success > svg { color: var(--success); }
+.submit-message h1, .submit-message h2 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-20); font-weight: 600; }
+.submit-message p { max-width: 52ch; color: var(--muted); font-size: var(--fs-14); line-height: 1.55; }
+.submit-message .hint { color: var(--quiet); font-size: var(--fs-12); }
+.submit-message-actions { margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .submit-shell { width: calc(100% - 24px); }
+  .submit-hero h1 { font-size: var(--fs-20); }
+  .submit-panel { padding: 16px 14px 18px; }
+  .submit-grid { grid-template-columns: minmax(0, 1fr); }
+  .submit-grid .f-2, .submit-grid .f-3, .submit-grid .f-4, .submit-grid .f-6 { grid-column: auto; }
+  .stepper { gap: 6px; }
+  .stepper button { flex-direction: column; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px; text-align: center; }
+  .stepper-label { white-space: normal; }
+  .stepper-sub { display: none; }
+  .submit-actions { margin: 0 -14px -18px; padding: 10px 14px; }
+  .submit-actions .btn { flex: 1 1 auto; }
+  .submit-actions-note { flex: none; }
+  .review-list > div { grid-template-columns: minmax(0, 1fr); }
+  .submit-req-actions .btn, .submit-req-actions label { flex: 1 1 140px; }
+  .submit-req-actions .select { width: 100%; }
+}
+
+/* Checklist on wider screens: the name column, then even columns with each mark centered under its heading. */
+@media (min-width: 701px) {
+  .checklist-table { table-layout: fixed; }
+  .checklist-table th:first-child { width: 30%; }
+  .checklist-table th:not(:first-child), .checklist-table td:not(.cell-name) { text-align: center; }
+  .checklist-table th:last-child .sort-button { margin: 0 auto; }
+  .checklist-table .cell-name { overflow: hidden; }
+}
+
+/* A design card still drawing: a soft pulse instead of an empty box. */
+.design-thumb.is-loading { background: linear-gradient(100deg, rgba(255, 255, 255, .04) 30%, rgba(255, 255, 255, .09) 50%, rgba(255, 255, 255, .04) 70%) 0 0 / 220% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -220% 0; } }
+@media (prefers-reduced-motion: reduce) { .design-thumb.is-loading { animation: none; } }
+
+/* --- Phones -------------------------------------------------------------------------------------------------- */
+.account-menu { display: none !important; }
+.editor-actions { display: contents; }
+@media (max-width: 700px) {
+  /* One account menu instead of a bare "T", a hidden name and Sign out. */
+  .header-links .account-menu { display: inline-flex !important; padding-right: 0; }
+  .header-links .text-size-toggle, .header-links .header-user, .header-links .header-signout { display: none; }
+  .account-menu .btn { height: 28px; padding: 0 10px; font-size: var(--fs-12); }
+  .account-menu .more-menu-list { right: auto; left: 0; min-width: 220px; }
+
+  /* An intern's record: the strip, tabs and checklist first; the ID card after them, smaller. */
+  .record-side { order: 2; }
+  .record-side .id-flip { max-width: 260px; }
+
+  /* Certify: the designs as one row to swipe through, so the list is not two screens down. */
+  .design-grid { display: flex; gap: 12px; margin: 0 -16px; padding: 0 16px 6px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; scrollbar-width: none; }
+  .design-grid::-webkit-scrollbar { display: none; }
+  .design-grid > * { flex: 0 0 62%; scroll-snap-align: start; }
+
+  /* Certificate editor: the save state and buttons sit in a bar at the bottom of the screen. */
+  .editor-actions { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, #17160f, #0f0e0b); border-top: 1px solid rgba(198, 162, 84, .25); box-shadow: 0 -10px 24px rgba(0, 0, 0, .45); }
+  .editor-actions .save-state { margin-right: auto; }
+  .editor-actions .more-menu-list { top: auto; bottom: calc(100% + 6px); }
+  .editor-actions > .btn-primary { flex: 1 1 100%; order: 5; }
+  .app-shell:has(.editor-actions) main { padding-bottom: 120px; }
+}
+
+/* Settings: the latest changes under Activity log, and one-line cards. */
+.latest-activity { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--fs-12); }
+.latest-activity li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 2px 10px; color: var(--muted); line-height: 1.45; }
+.latest-activity strong { color: var(--ink); font-weight: 600; }
+.latest-activity-when { color: var(--quiet); }
+.latest-activity-who { color: var(--gold-bright); }
+.panel-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.panel-row h2 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-16); font-weight: 600; letter-spacing: .03em; }
+.panel-row .panel-text { margin-top: 2px; font-size: var(--fs-12); }
+.pace-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; width: 100%; }
+@media (max-width: 700px) { .latest-activity li { grid-template-columns: minmax(0, 1fr); } }
+
+/* Certify Settings: room for long names and roles alike ("MR. MARK ANTHONY SANTOS", "HR-Marketing Associate"). */
+.signatory-setting { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 104px 28px; }
+
+/* Schools: interns' names read as links to their records. */
+.school-intern-list a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(198, 162, 84, .35); text-underline-offset: 3px; }
+.school-intern-list a:hover { color: var(--gold-bright); text-decoration-color: currentColor; }
+
+/* Paging inside cards and windows: the pager runs to the card's edges, and the list dims while a page loads. */
+.paged-panel > .pager, .activity-panel > .pager { margin: 12px -18px -16px; }
+.dialog-body .pager { margin: 10px -18px -16px; }
+.activity-panel[aria-busy="true"] .activity-day { opacity: .55; transition: opacity 160ms; }
+[data-paged] { scroll-margin-top: 12px; }
+
+/* Certify: "Your templates" with its count and Show all. */
+.design-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 10px; }
+.design-sub-head .page-section-sub { margin: 0; }
+.design-sub-count { margin-left: 6px; color: var(--quiet); }

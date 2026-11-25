@@ -1,8 +1,9 @@
-import { Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, reminderMessage } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { Pager, usePaging } from '../components/Pager.tsx';
 import { QrCode, downloadQrPng } from '../components/QrCode.tsx';
 import { LoadFailed, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
@@ -196,6 +197,14 @@ export function LinkDialog({
         </div>
       ) : active && link ? (
         <>
+          {record.submittedAt ? (
+            <div className="notice is-success" style={{ marginBottom: 12 }}>
+              <CircleCheck />
+              <span>
+                {record.profile.firstName} submitted their details on {formatTimestamp(record.submittedAt)}.
+              </span>
+            </div>
+          ) : null}
           <div className="link-share">
             <div className="link-share-main">
               <ReminderMessage record={record} text={message} initial={initialMessage} onChange={setMessage} textRef={messageRef} />
@@ -280,6 +289,7 @@ export function LinkDialog({
 /** Who changed what in this record, newest first. */
 export function HistoryDialog({ record, onClose }: { record: InternRecord; onClose: () => void }) {
   const { result, reload } = useLoad((signal) => api<ActivityEntry[]>(`/interns/${record.id}/activity`, { signal }), [record.id]);
+  const paging = usePaging(result.state === 'ready' ? result.data : [], record.id, 'history');
   return (
     <Dialog
       title="History"
@@ -296,17 +306,20 @@ export function HistoryDialog({ record, onClose }: { record: InternRecord; onClo
       {result.state === 'loading' ? <p className="field-hint">Loading…</p> : null}
       {result.state === 'ready' ? (
         result.data.length ? (
-          <ol className="activity-list">
-            {result.data.map((entry) => (
-              <li key={entry.id}>
-                <time dateTime={entry.createdAt}>{formatTimestamp(entry.createdAt)}</time>
-                <span>
-                  <span className="actor">{entry.actor}</span>
-                  {entry.action}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <>
+            <ol className="activity-list">
+              {paging.rows.map((entry) => (
+                <li key={entry.id}>
+                  <time dateTime={entry.createdAt}>{formatTimestamp(entry.createdAt)}</time>
+                  <span>
+                    <span className="actor">{entry.actor}</span>
+                    {entry.action}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <Pager paging={paging} noun="changes" />
+          </>
         ) : (
           <p className="field-hint">Nothing recorded yet.</p>
         )

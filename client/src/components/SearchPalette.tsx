@@ -1,40 +1,86 @@
-import { Award, FileBadge, GraduationCap, History, Search, Settings, User, Users } from 'lucide-react';
+import { Award, GraduationCap, History, Search, Settings, User, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type CertificateSummary, type InternSummary, type SchoolEntry, certificateKindInfo } from '@apg/shared';
+import type { InternSummary, SchoolEntry } from '@apg/shared';
 import { api } from '../api.ts';
+import { appUrl } from '../apps.ts';
 import { useRouter } from '../router.tsx';
 
-interface Result {
+export interface SearchResult {
   key: string;
-  group: 'Interns' | 'Schools' | 'Certificates' | 'Pages';
+  group: string;
   icon: ReactNode;
   title: string;
   sub: string;
+  /** A page in this app, or a full address in the other app. */
   to: string;
   haystack: string;
+}
+type Result = SearchResult;
+
+/** What one app searches: its lists (loaded each time the box opens) and its pages. */
+export interface SearchSource {
+  load: (signal: AbortSignal) => Promise<{ group: string; items: SearchResult[]; limit: number; preview?: { count: number; label: string } }[]>;
+  pages: SearchResult[];
+  placeholder: string;
+  buttonTitle: string;
 }
 
 const PAGES: Result[] = [
   { key: 'p-interns', group: 'Pages', icon: <Users aria-hidden />, title: 'Interns', sub: 'The list of interns', to: '/', haystack: 'interns list home' },
-  { key: 'p-certs', group: 'Pages', icon: <Award aria-hidden />, title: 'Certificates', sub: 'Completion, awards and custom', to: '/certificates', haystack: 'certificates awards completion custom' },
+  // Certificates are in APG Certify (opens there).
+  { key: 'p-certs', group: 'Pages', icon: <Award aria-hidden />, title: 'Certificates', sub: 'Opens APG Certify', to: appUrl('certify', '/'), haystack: 'certificates awards completion custom certify signatories' },
   { key: 'p-schools', group: 'Pages', icon: <GraduationCap aria-hidden />, title: 'Schools', sub: 'OJT coordinators and contacts', to: '/schools', haystack: 'schools directory coordinator ojt contact university college' },
-  { key: 'p-settings', group: 'Pages', icon: <Settings aria-hidden />, title: 'Settings', sub: 'Signatories, accounts, backups', to: '/settings', haystack: 'settings signatories accounts backups password' },
+  { key: 'p-settings', group: 'Pages', icon: <Settings aria-hidden />, title: 'Settings', sub: 'Accounts, intern links, backups', to: '/settings', haystack: 'settings accounts backups password link' },
   { key: 'p-activity', group: 'Pages', icon: <History aria-hidden />, title: 'Activity log', sub: 'Who changed what', to: '/activity', haystack: 'activity log history changes' },
 ];
 
-const LIMIT = 6;
+/** APG Onboard's search: interns (name, employee ID, school, course), schools and coordinators, and pages. */
+export const ONBOARD_SEARCH: SearchSource = {
+  pages: PAGES,
+  placeholder: 'Search an intern, employee ID, school or page…',
+  buttonTitle: 'Search interns, schools and pages (Ctrl+K)',
+  load: async (signal) => {
+    const [interns, schools] = await Promise.all([api<InternSummary[]>('/interns', { signal }), api<SchoolEntry[]>('/schools', { signal })]);
+    return [
+      {
+        group: 'Interns',
+        limit: 6,
+        preview: { count: 4, label: 'Some interns' },
+        items: interns.map((intern) => ({
+          key: `i-${intern.id}`,
+          group: 'Interns',
+          icon: <User aria-hidden />,
+          title: intern.fullName,
+          sub: [intern.employeeId, intern.school, intern.archived ? 'Archived' : ''].filter(Boolean).join(' · ') || 'Intern',
+          to: `/interns/${intern.id}`,
+          haystack: `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department}`.toLowerCase(),
+        })),
+      },
+      {
+        group: 'Schools',
+        limit: 3,
+        items: schools.map((school) => ({
+          key: `s-${school.name}`,
+          group: 'Schools',
+          icon: <GraduationCap aria-hidden />,
+          title: school.name,
+          sub: [school.coordinator, school.email, school.phone].filter(Boolean).join(' · ') || (school.id === null ? 'Not in the directory yet' : 'School'),
+          to: `/schools?q=${encodeURIComponent(school.name)}`,
+          haystack: `school ${school.name} ${school.coordinator} ${school.email} ${school.phone}`.toLowerCase(),
+        })),
+      },
+    ];
+  },
+};
 
-/**
- * Search everything: interns (name, employee ID, school, course), schools and coordinators, certificates and pages. Opens with Ctrl+K (or the
- * Search button); arrow keys move, Enter opens, Esc closes.
- */
-export function SearchPalette() {
+/** Search with Ctrl+K (or the Search button); arrow keys move, Enter opens, Esc closes. */
+export function SearchPalette({ source = ONBOARD_SEARCH }: { source?: SearchSource }) {
   const { navigate } = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [data, setData] = useState<{ interns: InternSummary[]; certificates: CertificateSummary[]; schools: SchoolEntry[] } | null>(null);
+  const [data, setData] = useState<Awaited<ReturnType<SearchSource['load']>> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -55,54 +101,23 @@ export function SearchPalette() {
     setQuery('');
     setActive(0);
     const controller = new AbortController();
-    Promise.all([
-      api<InternSummary[]>('/interns', { signal: controller.signal }),
-      api<CertificateSummary[]>('/certificates', { signal: controller.signal }),
-      api<SchoolEntry[]>('/schools', { signal: controller.signal }),
-    ])
-      .then(([interns, certificates, schools]) => setData({ interns, certificates, schools }))
+    source
+      .load(controller.signal)
+      .then(setData)
       .catch(() => {});
     requestAnimationFrame(() => inputRef.current?.focus());
     return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const previewLabels = new Map((data ?? []).filter((group) => group.preview).map((group) => [group.group, group.preview!.label]));
   const results = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (item: Result) => words.every((word) => item.haystack.includes(word));
-    const interns: Result[] = (data?.interns ?? []).map((intern) => ({
-      key: `i-${intern.id}`,
-      group: 'Interns',
-      icon: <User aria-hidden />,
-      title: intern.fullName,
-      sub: [intern.employeeId, intern.school, intern.archived ? 'Archived' : ''].filter(Boolean).join(' · ') || 'Intern',
-      to: `/interns/${intern.id}`,
-      haystack: `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department}`.toLowerCase(),
-    }));
-    const certificates: Result[] = (data?.certificates ?? []).map((item) => {
-      const info = certificateKindInfo(item.kind);
-      const what = info.freeHand ? item.awardTitle || 'Custom certificate' : info.label;
-      return {
-        key: `c-${item.id}`,
-        group: 'Certificates',
-        icon: <FileBadge aria-hidden />,
-        title: `${what} · ${item.internName || 'No name yet'}`,
-        sub: [item.awardPeriod, item.status === 'draft' ? 'Draft' : 'Issued'].filter(Boolean).join(' · '),
-        to: `/certificates/${item.id}`,
-        haystack: `${what} ${item.internName} ${item.awardPeriod} ${item.awardTitle} certificate`.toLowerCase(),
-      };
-    });
-    const schools: Result[] = (data?.schools ?? []).map((school) => ({
-      key: `s-${school.name}`,
-      group: 'Schools',
-      icon: <GraduationCap aria-hidden />,
-      title: school.name,
-      sub: [school.coordinator, school.email, school.phone].filter(Boolean).join(' · ') || (school.id === null ? 'Not in the directory yet' : 'School'),
-      to: `/schools?q=${encodeURIComponent(school.name)}`,
-      haystack: `school ${school.name} ${school.coordinator} ${school.email} ${school.phone}`.toLowerCase(),
-    }));
-    if (!words.length) return [...PAGES, ...interns.slice(0, 4)];
-    return [...interns.filter(hit).slice(0, LIMIT), ...schools.filter(hit).slice(0, 3), ...certificates.filter(hit).slice(0, LIMIT), ...PAGES.filter(hit)];
-  }, [data, query]);
+    const groups = data ?? [];
+    if (!words.length) return [...source.pages, ...groups.flatMap((group) => (group.preview ? group.items.slice(0, group.preview.count) : []))];
+    return [...groups.flatMap((group) => group.items.filter(hit).slice(0, group.limit)), ...source.pages.filter(hit)];
+  }, [data, query, source]);
 
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
@@ -112,11 +127,12 @@ export function SearchPalette() {
   const go = (result: Result | undefined) => {
     if (!result) return;
     setOpen(false);
-    navigate(result.to);
+    if (/^https?:/.test(result.to)) window.location.assign(result.to);
+    else navigate(result.to);
   };
 
   const button = (
-    <button type="button" className="header-search" onClick={() => setOpen(true)} title="Search interns, certificates and pages (Ctrl+K)">
+    <button type="button" className="header-search" onClick={() => setOpen(true)} title={source.buttonTitle}>
       <Search aria-hidden />
       <span className="header-search-label">Search</span>
       <kbd>Ctrl K</kbd>
@@ -137,7 +153,7 @@ export function SearchPalette() {
               <input
                 ref={inputRef}
                 value={query}
-                placeholder="Search an intern, employee ID, school, certificate or page…"
+                placeholder={source.placeholder}
                 aria-label="Search"
                 aria-controls="search-results"
                 aria-activedescendant={results[active] ? `search-${results[active].key}` : undefined}
@@ -167,7 +183,7 @@ export function SearchPalette() {
                 lastGroup = result.group;
                 return (
                   <div key={result.key}>
-                    {heading ? <p className="search-group">{!query.trim() && heading === 'Interns' ? 'Some interns' : heading}</p> : null}
+                    {heading ? <p className="search-group">{!query.trim() && previewLabels.has(heading) ? previewLabels.get(heading) : heading}</p> : null}
                     <button
                       type="button"
                       id={`search-${result.key}`}

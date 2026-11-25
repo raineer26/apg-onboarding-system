@@ -1,10 +1,13 @@
 export class ApiError extends Error {
   status: number;
   field?: string;
-  constructor(status: number, message: string, field?: string) {
+  /** Every field that needs fixing, when the server checked a whole form. */
+  fields?: Record<string, string>;
+  constructor(status: number, message: string, field?: string, fields?: Record<string, string>) {
     super(message);
     this.status = status;
     this.field = field;
+    this.fields = fields;
   }
 }
 
@@ -45,7 +48,8 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   if (!response.ok) {
     const message = (data as { error?: string } | null)?.error ?? `The server answered with an error (${response.status}).`;
     if (response.status === 401 && !options.quiet401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-    throw new ApiError(response.status, message, (data as { field?: string } | null)?.field);
+    const body = data as { field?: string; fields?: Record<string, string> } | null;
+    throw new ApiError(response.status, message, body?.field, body?.fields);
   }
   return data as T;
 }
@@ -57,4 +61,10 @@ export function errorMessage(error: unknown): string {
 
 export function fileUrl(id: number, download = false): string {
   return `/api/files/${id}${download ? '?download=1' : ''}`;
+}
+
+/** Where to open a stored file: its own address when it has one (Certify showing a file kept in Onboard). */
+export function fileHref(file: { id: number; url?: string }, download = false): string {
+  if (!file.url) return fileUrl(file.id, download);
+  return download ? `${file.url}${file.url.includes('?') ? '&' : '?'}download=1` : file.url;
 }

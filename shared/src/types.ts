@@ -20,6 +20,7 @@ export interface InternProfile {
   /** APG's ID for the intern, e.g. APG-2026-108, the same as in the attendance system. Printed on certificates. */
   employeeId: string;
   department: string;
+  /** Not shown anywhere: APG does not assign supervisors to interns yet. Kept so it can come back without a migration. */
   supervisor: string;
   requiredHours: number;
   completedHours: number;
@@ -43,8 +44,8 @@ export function normalizeEmployeeId(value: string): string {
 
 export const GENDER_OPTIONS: readonly { value: InternProfile['gender']; label: string }[] = [
   { value: '', label: 'Not set' },
-  { value: 'male', label: 'He / his' },
-  { value: 'female', label: 'She / her' },
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
 ];
 
 /** Fields an intern may fill in through their submission link. Hours, dates and assignment stay with HR. */
@@ -84,7 +85,7 @@ export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   completedHours: 'Completed OJT hours',
   startDate: 'Start date',
   endDate: 'End date',
-  gender: 'Pronouns on certificates',
+  gender: 'Gender',
 };
 
 export const EMPTY_PROFILE: InternProfile = {
@@ -145,6 +146,8 @@ export interface FileInfo {
   uploadedAt: string;
   /** "Intern link" or the HR account's name. */
   uploadedBy: string;
+  /** Where to open it, when that is not this app's /api/files/:id (Certify showing a file kept in Onboard). */
+  url?: string;
 }
 
 export interface RequirementState {
@@ -154,6 +157,8 @@ export interface RequirementState {
   variant: string | null;
   file: FileInfo | null;
   status: RequirementStatus;
+  /** The intern said on their link page that they will send this later (cleared once a file comes in). */
+  later: boolean;
 }
 
 export type IssuedDocumentKey = 'work_plan' | 'coc';
@@ -163,7 +168,7 @@ export const ISSUED_DOCUMENTS: readonly { key: IssuedDocumentKey; label: string;
   {
     key: 'coc',
     label: 'Certificate of Completion',
-    hint: 'Prepare it in the certificate editor, or upload the signed copy.',
+    hint: 'Made in APG Certify, or upload the signed copy.',
   },
 ];
 
@@ -229,12 +234,12 @@ export interface InternRecord {
   requirements: RequirementState[];
   documents: IssuedDocument[];
   link: InternLinkInfo | null;
-  /** Certificates made in the editor for this intern (Completion and awards). */
-  certificates: CertificateSummary[];
   /** The intern's school from the school directory (matched by name), or null when it is not in the directory. */
   school: (SchoolContact & { id: number; name: string }) | null;
   /** The picture of the front of the intern's printed company ID (from the attendance system), if there is one. */
   idCard: FileInfo | null;
+  /** When the intern pressed "Submit to HR" on their link page, or null. */
+  submittedAt: string | null;
 }
 
 /** One person from an attendance system backup, and what importing them would do here. */
@@ -343,6 +348,8 @@ export interface CertificateSummary {
   issueDate: string;
   status: CertificateStatus;
   file: FileInfo | null;
+  /** Group certificates: the members' names (interns' current names from Onboard). */
+  members: string[];
   editedFields: number;
   createdAt: string;
   updatedAt: string;
@@ -386,10 +393,13 @@ export interface ActivityLogEntry {
   internName: string | null;
 }
 
+/** One page of the activity log, newest first (`?page=` from 1, `?size=` up to 50). */
 export interface ActivityLogPage {
   entries: ActivityLogEntry[];
-  /** Pass as `before` to load older entries; null at the start of the log. */
-  next: number | null;
+  /** How many entries match the search, on all pages. */
+  total: number;
+  page: number;
+  size: number;
   actors: string[];
 }
 
@@ -431,10 +441,48 @@ export interface AttentionItem {
   interns: { id: number; name: string; note: string }[];
 }
 
-/** Counts shown next to the section menu. */
+/** Counts shown next to APG Certify's section menu. */
 export interface Overview {
   /** Certificates started in the editor but not saved as a PDF yet. */
   certificateDrafts: number;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The bridge: what APG Onboard tells APG Certify (server to server, with the app key)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The Certificate of Completion on an intern's Documents tab in Onboard. */
+export interface CompletionSlot {
+  /** generated: issued from Certify; uploaded: a signed copy HR uploaded in Onboard. */
+  source: 'uploaded' | 'generated';
+  file: FileInfo;
+  issuedAt: string;
+}
+
+/**
+ * An intern as Certify lists them: enough to pick the right person. The details a certificate prints come with one
+ * intern at a time (CertifyInternDetail); papers, hours, contact details and links stay in Onboard.
+ */
+export interface CertifyIntern extends Pick<InternSummary, 'id' | 'fullName' | 'sortName' | 'employeeId' | 'department' | 'archived'> {
+  coc: CompletionSlot | null;
+}
+
+/** A certificate an intern received, as Onboard lists it on their Documents tab (from Certify). */
+export interface InternCertificate {
+  id: number;
+  kind: CertificateKind;
+  /** "Best in Listing · October 2026", "Mr. and Ms. APG". */
+  title: string;
+  status: CertificateStatus;
+  /** Set when the intern is one of a group's members: the group's name. */
+  group: string | null;
+  updatedAt: string;
+}
+
+/** One intern with the profile facts certificates print (contact details left out). */
+export interface CertifyInternDetail {
+  intern: CertifyIntern;
+  profile: InternProfile;
 }
 
 export interface AuthState {
@@ -481,26 +529,41 @@ export const DEFAULT_SIGNATORIES: SignatoryPreset[] = [
   { key: 'it_admin', name: 'DEIGN GREY O. LAZARO', role: 'IT Administrator' },
 ];
 
+/** APG Onboard's settings. */
 export interface AppSettings {
   companyName: string;
   companyAddress: string;
   /** Base address put in front of intern submission links, e.g. http://192.168.1.20:4310 */
   linkBaseUrl: string;
-  signatories: SignatoryPreset[];
 }
 
+const APG_NAME = 'Alpha Premier Group of Companies OPC';
+const APG_ADDRESS =
+  'Unit 3104 Philippine Stock Exchange Centre, Tektite East Tower, Exchange Road, Ortigas Center, San Antonio, Pasig City';
+
 export const DEFAULT_SETTINGS: AppSettings = {
-  companyName: 'Alpha Premier Group of Companies OPC',
-  companyAddress:
-    'Unit 3104 Philippine Stock Exchange Centre, Tektite East Tower, Exchange Road, Ortigas Center, San Antonio, Pasig City',
+  companyName: APG_NAME,
+  companyAddress: APG_ADDRESS,
   linkBaseUrl: '',
-  signatories: DEFAULT_SIGNATORIES,
 };
 
-export const SETTINGS_LABELS: Record<Exclude<keyof AppSettings, 'signatories'>, string> = {
+export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
   companyName: 'Company name',
   companyAddress: 'Office address',
   linkBaseUrl: 'Link address',
+};
+
+/** APG Certify's settings: what certificates print besides the person's own details. */
+export interface CertifySettings {
+  companyName: string;
+  companyAddress: string;
+  signatories: SignatoryPreset[];
+}
+
+export const DEFAULT_CERTIFY_SETTINGS: CertifySettings = {
+  companyName: APG_NAME,
+  companyAddress: APG_ADDRESS,
+  signatories: DEFAULT_SIGNATORIES,
 };
 
 /** What an intern sees on their submission page. No files are sent back, only names and dates. */
@@ -508,6 +571,10 @@ export interface SubmissionView {
   firstName: string;
   companyName: string;
   expiresAt: string;
+  /** When the intern last pressed "Submit to HR", or null. */
+  submittedAt: string | null;
+  /** They changed details or files through the link after submitting. */
+  changedSinceSubmit: boolean;
   profile: Pick<InternProfile, InternEditableField>;
   requirements: {
     key: RequirementKey;
@@ -515,6 +582,8 @@ export interface SubmissionView {
     variant: string | null;
     fileName: string | null;
     uploadedAt: string | null;
+    /** "I'll send this later" is ticked. */
+    later: boolean;
   }[];
 }
 

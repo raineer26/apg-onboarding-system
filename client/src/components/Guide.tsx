@@ -1,10 +1,18 @@
-import { Award, CircleHelp, ClipboardCheck, Link2, Timer, UserPlus } from 'lucide-react';
+import { Award, CircleHelp, ClipboardCheck, Link2, type LucideIcon, Timer, UserPlus } from 'lucide-react';
 import { useState } from 'react';
+import { useRouter } from '../router.tsx';
 import { Dialog } from './Dialog.tsx';
 
 const GUIDE_KEY = 'apg:guide-dismissed';
 
-const STEPS = [
+export interface GuideStep {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+}
+
+/** APG Onboard's five steps, from a new intern to their certificate. */
+const ONBOARD_STEPS: GuideStep[] = [
   {
     icon: UserPlus,
     title: 'Add the intern',
@@ -28,14 +36,14 @@ const STEPS = [
   {
     icon: Award,
     title: 'Make the certificate',
-    text: 'When the hours are done, open Documents & certificates and press "Open in editor". Check the text, then press "Issue certificate".',
+    text: 'When the hours are done, open the Documents tab and press "Open in Certify". Check the text, then press "Issue certificate": it comes back to the Documents tab by itself.',
   },
 ];
 
-function GuideSteps() {
+function GuideSteps({ steps }: { steps: GuideStep[] }) {
   return (
     <ol className="guide-steps">
-      {STEPS.map((step, index) => (
+      {steps.map((step, index) => (
         <li key={step.title}>
           <span className="guide-step-icon" aria-hidden>
             <step.icon />
@@ -64,12 +72,23 @@ function hintWanted(): boolean {
 }
 
 /**
- * Help in the header: opens the five steps in a dialog. For someone new, a small "New here?" bubble points at it
- * until they open the steps or press "Got it".
+ * Help in the header: opens the steps in a dialog. In Onboard, someone new sees a small "New here?" bubble pointing
+ * at it, on the Interns page only (where it covers nothing) and not on phones, until they open the steps or press
+ * "Got it".
  */
-export function HelpButton() {
+export function HelpButton({
+  steps = ONBOARD_STEPS,
+  description = 'Five steps from a new intern to their certificate.',
+  newcomerHint = true,
+}: {
+  steps?: GuideStep[];
+  description?: string;
+  newcomerHint?: boolean;
+}) {
+  const { path } = useRouter();
   const [open, setOpen] = useState(false);
-  const [hint, setHint] = useState(hintWanted);
+  const [hintState, setHint] = useState(hintWanted);
+  const hint = newcomerHint && hintState && path === '/';
   const dismiss = () => {
     setHint(false);
     try {
@@ -106,7 +125,7 @@ export function HelpButton() {
       {open ? (
         <Dialog
           title="How it works"
-          description="Five steps from a new intern to their certificate."
+          description={description}
           onClose={() => setOpen(false)}
           footer={
             <button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>
@@ -114,7 +133,7 @@ export function HelpButton() {
             </button>
           }
         >
-          <GuideSteps />
+          <GuideSteps steps={steps} />
           <p className="field-hint" style={{ marginTop: 14 }}>
             Look for the <CircleHelp className="inline-icon" aria-label="question mark" /> marks around the system for short
             explanations.

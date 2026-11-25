@@ -3,19 +3,23 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "APG Internship Onboarding and Records System: intern profiles, requirements checklist with scanned copies, intern submission links and Certificate of Completion editor.",
+  "description": "APG Onboard (intern profiles, requirements, hours, ID cards, intern links, schools) and APG Certify (certificates: Completion, awards, custom), two apps that talk through a small bridge.",
   "workspaces": [
     "shared",
     "server",
+    "certify",
     "client"
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w client",
-    "start": "npm run start -w server",
+    "start": "node scripts/start.mjs",
+    "start:onboard": "npm run start -w server",
+    "start:certify": "npm run start -w certify",
     "seed": "npm run seed -w server",
-    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
-    "test": "npm run test -w shared && npm run test -w server"
+    "move-certificates": "npm run move-from-onboard -w certify",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w certify && npm run typecheck -w client",
+    "test": "npm run test -w shared && npm run test -w server && npm run test -w certify"
   },
   "engines": {
     "node": ">=22.13"

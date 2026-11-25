@@ -1,12 +1,12 @@
 import { Download, ExternalLink } from 'lucide-react';
 import { type FileInfo, formatBytes } from '@apg/shared';
-import { fileUrl } from '../api.ts';
+import { fileHref } from '../api.ts';
 import { Dialog } from './Dialog.tsx';
 import { formatTimestamp } from './ui.tsx';
 
 /** Opens a stored file inside the app: PDFs in the browser's viewer, images as they are, Word files to download. */
 export function FileViewer({ file, title, onClose }: { file: FileInfo; title: string; onClose: () => void }) {
-  const url = fileUrl(file.id);
+  const url = fileHref(file);
   const isPdf = file.mimeType === 'application/pdf';
   const isImage = file.mimeType.startsWith('image/');
   return (
@@ -23,7 +23,7 @@ export function FileViewer({ file, title, onClose }: { file: FileInfo; title: st
             <ExternalLink aria-hidden />
             Open in new tab
           </a>
-          <a className="btn btn-primary" href={fileUrl(file.id, true)} download={file.originalName}>
+          <a className="btn btn-primary" href={fileHref(file, true)} download={file.originalName}>
             <Download aria-hidden />
             Download
           </a>

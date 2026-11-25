@@ -1,4 +1,4 @@
-import { CalendarDays, CircleCheck, Clock, Pencil, TrendingUp } from 'lucide-react';
+import { Award, CalendarDays, CircleCheck, Clock, Pencil, TrendingUp } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import {
   type InternRecord,
@@ -8,6 +8,7 @@ import {
   hoursProgress,
   shownEndText,
 } from '@apg/shared';
+import { appUrl } from '../apps.ts';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { useToast } from '../toasts.tsx';
@@ -108,7 +109,16 @@ export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecor
 
   let pace: ReactNode = null;
   if (!progress.required) pace = 'Set the required hours in the profile to see progress.';
-  else if (progress.done) pace = 'Required hours are complete. The Certificate of Completion can be prepared.';
+  else if (progress.done)
+    pace = (
+      <span className="pace-done">
+        Required hours are complete. The Certificate of Completion can be prepared.
+        <a className="btn btn-outline btn-small" href={appUrl('certify', `/interns/${record.id}/completion`)}>
+          <Award aria-hidden />
+          Open in Certify
+        </a>
+      </span>
+    );
   else if (progress.perWeekdayNeeded !== null && progress.weekdaysLeft !== null)
     pace = (
       <>

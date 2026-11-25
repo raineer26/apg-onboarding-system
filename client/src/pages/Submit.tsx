@@ -1,35 +1,265 @@
-import { Camera, CircleCheck, Info, Upload } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, CircleCheck, Clock, FileText, Info, Pencil, Send, Upload } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
   ACCEPT_DESCRIPTION,
-  GENDER_OPTIONS,
   type InternEditableField,
   MAX_UPLOAD_BYTES,
   PROFILE_FIELD_LABELS,
   REQUIREMENTS,
   type RequirementDefinition,
+  SUFFIX_OPTIONS,
   type SubmissionView,
+  checkInternDetails,
   formatDateLong,
+  normalizeMobile,
+  tidyName,
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
-import { Brand, formatTimestampDate } from '../components/ui.tsx';
+import { Brand, formatTimestamp } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
 
-const FIELDS: { key: InternEditableField; span?: 2 | 3; type?: string; autoComplete?: string; required?: boolean }[] = [
-  { key: 'firstName', autoComplete: 'given-name', required: true },
-  { key: 'middleName', autoComplete: 'additional-name' },
-  { key: 'lastName', autoComplete: 'family-name', required: true },
-  { key: 'suffix', autoComplete: 'honorific-suffix' },
-  { key: 'email', type: 'email', autoComplete: 'email' },
-  { key: 'phone', type: 'tel', autoComplete: 'tel', required: true },
-  { key: 'gender', type: 'gender', autoComplete: 'off' },
-  { key: 'address', span: 2, autoComplete: 'street-address' },
-  { key: 'emergencyContactName', span: 2, autoComplete: 'off', required: true },
-  { key: 'emergencyContactPhone', type: 'tel', autoComplete: 'off' },
-  { key: 'school', span: 3, autoComplete: 'organization', required: true },
-  { key: 'course', span: 3, autoComplete: 'off', required: true },
+type Step = 'details' | 'requirements' | 'review' | 'done';
+type Values = Record<InternEditableField, string>;
+type Errors = Partial<Record<InternEditableField, string>>;
+
+// --- Step 1: details -------------------------------------------------------------------------------------------
+
+interface FieldSpec {
+  key: InternEditableField;
+  type?: 'text' | 'email' | 'tel';
+  autoComplete?: string;
+  inputMode?: 'text' | 'email' | 'tel';
+  placeholder?: string;
+  hint?: string;
+  /** Width on a wide screen, in sixths of the row: 2 (a third), 3 (a half), 4 (two thirds) or 6 (the whole row). */
+  span: 2 | 3 | 4 | 6;
+  /** How the value is tidied when leaving the box. */
+  tidy?: (value: string) => string;
+}
+
+const person = (value: string) => tidyName(value, 'person');
+const title = (value: string) => tidyName(value, 'title');
+
+const GROUPS: { title: string; fields: FieldSpec[] }[] = [
+  {
+    title: 'Your name',
+    fields: [
+      { key: 'firstName', autoComplete: 'given-name', tidy: person, span: 2 },
+      { key: 'middleName', autoComplete: 'additional-name', tidy: person, span: 2 },
+      { key: 'lastName', autoComplete: 'family-name', tidy: person, span: 2 },
+    ],
+  },
+  {
+    title: 'Contact',
+    fields: [
+      { key: 'phone', type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '0917 123 4567', tidy: (value) => normalizeMobile(value) ?? value.trim(), span: 2 },
+      { key: 'email', type: 'email', inputMode: 'email', autoComplete: 'email', placeholder: 'juan.delacruz@gmail.com', tidy: (value) => value.trim().toLowerCase(), span: 4 },
+      { key: 'address', autoComplete: 'street-address', placeholder: 'House no., street, barangay, city', span: 6 },
+    ],
+  },
+  {
+    title: 'In case of emergency',
+    fields: [
+      { key: 'emergencyContactName', autoComplete: 'off', placeholder: 'e.g. your parent or guardian', tidy: person, span: 4 },
+      { key: 'emergencyContactPhone', type: 'tel', inputMode: 'tel', autoComplete: 'off', placeholder: '0917 123 4567', tidy: (value) => normalizeMobile(value) ?? value.trim(), span: 2 },
+    ],
+  },
+  {
+    title: 'School',
+    fields: [
+      { key: 'school', autoComplete: 'organization', placeholder: 'Full name of your school', tidy: title, span: 3 },
+      { key: 'course', autoComplete: 'off', placeholder: 'e.g. BS Information Technology', tidy: title, span: 3 },
+    ],
+  },
 ];
+
+const OPTIONAL = new Set<InternEditableField>(['middleName', 'suffix']);
+/** The order fields are checked and focused in. */
+const FIELD_ORDER: InternEditableField[] = ['firstName', 'middleName', 'lastName', 'suffix', 'gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone', 'school', 'course'];
+
+function FieldError({ message }: { message?: string }) {
+  return message ? (
+    <span className="field-error" role="alert">
+      {message}
+    </span>
+  ) : null;
+}
+
+function DetailsStep({
+  token,
+  view,
+  onSaved,
+}: {
+  token: string;
+  view: SubmissionView;
+  onSaved: (view: SubmissionView) => void;
+}) {
+  const toast = useToast();
+  const [values, setValues] = useState<Values>(() => ({ ...view.profile }) as Values);
+  const [touched, setTouched] = useState<Set<InternEditableField>>(() => new Set());
+  const [showAll, setShowAll] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const errors: Errors = { ...checkInternDetails(values as SubmissionView['profile']), ...serverErrors };
+  const visibleError = (field: InternEditableField) => (showAll || touched.has(field) ? errors[field] : undefined);
+  const dirty = FIELD_ORDER.some((field) => (values[field] ?? '') !== (view.profile[field] ?? ''));
+  const errorCount = Object.keys(errors).length;
+
+  const set = (field: InternEditableField, value: string) => {
+    setValues((current) => ({ ...current, [field]: value }));
+    setServerErrors((current) => {
+      if (!(field in current)) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+  const leave = (spec: FieldSpec) => {
+    if (spec.tidy) set(spec.key, spec.tidy(values[spec.key] ?? ''));
+    setTouched((current) => new Set(current).add(spec.key));
+  };
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setShowAll(true);
+    setFormError(null);
+    if (errorCount) {
+      const first = FIELD_ORDER.find((field) => errors[field]);
+      if (first) document.getElementById(`submit-${first}`)?.focus();
+      return;
+    }
+    if (!dirty) {
+      onSaved(view);
+      return;
+    }
+    setSaving(true);
+    try {
+      const data = await api<SubmissionView>(`/submit/${token}/profile`, { method: 'PATCH', body: values, quiet401: true });
+      toast('Your details are saved.');
+      onSaved(data);
+    } catch (err) {
+      const fields = err instanceof ApiError ? (err.fields ?? (err.field ? { [err.field]: err.message } : null)) : null;
+      if (fields) setServerErrors(fields as Errors);
+      else setFormError(errorMessage(err));
+      setSaving(false);
+    }
+  }
+
+  const input = (spec: FieldSpec) => {
+    const id = `submit-${spec.key}`;
+    const message = visibleError(spec.key);
+    return (
+      <div key={spec.key} className={`field f-${spec.span}`}>
+        <label htmlFor={id}>
+          {PROFILE_FIELD_LABELS[spec.key]}
+          {OPTIONAL.has(spec.key) ? <span className="optional"> (optional)</span> : null}
+        </label>
+        <input
+          id={id}
+          className="input"
+          type={spec.type ?? 'text'}
+          inputMode={spec.inputMode}
+          autoComplete={spec.autoComplete}
+          placeholder={spec.placeholder}
+          value={values[spec.key] ?? ''}
+          aria-invalid={Boolean(message)}
+          aria-describedby={message ? `${id}-error` : undefined}
+          onChange={(event) => set(spec.key, event.target.value)}
+          onBlur={() => leave(spec)}
+        />
+        <span id={`${id}-error`}>
+          <FieldError message={message} />
+        </span>
+      </div>
+    );
+  };
+
+  return (
+    <form onSubmit={save} noValidate className="submit-step">
+      <p className="submit-step-note">All fields are needed unless marked optional. Nothing is sent until you press Save.</p>
+      {GROUPS.map((group, index) => (
+        <fieldset key={group.title} className="submit-group">
+          <legend>{group.title}</legend>
+          <div className="submit-grid">
+            {group.fields.map(input)}
+            {index === 0 ? (
+              <div className="field f-2">
+                <label htmlFor="submit-suffix">
+                  {PROFILE_FIELD_LABELS.suffix}
+                  <span className="optional"> (optional)</span>
+                </label>
+                <select
+                  id="submit-suffix"
+                  className="select"
+                  value={values.suffix ?? ''}
+                  aria-invalid={Boolean(visibleError('suffix'))}
+                  onChange={(event) => set('suffix', event.target.value)}
+                >
+                  <option value="">None</option>
+                  {[...new Set([...SUFFIX_OPTIONS, ...(values.suffix && !(SUFFIX_OPTIONS as readonly string[]).includes(values.suffix) ? [values.suffix] : [])])].map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+                <FieldError message={visibleError('suffix')} />
+              </div>
+            ) : null}
+            {index === 0 ? (
+              <div className="field f-2">
+                <label htmlFor="submit-gender">{PROFILE_FIELD_LABELS.gender}</label>
+                <select
+                  id="submit-gender"
+                  className="select"
+                  value={values.gender ?? ''}
+                  aria-invalid={Boolean(visibleError('gender'))}
+                  onChange={(event) => {
+                    set('gender', event.target.value);
+                    setTouched((current) => new Set(current).add('gender'));
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose
+                  </option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+                <FieldError message={visibleError('gender')} />
+              </div>
+            ) : null}
+          </div>
+        </fieldset>
+      ))}
+
+      {showAll && errorCount ? (
+        <div className="notice is-error" role="alert">
+          <CircleAlert />
+          <span>
+            Please fix the {errorCount === 1 ? 'field' : `${errorCount} fields`} marked in red, then press Save again.
+          </span>
+        </div>
+      ) : null}
+      {formError ? (
+        <div className="notice is-error" role="alert">
+          <CircleAlert />
+          <span>{formError}</span>
+        </div>
+      ) : null}
+
+      <div className="submit-actions">
+        <span className="submit-actions-note">{dirty ? 'Not saved yet' : errorCount ? `${errorCount} to fill in` : 'Saved'}</span>
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          {saving ? 'Saving…' : dirty || errorCount ? 'Save and continue' : 'Continue'}
+          <ArrowRight aria-hidden />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// --- Step 2: requirements --------------------------------------------------------------------------------------
 
 function RequirementUpload({
   token,
@@ -44,11 +274,12 @@ function RequirementUpload({
 }) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const [variant, setVariant] = useState(item.variant ?? def.variants?.[0]?.value ?? '');
   const [busy, setBusy] = useState(false);
+  const [justSent, setJustSent] = useState(false);
   // Photos of a paper document, one per page, sent together as one PDF.
   const [pages, setPages] = useState<{ blob: Blob; url: string }[]>([]);
-  const cameraRef = useRef<HTMLInputElement>(null);
 
   async function addPhotos(files: File[]) {
     for (const file of files) {
@@ -68,15 +299,14 @@ function RequirementUpload({
     });
   }
 
-  async function sendPages() {
+  async function send(form: FormData, path: 'file' | 'photos', done: string) {
     setBusy(true);
-    const form = new FormData();
-    pages.forEach((page, index) => form.append('photos', page.blob, `page-${index + 1}.jpg`));
     if (def.variants && variant) form.append('variant', variant);
     try {
-      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/photos`, { method: 'PUT', form, quiet401: true }));
-      toast(`${def.label} sent to HR as one PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
-      clearPages();
+      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/${path}`, { method: 'PUT', form, quiet401: true }));
+      toast(done);
+      setJustSent(true);
+      if (path === 'photos') clearPages();
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -84,18 +314,20 @@ function RequirementUpload({
     }
   }
 
-  async function upload(file: File) {
+  function upload(file: File) {
     if (file.size > MAX_UPLOAD_BYTES) {
       toast(`${file.name} is larger than 15 MB. Scan it at a lower resolution and try again.`, 'error');
       return;
     }
-    setBusy(true);
     const form = new FormData();
     form.append('file', file);
-    if (def.variants && variant) form.append('variant', variant);
+    void send(form, 'file', `${def.label} sent to HR.`);
+  }
+
+  async function setLater(later: boolean) {
+    setBusy(true);
     try {
-      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/file`, { method: 'PUT', form, quiet401: true }));
-      toast(`${def.label} sent to HR.`);
+      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/later`, { method: 'PUT', body: { later }, quiet401: true }));
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -105,27 +337,37 @@ function RequirementUpload({
 
   const sent = Boolean(item.fileName);
   return (
-    <div className="submit-req">
-      <div>
+    <div className={`submit-req${sent ? ' is-sent' : item.later ? ' is-later' : ''}${justSent ? ' is-fresh' : ''}`}>
+      <div className="submit-req-head">
         <h3>{def.label}</h3>
+        {busy ? (
+          <span className="status is-gold">Saving…</span>
+        ) : sent ? (
+          <span className="status is-success">Sent to HR</span>
+        ) : item.later ? (
+          <span className="status is-warning">Will send later</span>
+        ) : (
+          <span className="status is-danger">Not sent yet</span>
+        )}
+      </div>
+      {sent ? (
+        <p className="submit-req-file">
+          <FileText aria-hidden />
+          <span>
+            <strong>{item.fileName}</strong>
+            <span>{item.uploadedAt ? `Received ${formatTimestamp(item.uploadedAt)}` : 'Received'}</span>
+          </span>
+        </p>
+      ) : (
         <p className="hint">
           {def.hint} {ACCEPT_DESCRIPTION[def.accepts]}, up to 15 MB.
         </p>
-        <p style={{ marginTop: 4 }}>
-          {sent ? (
-            <span className="status is-success">
-              Sent {item.uploadedAt ? formatTimestampDate(item.uploadedAt) : ''} · {item.fileName}
-            </span>
-          ) : (
-            <span className="status">Not sent yet</span>
-          )}
-        </p>
-      </div>
-      <div className="req-side">
+      )}
+      <div className="submit-req-actions">
         {def.variants ? (
           <label>
             <span className="visually-hidden">Which clearance</span>
-            <select className="select" value={variant} onChange={(event) => setVariant(event.target.value)}>
+            <select className="select" value={variant} onChange={(event) => setVariant(event.target.value)} disabled={busy}>
               {def.variants.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -136,7 +378,7 @@ function RequirementUpload({
         ) : null}
         <button type="button" className="btn btn-outline" onClick={() => inputRef.current?.click()} disabled={busy}>
           <Upload aria-hidden />
-          {busy ? 'Uploading…' : sent ? 'Send a new file' : 'Upload a file'}
+          {sent ? 'Replace file' : 'Upload file'}
         </button>
         <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy}>
           <Camera aria-hidden />
@@ -163,10 +405,16 @@ function RequirementUpload({
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = '';
-            if (file) void upload(file);
+            if (file) upload(file);
           }}
         />
       </div>
+      {sent ? null : (
+        <label className="check later-check">
+          <input type="checkbox" checked={item.later} disabled={busy} onChange={(event) => void setLater(event.target.checked)} />
+          <span>Not ready yet? I'll send this later</span>
+        </label>
+      )}
       {pages.length ? (
         <div className="photo-pages">
           <p className="hint">
@@ -198,8 +446,17 @@ function RequirementUpload({
             <button type="button" className="btn btn-text" onClick={clearPages} disabled={busy}>
               Cancel
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => void sendPages()} disabled={busy}>
-              {busy ? 'Sending…' : `Send as one PDF`}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const form = new FormData();
+                pages.forEach((page, index) => form.append('photos', page.blob, `page-${index + 1}.jpg`));
+                void send(form, 'photos', `${def.label} sent to HR as one PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+              }}
+              disabled={busy}
+            >
+              {busy ? 'Sending…' : 'Send as one PDF'}
             </button>
           </div>
         </div>
@@ -228,44 +485,209 @@ async function shrinkPhoto(file: File): Promise<Blob> {
   }
 }
 
-/** The page an intern opens from their private link. Phones first. */
+// --- Step 3: review and submit ---------------------------------------------------------------------------------
+
+function ReviewStep({ token, view, onView, onEdit }: { token: string; view: SubmissionView; onView: (view: SubmissionView) => void; onEdit: (step: Step) => void }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const p = view.profile;
+  const unanswered = view.requirements.filter((item) => !item.fileName && !item.later);
+  const later = view.requirements.filter((item) => !item.fileName && item.later);
+  const detailsOk = Object.keys(checkInternDetails(p)).length === 0;
+  const ready = detailsOk && unanswered.length === 0;
+  const fullName = [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ');
+  const rows: [string, string][] = [
+    ['Name', fullName],
+    ['Gender', p.gender === 'male' ? 'Male' : p.gender === 'female' ? 'Female' : ''],
+    ['Mobile number', p.phone],
+    ['Email', p.email],
+    ['Home address', p.address],
+    ['Emergency contact', [p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')],
+    ['School', [p.school, p.course].filter(Boolean).join(' · ')],
+  ];
+
+  async function submit() {
+    if (!confirmed) {
+      setError('Tick the box to confirm your details are correct.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      onView(await api<SubmissionView>(`/submit/${token}/submit`, { method: 'POST', body: { confirm: true }, quiet401: true }));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="submit-step">
+      <div className="review-grid">
+      <section className="review-block" aria-labelledby="review-details">
+        <div className="review-head">
+          <h3 id="review-details">Your details</h3>
+          <button type="button" className="btn btn-text btn-small" onClick={() => onEdit('details')}>
+            <Pencil aria-hidden />
+            Edit
+          </button>
+        </div>
+        <dl className="review-list">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value || <span className="review-missing">Missing</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="review-block" aria-labelledby="review-requirements">
+        <div className="review-head">
+          <h3 id="review-requirements">Requirements</h3>
+          <button type="button" className="btn btn-text btn-small" onClick={() => onEdit('requirements')}>
+            <Pencil aria-hidden />
+            Change
+          </button>
+        </div>
+        <ul className="review-reqs">
+          {REQUIREMENTS.map((def) => {
+            const item = view.requirements.find((entry) => entry.key === def.key)!;
+            return (
+              <li key={def.key} className={item.fileName ? 'is-sent' : item.later ? 'is-later' : 'is-missing'}>
+                {item.fileName ? <Check aria-hidden /> : item.later ? <Clock aria-hidden /> : <CircleAlert aria-hidden />}
+                <span>{def.label}</span>
+                <span className="review-req-state">{item.fileName ? 'Sent' : item.later ? 'Will send later' : 'Not answered'}</span>
+              </li>
+            );
+          })}
+        </ul>
+        {later.length ? (
+          <p className="hint">
+            Send the {later.length === 1 ? 'one' : `${later.length}`} marked "later" with this same link when ready, until {formatDateLong(view.expiresAt.slice(0, 10))}.
+          </p>
+        ) : null}
+      </section>
+      </div>
+
+      {!detailsOk ? (
+        <div className="notice is-error" role="alert">
+          <CircleAlert />
+          <span>Some of your details are missing or need fixing. Press Edit above to finish them before submitting.</span>
+        </div>
+      ) : unanswered.length ? (
+        <div className="notice is-error" role="alert">
+          <CircleAlert />
+          <span>
+            For each requirement, upload it or tick "I'll send this later". Still to answer:{' '}
+            {unanswered.map((item) => REQUIREMENTS.find((def) => def.key === item.key)!.label).join(', ')}.
+          </span>
+        </div>
+      ) : (
+        <label className="check confirm-check">
+          <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+          <span>My details are correct and the files are mine.</span>
+        </label>
+      )}
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="submit-actions">
+        <button type="button" className="btn btn-outline" onClick={() => onEdit('requirements')}>
+          <ArrowLeft aria-hidden />
+          Back
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={busy || !ready}>
+          <Send aria-hidden />
+          {busy ? 'Submitting…' : view.submittedAt ? 'Submit again' : 'Submit to HR'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// --- The page --------------------------------------------------------------------------------------------------
+
+const STEPS: { key: Exclude<Step, 'done'>; label: string }[] = [
+  { key: 'details', label: 'Your details' },
+  { key: 'requirements', label: 'Requirements' },
+  { key: 'review', label: 'Review and submit' },
+];
+
+function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo: (step: Step) => void }) {
+  const detailsOk = Object.keys(checkInternDetails(view.profile)).length === 0;
+  const sent = view.requirements.filter((item) => item.fileName).length;
+  const later = view.requirements.filter((item) => !item.fileName && item.later).length;
+  const done: Record<Exclude<Step, 'done'>, boolean> = {
+    details: detailsOk,
+    requirements: sent + later === view.requirements.length,
+    review: Boolean(view.submittedAt) && !view.changedSinceSubmit,
+  };
+  const sub: Record<Exclude<Step, 'done'>, string> = {
+    details: detailsOk ? 'Saved' : 'To fill in',
+    requirements: later ? `${sent} sent · ${later} later` : `${sent} of ${view.requirements.length} sent`,
+    review: view.submittedAt ? (view.changedSinceSubmit ? 'Changed since' : 'Submitted') : 'Last step',
+  };
+  return (
+    <ol className="stepper">
+      {STEPS.map((item, index) => {
+        const current = step === item.key || (step === 'done' && item.key === 'review');
+        return (
+          <li key={item.key} className={`${current ? 'is-current' : ''}${done[item.key] ? ' is-done' : ''}`}>
+            <button type="button" onClick={() => onGo(item.key)} aria-current={current ? 'step' : undefined}>
+              <span className="stepper-dot" aria-hidden>
+                {done[item.key] ? <Check /> : index + 1}
+              </span>
+              <span className="stepper-text">
+                <span className="stepper-label">{item.label}</span>
+                <span className="stepper-sub">{sub[item.key]}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Panel({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="panel submit-panel" aria-labelledby="submit-step-title">
+      <h2 id="submit-step-title">{title}</h2>
+      {intro ? <p className="submit-intro">{intro}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/** The page an intern opens from their private link: their details, their requirement files, then Submit. */
 export function SubmitPage({ token }: { token: string }) {
-  const toast = useToast();
   const [view, setView] = useState<SubmissionView | null>(null);
   const [failure, setFailure] = useState<{ status: number; message: string } | null>(null);
-  const [values, setValues] = useState<Record<InternEditableField, string> | null>(null);
-  const [error, setError] = useState<{ message: string; field?: string } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [step, setStep] = useState<Step>('details');
 
   useEffect(() => {
     document.title = 'Intern onboarding · Alpha Premier';
     api<SubmissionView>(`/submit/${token}`, { quiet401: true })
       .then((data) => {
         setView(data);
-        setValues({ ...data.profile });
+        // Pick up where they left off.
+        const detailsOk = Object.keys(checkInternDetails(data.profile)).length === 0;
+        setStep(data.submittedAt && !data.changedSinceSubmit ? 'done' : detailsOk ? 'requirements' : 'details');
       })
       .catch((err) => setFailure({ status: err instanceof ApiError ? err.status : 0, message: errorMessage(err) }));
   }, [token]);
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!values) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const data = await api<SubmissionView>(`/submit/${token}/profile`, { method: 'PATCH', body: values, quiet401: true });
-      setView(data);
-      setValues({ ...data.profile });
-      toast('Your details were saved.');
-    } catch (err) {
-      setError({ message: errorMessage(err), field: err instanceof ApiError ? err.field : undefined });
-    } finally {
-      setSaving(false);
-    }
-  }
+  const go = (next: Step) => {
+    setStep(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const header = (
-    <header className="app-header">
+    <header className="submit-header">
       <Brand sub="Intern onboarding" />
     </header>
   );
@@ -274,25 +696,25 @@ export function SubmitPage({ token }: { token: string }) {
     return (
       <div className="submit-shell">
         {header}
-        <div className="submit-hero">
+        <div className="panel submit-panel submit-message">
+          <CircleAlert aria-hidden />
           <h1>{failure.status === 410 ? 'This link no longer works' : "Couldn't open this page"}</h1>
           <p>{failure.message}</p>
         </div>
       </div>
     );
   }
-  if (!view || !values) {
+  if (!view) {
     return (
       <div className="submit-shell">
         {header}
-        <p className="submit-hero" style={{ color: 'var(--muted)' }}>
-          Loading…
-        </p>
+        <p className="submit-loading">Loading…</p>
       </div>
     );
   }
 
-  const sentCount = view.requirements.filter((item) => item.fileName).length;
+  const sent = view.requirements.filter((item) => item.fileName).length;
+  const laterCount = view.requirements.filter((item) => !item.fileName && item.later).length;
   return (
     <div className="submit-shell">
       {header}
@@ -300,102 +722,102 @@ export function SubmitPage({ token }: { token: string }) {
         <p className="kicker">{view.companyName}</p>
         <h1>Hi {view.firstName},</h1>
         <p>
-          Send your onboarding details and requirements to APG HR here. This private link works until{' '}
-          {formatDateLong(view.expiresAt.slice(0, 10))}. Please don't share it.
+          Send your details and requirements to APG HR here. Your private link works until <strong>{formatDateLong(view.expiresAt.slice(0, 10))}</strong>; please
+          don't share it.
         </p>
       </div>
 
-      <section className="panel" aria-labelledby="details-heading">
-        <div className="panel-head">
-          <h2 id="details-heading">Your details</h2>
+      <Stepper step={step} view={view} onGo={go} />
+
+      {view.changedSinceSubmit && step !== 'done' ? (
+        <div className="notice is-warning submit-banner">
+          <Info />
+          <span>You changed something after submitting. Press Submit again on the last step so HR knows.</span>
         </div>
-        <form onSubmit={save} noValidate>
-          <div className="form-grid">
-            {FIELDS.map((field) => {
-              const id = `submit-${field.key}`;
-              const invalid = error?.field === field.key;
-              return (
-                <div key={field.key} className={`field${field.span === 2 ? ' span-2' : field.span === 3 ? ' span-3' : ''}`}>
-                  <label htmlFor={id}>
-                    {PROFILE_FIELD_LABELS[field.key]}
-                    {field.required ? null : <span className="optional"> (optional)</span>}
-                  </label>
-                  {field.type === 'gender' ? (
-                    <select
-                      id={id}
-                      className="select"
-                      value={values[field.key]}
-                      onChange={(event) => setValues((current) => (current ? { ...current, [field.key]: event.target.value } : current))}
-                    >
-                      {GENDER_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.value ? option.label : 'Choose'}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id={id}
-                      className="input"
-                      type={field.type ?? 'text'}
-                      autoComplete={field.autoComplete}
-                      value={values[field.key]}
-                      aria-invalid={invalid}
-                      onChange={(event) => setValues((current) => (current ? { ...current, [field.key]: event.target.value } : current))}
-                    />
-                  )}
-                  {invalid ? (
-                    <span className="field-error" role="alert">
-                      {error!.message}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
+      ) : null}
+
+      {step === 'details' ? (
+        <Panel title="Your details" intro="These go on your record. Your name and gender are also used on your certificate.">
+          <DetailsStep
+            key={view.submittedAt ?? 'new'}
+            token={token}
+            view={view}
+            onSaved={(next) => {
+              setView(next);
+              go('requirements');
+            }}
+          />
+        </Panel>
+      ) : null}
+
+      {step === 'requirements' ? (
+        <Panel
+          title="Requirements"
+          intro={
+            <>
+              Upload a clear scan, or take photos of each page. <strong>Each file is sent to HR as soon as it finishes uploading</strong>; you'll see "Sent to HR". Not ready yet? Tick "I'll send this later" and send it with this link when you have it.
+            </>
+          }
+        >
+          <div className="submit-step">
+            <div className="submit-reqs">
+              {REQUIREMENTS.map((def) => (
+                <RequirementUpload key={def.key} token={token} def={def} item={view.requirements.find((item) => item.key === def.key)!} onView={setView} />
+              ))}
+            </div>
+            <div className="notice">
+              <Info />
+              <span>Please also hand the paper copies of these documents to HR at the office.</span>
+            </div>
+            <div className="submit-actions">
+              <button type="button" className="btn btn-outline" onClick={() => go('details')}>
+                <ArrowLeft aria-hidden />
+                Back
+              </button>
+              <span className="submit-actions-note tabular">
+                {sent} sent{laterCount ? ` · ${laterCount} later` : ''}
+              </span>
+              <button type="button" className="btn btn-primary" onClick={() => go('review')}>
+                Review and submit
+                <ArrowRight aria-hidden />
+              </button>
+            </div>
           </div>
-          {error && !error.field ? (
-            <p className="field-error" role="alert" style={{ marginTop: 10 }}>
-              {error.message}
-            </p>
-          ) : null}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving…' : 'Save my details'}
+        </Panel>
+      ) : null}
+
+      {step === 'review' ? (
+        <Panel title="Review and submit" intro="Check everything once more. HR is told when you submit.">
+          <ReviewStep
+            token={token}
+            view={view}
+            onView={(next) => {
+              setView(next);
+              go('done');
+            }}
+            onEdit={go}
+          />
+        </Panel>
+      ) : null}
+
+      {step === 'done' ? (
+        <section className="panel submit-panel submit-message is-success" aria-live="polite">
+          <CircleCheck aria-hidden />
+          <h2>Submitted to APG HR</h2>
+          <p>
+            Received {view.submittedAt ? formatTimestamp(view.submittedAt) : ''}.{' '}
+            {sent === view.requirements.length
+              ? 'All your requirements were sent.'
+              : `${sent} of ${view.requirements.length} requirements were sent; send the ${view.requirements.length - sent} marked "later" with this link when you have them.`}
+          </p>
+          <p className="hint">Remember to bring the paper copies of your documents to the HR office. You can come back to this link to change anything until {formatDateLong(view.expiresAt.slice(0, 10))}.</p>
+          <div className="submit-message-actions">
+            <button type="button" className="btn btn-outline" onClick={() => go(sent === view.requirements.length ? 'details' : 'requirements')}>
+              {sent === view.requirements.length ? 'Change my details' : 'Send the other files'}
             </button>
           </div>
-        </form>
-      </section>
-
-      <section className="panel" aria-labelledby="requirements-heading">
-        <div className="panel-head">
-          <h2 id="requirements-heading">Requirements</h2>
-          <span className="panel-meta tabular">
-            {sentCount} of {view.requirements.length} sent
-          </span>
-        </div>
-        {REQUIREMENTS.map((def) => (
-          <RequirementUpload
-            key={def.key}
-            token={token}
-            def={def}
-            item={view.requirements.find((item) => item.key === def.key)!}
-            onView={setView}
-          />
-        ))}
-        <div className="notice" style={{ marginTop: 12 }}>
-          <Info />
-          <span>
-            Upload clear scans or photos of the signed documents here. Please also hand the physical copies of the
-            medical certificate, clearance, MOU and endorsement letter to HR.
-          </span>
-        </div>
-        {sentCount === view.requirements.length ? (
-          <div className="notice is-success" style={{ marginTop: 10 }}>
-            <CircleCheck />
-            <span>Everything is sent. HR will check your files.</span>
-          </div>
-        ) : null}
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }

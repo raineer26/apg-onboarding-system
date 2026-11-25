@@ -1,16 +1,21 @@
 import { type FormEvent, useState } from 'react';
 import type { AuthState } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
+import { type AppKey, appUrl } from '../apps.ts';
 import { Brand } from '../components/ui.tsx';
 
 interface Props {
+  app: AppKey;
   setupRequired: boolean;
   demoAccount: AuthState['demoAccount'];
   onSignedIn: (state: AuthState) => void;
 }
 
-/** Sign-in for HR staff. On a fresh install it creates the first HR account instead. */
-export function SignIn({ setupRequired, demoAccount, onSignedIn }: Props) {
+/**
+ * Sign-in for HR staff, the same account for APG Onboard and APG Certify (Onboard keeps the accounts). On a fresh
+ * install Onboard creates the first HR account instead; Certify sends HR there to do it.
+ */
+export function SignIn({ app, setupRequired, demoAccount, onSignedIn }: Props) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,15 +39,33 @@ export function SignIn({ setupRequired, demoAccount, onSignedIn }: Props) {
     }
   }
 
+  const certify = app === 'certify';
+  if (certify && setupRequired) {
+    return (
+      <div className="auth-page">
+        <div className="panel auth-card">
+          <Brand sub="Certify · Certificates" />
+          <h1>Set up APG Onboard first</h1>
+          <p className="auth-sub">Certify signs in with the HR accounts kept in APG Onboard. Create the first account there, then come back.</p>
+          <a className="btn btn-primary" href={appUrl('onboard', '/')}>
+            Open APG Onboard
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-page">
       <div className="panel auth-card">
-        <Brand />
+        <Brand sub={certify ? 'Certify · Certificates' : 'Onboard · Internship records'} />
         <h1>{setupRequired ? 'Set up the first HR account' : 'HR sign in'}</h1>
         <p className="auth-sub">
           {setupRequired
             ? 'Only HR staff can open intern records. Create your account to start.'
-            : 'Intern records are for APG HR staff only.'}
+            : certify
+              ? 'Use your APG HR account, the same one as in APG Onboard.'
+              : 'Intern records are for APG HR staff only.'}
         </p>
         {demoAccount && !setupRequired ? (
           <section className="demo-account" aria-labelledby="demo-heading">
@@ -113,7 +136,9 @@ export function SignIn({ setupRequired, demoAccount, onSignedIn }: Props) {
             {busy ? 'Please wait…' : setupRequired ? 'Create account' : 'Sign in'}
           </button>
         </form>
-        <p className="auth-foot">Forgot your password? Ask another HR admin to reset it in Settings.</p>
+        <p className="auth-foot">
+          Forgot your password? Ask another HR admin to reset it in {certify ? 'APG Onboard → Settings' : 'Settings'}.
+        </p>
       </div>
     </div>
   );

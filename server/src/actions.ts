@@ -70,7 +70,7 @@ export function storeRequirementFile(
     run(
       ctx.db,
       `UPDATE intern_requirements
-          SET file_id = :file, submitted = 1, variant = COALESCE(:variant, variant), updated_at = :now
+          SET file_id = :file, submitted = 1, later = 0, variant = COALESCE(:variant, variant), updated_at = :now
         WHERE intern_id = :intern AND requirement_key = :key`,
       { file: newFileId, variant: variant ?? null, now: nowIso(), intern: internId, key },
     );

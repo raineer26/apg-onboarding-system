@@ -6,6 +6,10 @@ import {
   REQUIREMENTS,
   certificateTexts,
   certificateValues,
+  checkInternDetails,
+  joinNames,
+  normalizeMobile,
+  tidyName,
   formatFullName,
   formatHoursCompact,
   formatHoursMinutes,
@@ -281,6 +285,7 @@ describe('reminder message', () => {
     variant: null,
     file: submitted ? { id: 1, name: 'x.pdf', size: 1, mimeType: 'application/pdf', uploadedAt: '', uploadedBy: '' } as never : null,
     status: 'missing',
+    later: false,
   });
 
   it('lists only what is still missing, copy by copy', () => {
@@ -317,5 +322,81 @@ describe('reminder message', () => {
       requirements,
     });
     expect(message).toBe('Hi Ana! This is APG HR. Thank you, we have all your internship requirements.');
+  });
+});
+describe('names typed by hand', () => {
+  it('tidies all-small or all-capital names, and leaves mixed capitals alone', () => {
+    expect(tidyName('  juan   s dela cruz jr ')).toBe('Juan S. Dela Cruz Jr.');
+    expect(tidyName('MARIA CLARA DE LEON III')).toBe('Maria Clara De Leon III');
+    expect(tidyName("ar-jee o'brien")).toBe("Ar-Jee O'Brien");
+    expect(tidyName('ma. teresa')).toBe('Ma. Teresa');
+    expect(tidyName('Juan dela Cruz')).toBe('Juan dela Cruz');
+    expect(tidyName('McDonald')).toBe('McDonald');
+    expect(tidyName('maria  SANTOS')).toBe('Maria Santos');
+    expect(tidyName('JUAN dela CRUZ')).toBe('Juan dela Cruz');
+    expect(tidyName('Juan S Dela Cruz')).toBe('Juan S. Dela Cruz');
+    expect(tidyName('Nguyen Vi')).toBe('Nguyen Vi');
+    expect(tidyName('   ')).toBe('');
+  });
+
+  it('capitalizes titles only when typed in small letters, keeping small words small', () => {
+    expect(tidyName('mr. and ms. apg', 'title')).toBe('Mr. and Ms. Apg');
+    expect(tidyName('team of the year', 'title')).toBe('Team of the Year');
+    expect(tidyName('IT TEAM', 'title')).toBe('IT TEAM');
+    expect(tidyName('Sales  Team A', 'title')).toBe('Sales Team A');
+  });
+
+  it('lists names the way a sentence does', () => {
+    expect(joinNames([])).toBe('');
+    expect(joinNames(['Ana'])).toBe('Ana');
+    expect(joinNames(['Ana', 'Ben'])).toBe('Ana and Ben');
+    expect(joinNames(['Ana', 'Ben', 'Cy'], true)).toBe('**Ana**, **Ben**, and **Cy**');
+  });
+
+  it('builds the members line from the list and leaves it off when there are none', () => {
+    const template = { fields: [{ key: 'members', source: 'The group is composed of {members}.' }, { key: 'x', source: 'Hi' }] } as Parameters<typeof certificateTexts>[0];
+    const settings = { companyName: 'APG', companyAddress: '' };
+    const withMembers = certificateValues(null, settings, { issueDate: '2026-11-24', recipientName: 'Team A', members: ['Ana', ' ', 'Ben'] });
+    expect(certificateTexts(template, withMembers, { members: 'typed by hand' }).members).toBe('The group is composed of **Ana** and **Ben**.');
+    const none = certificateValues(null, settings, { issueDate: '2026-11-24', recipientName: 'Team A' });
+    expect(certificateTexts(template, none, {}).members).toBe('');
+  });
+});
+
+describe("an intern's details on their link page", () => {
+  const good = {
+    firstName: 'Ana',
+    middleName: '',
+    lastName: 'Reyes',
+    suffix: '',
+    gender: 'female' as const,
+    phone: '0917 123 4567',
+    email: 'ana@example.test',
+    address: '12 Mabini St., Pasig City',
+    emergencyContactName: 'Maria Reyes',
+    emergencyContactPhone: '(02) 8123 4567',
+    school: 'Sample State University',
+    course: 'BSIT',
+  };
+
+  it('accepts complete details', () => {
+    expect(checkInternDetails(good)).toEqual({});
+  });
+
+  it('needs pronouns, a real mobile number, an email, an address and an emergency contact', () => {
+    const errors = checkInternDetails({ ...good, gender: '', phone: '12345', email: 'ana@', address: 'Pasig', emergencyContactName: '', emergencyContactPhone: '' });
+    expect(Object.keys(errors).sort()).toEqual(['address', 'email', 'emergencyContactName', 'emergencyContactPhone', 'gender', 'phone']);
+  });
+
+  it('refuses digits in names, odd suffixes, and the intern as their own emergency contact', () => {
+    expect(checkInternDetails({ ...good, firstName: 'Ana2', suffix: 'Esq' })).toMatchObject({ firstName: expect.any(String), suffix: expect.any(String) });
+    expect(checkInternDetails({ ...good, emergencyContactPhone: '+639171234567' }).emergencyContactPhone).toMatch(/someone else/);
+    expect(checkInternDetails({ ...good, emergencyContactName: 'ana reyes' }).emergencyContactName).toMatch(/someone else/);
+    expect(checkInternDetails({ ...good, firstName: "Ma. Ar-Jee O'Neil" })).toEqual({});
+  });
+
+  it('reads Philippine mobile numbers typed any common way', () => {
+    for (const typed of ['09171234567', '0917-123-4567', '+63 917 123 4567', '639171234567', '917 123 4567']) expect(normalizeMobile(typed)).toBe('0917 123 4567');
+    for (const typed of ['0817 123 4567', '12345', '0917 123 456', 'phone']) expect(normalizeMobile(typed)).toBeNull();
   });
 });

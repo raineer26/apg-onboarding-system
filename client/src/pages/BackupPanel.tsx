@@ -9,7 +9,12 @@ import { useToast } from '../toasts.tsx';
 const KEEP_CHOICES = [7, 14, 30, 60];
 
 /** Admins only: download everything as one ZIP, and keep a daily copy in a folder (ideally a synced or shared drive). */
-export function BackupPanel() {
+export function BackupPanel({
+  holds = 'records, checklists, scans and Certificates of Completion',
+}: {
+  /** What a backup of this app holds, for the help tip. */
+  holds?: string;
+}) {
   const toast = useToast();
   const load = useLoad((signal) => api<BackupStatus>('/backup/status', { signal }), [], 'backup-status');
   const [status, setStatus] = useState<BackupStatus | null>(null);
@@ -65,7 +70,7 @@ export function BackupPanel() {
           <h2 id="backup-heading">
             Backups
             <HelpTip label="About backups" align="end">
-              A backup is one ZIP file with everything: records, checklists, scans and certificates. Keep copies somewhere
+              A backup is one ZIP file with everything: {holds}. Keep copies somewhere
               other than this computer, such as a synced company drive. To restore one, follow the READ ME inside the ZIP.
             </HelpTip>
           </h2>

@@ -5,8 +5,8 @@ import type {
   InternProfile,
   SignatoryPreset,
 } from './types.ts';
-import { isOneOffSignatoryKey } from './types.ts';
-import { formatDateLong, formatFullName, formatHours, monthName, ordinal } from './format.ts';
+import { certificateKindInfo, isOneOffSignatoryKey } from './types.ts';
+import { formatDateLong, formatFullName, formatHours, joinNames, monthName, ordinal } from './format.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Templates
@@ -110,6 +110,22 @@ export interface TemplateChoice {
   kind: CertificateKind;
   description: string;
   default: boolean;
+  /** A group design: it lists its members. */
+  members: boolean;
+}
+
+/** A certificate's wording and signatories saved under a name, to start new certificates from. */
+export interface SavedTemplate {
+  id: number;
+  name: string;
+  kind: CertificateKind;
+  /** The design it is drawn on. */
+  templateKey: string;
+  /** Custom certificates: the award or event it was saved with (changeable when it is used). */
+  awardTitle: string;
+  members: boolean;
+  createdBy: string;
+  createdAt: string;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -123,7 +139,6 @@ export const CERTIFICATE_TOKENS: Record<string, string> = {
   school: 'School',
   course: 'Course or program',
   department: 'Department',
-  supervisor: 'Supervisor',
   requiredHours: 'Required hours',
   completedHours: 'Completed hours',
   hours: 'Hours rendered',
@@ -140,6 +155,7 @@ export const CERTIFICATE_TOKENS: Record<string, string> = {
   issueYear: 'Issue year',
   awardPeriod: 'Award period',
   awardTitle: 'Award title',
+  members: 'Members',
   employeeId: 'Employee ID',
   companyName: 'Company name',
   companyAddress: 'Office address',
@@ -154,6 +170,8 @@ export interface CertificateExtras {
   /** For certificates not tied to an intern (free-hand): the name printed, and an employee ID if they have one. */
   recipientName?: string;
   employeeId?: string;
+  /** For a group certificate: the members' names, printed as "A, B, and C". */
+  members?: string[];
 }
 
 /** Tokens listed under this key may stay empty without being flagged (e.g. no employee ID for a guest). */
@@ -186,7 +204,6 @@ export function certificateValues(
     school: p?.school.trim() ?? '',
     course: p?.course.trim() ?? '',
     department: p?.department.trim() ?? '',
-    supervisor: p?.supervisor.trim() ?? '',
     requiredHours: p && p.requiredHours > 0 ? formatHours(p.requiredHours) : '',
     completedHours: p && p.completedHours > 0 ? formatHours(p.completedHours) : '',
     hours: hours > 0 ? formatHours(hours) : '',
@@ -203,6 +220,7 @@ export function certificateValues(
     issueYear: issueDate.slice(0, 4),
     awardPeriod: (extras.awardPeriod ?? '').trim(),
     awardTitle: (extras.awardTitle ?? '').trim(),
+    members: joinNames((extras.members ?? []).map((name) => name.trim()).filter(Boolean), true),
     employeeId: p ? p.employeeId.trim() : (extras.employeeId ?? '').trim(),
     companyName: settings.companyName.trim(),
     companyAddress: settings.companyAddress.trim(),
@@ -231,7 +249,19 @@ export function missingTokens(source: string, values: Record<string, string>): s
   return missing;
 }
 
-/** The text each field will print: the HR edit when there is one, otherwise the filled-in default. */
+/** A group design: one of its lines lists the members ({members}), which come from the members list, not typing. */
+export function isMembersField(field: Pick<CertificateField, 'source'>): boolean {
+  return field.source.includes('{members}');
+}
+
+export function hasMembersField(template: Pick<CertificateTemplate, 'fields'>): boolean {
+  return template.fields.some(isMembersField);
+}
+
+/**
+ * The text each field will print: the HR edit when there is one, otherwise the filled-in default. The members line
+ * always follows the members list, and is left off when there are no members.
+ */
 export function certificateTexts(
   template: Pick<CertificateTemplate, 'fields'>,
   values: Record<string, string>,
@@ -239,7 +269,8 @@ export function certificateTexts(
 ): Record<string, string> {
   const texts: Record<string, string> = {};
   for (const field of template.fields) {
-    texts[field.key] = field.key in overrides ? overrides[field.key] : resolveTemplateText(field.source, values);
+    if (isMembersField(field)) texts[field.key] = values.members ? resolveTemplateText(field.source, values) : '';
+    else texts[field.key] = field.key in overrides ? overrides[field.key] : resolveTemplateText(field.source, values);
   }
   return texts;
 }
@@ -650,8 +681,16 @@ export function layoutCertificate(
 // Editor data
 // ---------------------------------------------------------------------------------------------------------------
 
+/** One member of a group certificate: an intern from Onboard (their current name prints) or a name typed in. */
+export interface CertificateMember {
+  internId: number | null;
+  name: string;
+}
+
 export interface CertificateDraft {
   templateKey: string;
+  /** Group designs only. */
+  members: CertificateMember[];
   issueDate: string;
   awardPeriod: string;
   awardTitle: string;
@@ -673,6 +712,19 @@ export interface CertificateEditorData {
   settings: CertificateSettings;
   signatoryPresets: SignatoryPreset[];
   recipientName: string;
+}
+
+/** What a certificate is called in lists: "Best in Listing · October 2026", "Mr. and Ms. APG", "Certificate of Completion". */
+export function certificateTitle(item: { kind: CertificateKind; awardPeriod: string; awardTitle: string }): string {
+  const info = certificateKindInfo(item.kind);
+  if (info.freeHand) return item.awardTitle || 'Custom certificate';
+  return item.awardPeriod && info.award ? `${info.label} · ${item.awardPeriod}` : info.label;
+}
+
+/** A design shown with sample words, for picking which certificate to make. */
+export interface CertificateSample {
+  template: CertificateTemplateInfo;
+  layout: CertificateLayout;
 }
 
 /** "November 2026" for an ISO date; the default award period for a new award. */

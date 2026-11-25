@@ -13,7 +13,10 @@ export interface ServerConfig {
   dataDir: string;
   /** Built client (client/dist), served in production. */
   clientDir: string;
-  templatesDir: string;
+  /** The app key APG Certify uses on the bridge (APG_BRIDGE_KEY); when unset, data/bridge.key is made and used. */
+  bridgeKey: string;
+  /** Where APG Certify's server answers, from this computer (to list an intern's certificates). */
+  certifyUrl: string;
   /** Set when the system is served over HTTPS so the session cookie is marked Secure. */
   secureCookies: boolean;
 }
@@ -24,7 +27,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     host: env.APG_HOST ?? '0.0.0.0',
     dataDir: path.resolve(env.APG_DATA_DIR ?? path.join(ROOT_DIR, 'data')),
     clientDir: path.join(ROOT_DIR, 'client', 'dist'),
-    templatesDir: path.join(ROOT_DIR, 'server', 'certificate-templates'),
+    bridgeKey: env.APG_BRIDGE_KEY ?? '',
+    certifyUrl: (env.APG_CERTIFY_URL ?? `http://127.0.0.1:${env.APG_CERTIFY_PORT ?? 4320}`).replace(/\/+$/, ''),
     secureCookies: env.APG_SECURE_COOKIES === '1',
   };
 }

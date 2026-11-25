@@ -5,8 +5,7 @@
  * The demo sign-in is in demo.ts and is shown on the sign-in page until its password is changed or it is turned off.
  */
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { EMPTY_PROFILE, type InternProfile, type RequirementKey, monthYear, todayIso } from '@apg/shared';
-import { createCertificate } from './certificateService.ts';
+import { EMPTY_PROFILE, type InternProfile, type RequirementKey, todayIso } from '@apg/shared';
 import { storeIssuedDocument, storeRequirementFile } from './actions.ts';
 import { createContext } from './app.ts';
 import { hashPassword } from './auth.ts';
@@ -56,7 +55,7 @@ const INTERNS: SeedIntern[] = [
   {
     profile: {
       employeeId: 'APG-2026-101', gender: 'male', firstName: 'Juan', middleName: 'Santos', lastName: 'Dela Cruz', school: 'Sample State University',
-      course: 'BS Information Technology', department: 'IT', supervisor: 'Sample Supervisor',
+      course: 'BS Information Technology', department: 'IT',
       requiredHours: 486, completedHours: 486, startDate: shiftDays(today, -120), endDate: shiftDays(today, -5),
       email: 'juan.delacruz@example.test', phone: '0917 000 0001', address: 'Sample Street, Sample City',
       emergencyContactName: 'Maria Dela Cruz', emergencyContactPhone: '0917 000 0101',
@@ -68,7 +67,7 @@ const INTERNS: SeedIntern[] = [
   {
     profile: {
       employeeId: 'APG-2026-102', gender: 'female', firstName: 'Maria', middleName: 'Reyes', lastName: 'Bautista', school: 'Sample College of Business',
-      course: 'BS Business Administration, Major in Marketing', department: 'Marketing', supervisor: 'Sample Supervisor',
+      course: 'BS Business Administration, Major in Marketing', department: 'Marketing',
       requiredHours: 300, completedHours: 164, startDate: shiftDays(today, -40), endDate: shiftDays(today, 35),
       email: 'maria.bautista@example.test', phone: '0917 000 0002',
     },
@@ -97,7 +96,7 @@ const INTERNS: SeedIntern[] = [
   {
     profile: {
       employeeId: 'APG-2026-105', gender: 'male', firstName: 'Carlo', middleName: 'Miguel', lastName: 'Peñaflor', school: 'Sample College of Arts and Design',
-      course: 'Bachelor of Multimedia Arts', department: 'Creatives', supervisor: 'Sample Supervisor',
+      course: 'Bachelor of Multimedia Arts', department: 'Creatives',
       requiredHours: 240, completedHours: 198, startDate: shiftDays(today, -50), endDate: shiftDays(today, 10),
     },
     scans: { medical_certificate: true, clearance: true, mou: false, endorsement_letter: true, resume: false },
@@ -134,11 +133,9 @@ async function main() {
   }
   // The office address and signatory names stay empty on purpose: the certificate editor asks for them in Settings.
   const actor = DEMO_NAME;
-  const ids: number[] = [];
   for (const item of INTERNS) {
     const profile: InternProfile = { ...EMPTY_PROFILE, ...item.profile };
     const id = insertIntern(db, profile);
-    ids.push(id);
     logActivity(db, id, actor, 'Created the intern record');
     const name = `${profile.firstName} ${profile.lastName}`;
     for (const [key, original] of Object.entries(item.scans) as [RequirementKey, boolean][]) {
@@ -167,13 +164,6 @@ async function main() {
     if (item.archived) run(db, 'UPDATE interns SET archived_at = :now WHERE id = :id', { now: nowIso(), id });
   }
 
-  // A few certificate drafts so the Certificates page has something to show.
-  const lastMonth = monthYear(shiftDays(today, -30));
-  createCertificate(ctx, { internId: ids[0], kind: 'completion' }, actor);
-  createCertificate(ctx, { internId: ids[0], kind: 'best_listing', awardPeriod: lastMonth }, actor);
-  createCertificate(ctx, { internId: ids[1], kind: 'best_inquiries', awardPeriod: lastMonth }, actor);
-  createCertificate(ctx, { internId: ids[4], kind: 'best_listing', awardPeriod: monthYear(today) }, actor);
-  createCertificate(ctx, { internId: null, kind: 'custom', awardTitle: 'Mr. Valentine', recipientName: 'Sample Recipient' }, actor);
   console.log(`Added ${INTERNS.length} placeholder interns and the demo HR account (shown on the sign-in page).`);
   ctx.db.close();
 }

@@ -3,12 +3,8 @@ import {
   type ActivityEntry,
   type AppSettings,
   DEFAULT_SETTINGS,
-  DEFAULT_SIGNATORIES,
-  type SignatoryPreset,
   EMPLOYEE_ID_PATTERN,
   EMPTY_PROFILE,
-  MAX_SIGNATORIES,
-  isCustomSignatoryKey,
   type InternLinkInfo,
   type InternProfile,
   type InternRecord,
@@ -31,7 +27,6 @@ import {
 import { type Db, all, nowIso, one, run } from './db/index.ts';
 import { badRequest, notFound, str } from './http.ts';
 import { type FileRow, toFileInfo } from './storage.ts';
-import { listCertificates } from './certificateService.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Profile
@@ -99,6 +94,7 @@ export interface InternRow {
   gender: string;
   archived_at: string | null;
   id_card_file_id: number | null;
+  submitted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -227,6 +223,7 @@ interface RequirementRow {
   original_received: number;
   variant: string | null;
   file_id: number | null;
+  later: number;
 }
 
 interface IssuedRow {
@@ -253,6 +250,7 @@ function buildRequirements(rows: RequirementRow[], files: Map<number, FileRow>):
       variant: row?.variant ?? null,
       file: fileRow ? toFileInfo(fileRow) : null,
       status: requirementStatus(def, progress),
+      later: !fileRow && row?.later === 1,
     };
   });
 }
@@ -309,10 +307,9 @@ export function loadRecord(db: Db, id: number): InternRecord {
     requirements,
     documents,
     link: getLink(db, id),
-    certificates: listCertificates(db, id),
-    // (free-hand certificates linked to this intern are included; those for people outside the system are not)
     school: schoolOf(db, profile.school),
     idCard: row.id_card_file_id && files.get(row.id_card_file_id) ? toFileInfo(files.get(row.id_card_file_id)!) : null,
+    submittedAt: row.submitted_at ?? null,
   };
 }
 
@@ -453,34 +450,9 @@ export function internForToken(db: Db, token: string): { internId: number; expir
 // ---------------------------------------------------------------------------------------------------------------
 
 export function getSettings(db: Db): AppSettings {
-  const settings: AppSettings = { ...DEFAULT_SETTINGS, signatories: DEFAULT_SIGNATORIES.map((item) => ({ ...item })) };
+  const settings: AppSettings = { ...DEFAULT_SETTINGS };
   for (const row of all<{ key: string; value: string }>(db, 'SELECT key, value FROM settings')) {
-    if (row.key === 'signatories') {
-      // Keep the four signatories in their fixed set; take saved names and roles where present. An empty name falls
-      // back to the pre-filled one (to leave someone off a certificate, untick them in the editor).
-      const saved = safeJsonArray(row.value) as Partial<SignatoryPreset>[];
-      const standard = DEFAULT_SIGNATORIES.map((preset) => {
-        const found = saved.find((item) => item?.key === preset.key);
-        return {
-          key: preset.key,
-          name: typeof found?.name === 'string' && found.name.trim() ? found.name : preset.name,
-          role: typeof found?.role === 'string' && found.role ? found.role : preset.role,
-          signatureId: typeof found?.signatureId === 'number' ? found.signatureId : null,
-        };
-      });
-      // People added in Settings come after the four standard roles, in the order they were added.
-      const added = saved
-        .filter((item) => typeof item?.key === 'string' && isCustomSignatoryKey(item.key) && typeof item.name === 'string' && item.name.trim())
-        .map((item) => ({
-          key: item.key as string,
-          name: item.name as string,
-          role: typeof item.role === 'string' ? item.role : '',
-          signatureId: typeof item.signatureId === 'number' ? item.signatureId : null,
-        }));
-      settings.signatories = [...standard, ...added].slice(0, MAX_SIGNATORIES);
-    } else if (row.key in settings) {
-      (settings as unknown as Record<string, string>)[row.key] = row.value;
-    }
+    if (row.key === 'companyName' || row.key === 'companyAddress' || row.key === 'linkBaseUrl') settings[row.key] = row.value;
   }
   return settings;
 }

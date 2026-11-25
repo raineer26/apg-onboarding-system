@@ -19,7 +19,6 @@ import {
   Pencil,
   Phone,
   PhoneCall,
-  Plus,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -27,15 +26,15 @@ import {
   Timer,
   Trash2,
   Upload,
-  UserRound,
+  Users,
 } from 'lucide-react';
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
   ACCEPT_DESCRIPTION,
-  type CertificateSummary,
   type FileInfo,
   type FileKind,
+  type InternCertificate,
   type InternRecord,
   ISSUED_DOCUMENTS,
   type IssuedDocument,
@@ -45,7 +44,6 @@ import {
   type RequirementDefinition,
   type RequirementState,
   type WithUndo,
-  certificateKindInfo,
   formatBytes,
   formatDateShort,
   formatHoursCompact,
@@ -76,7 +74,7 @@ import { useToast } from '../toasts.tsx';
 import { undoAction } from '../undo.ts';
 import { HoursPanel } from './HoursPanel.tsx';
 import { MultiUploadDialog } from './MultiUploadDialog.tsx';
-import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
+import { appUrl } from '../apps.ts';
 import { ProfileDialog } from './ProfileDialog.tsx';
 import { HistoryDialog, LinkDialog } from './RecordDialogs.tsx';
 import { SchoolDialog } from './Schools.tsx';
@@ -235,6 +233,7 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
             {/* A ticked Scan box with no file stored would read as a contradiction next to "Scanned copy pending". */}
             {state.status === 'needs_scan' && state.submitted && !state.file ? 'Scan ticked, not uploaded yet' : REQUIREMENT_STATUS_LABEL[state.status]}
           </span>
+          {state.later ? <span className="req-card-later">Intern will send it later</span> : null}
         </div>
         {state.file ? (
           <span className="req-card-tools row-more">
@@ -249,20 +248,24 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
       </div>
 
       {def.variants ? (
-        <select
-          aria-label={`Which ${def.label}`}
-          className="select req-variant"
-          value={state.variant ?? ''}
-          disabled={disabled}
-          onChange={(event) => void patch({ variant: event.target.value || null }, 'variant')}
-        >
-          <option value="">Type not set</option>
+        <div className="variant-pick" role="radiogroup" aria-label={`Which ${def.label}`}>
           {def.variants.map((variant) => (
-            <option key={variant.value} value={variant.value}>
-              {variant.label}
-            </option>
+            <button
+              key={variant.value}
+              type="button"
+              role="radio"
+              aria-checked={state.variant === variant.value}
+              className={state.variant === variant.value ? 'is-on' : undefined}
+              disabled={disabled}
+              title={state.variant === variant.value ? 'Press again to clear' : `Mark it as ${variant.label}`}
+              aria-label={variant.label}
+              onClick={() => void patch({ variant: state.variant === variant.value ? null : variant.value }, 'variant')}
+            >
+              {/* "NBI Clearance" fits the card as "NBI". */}
+              {variant.label.replace(/ Clearance$/, '')}
+            </button>
           ))}
-        </select>
+        </div>
       ) : null}
 
       <div className="req-card-copies">
@@ -405,19 +408,20 @@ function DocumentRow({
   doc,
   onRecord,
   onView,
+  inCertify,
 }: {
   record: InternRecord;
   doc: IssuedDocument;
   onRecord: (record: InternRecord) => void;
   onView: (viewing: Viewing) => void;
+  /** The Certificate of Completion in Certify, when one was started there. */
+  inCertify?: InternCertificate;
 }) {
   const toast = useToast();
-  const { navigate } = useRouter();
   const meta = ISSUED_DOCUMENTS.find((item) => item.key === doc.key)!;
   const [busy, setBusy] = useState(false);
   const base = `/interns/${record.id}/documents/${doc.key}/file`;
   const isCoc = doc.key === 'coc';
-  const draft = isCoc ? record.certificates.find((item) => item.kind === 'completion') : undefined;
 
   async function upload(file: File) {
     setBusy(true);
@@ -453,22 +457,19 @@ function DocumentRow({
         <div className="doc-title">
           {isCoc ? <FileBadge aria-hidden /> : <Briefcase aria-hidden />}
           <h3>{meta.label}</h3>
-          <span className={`status${doc.file ? ' is-success' : draft ? ' is-warning' : ''}`}>
-            {doc.file ? (doc.source === 'generated' ? 'Issued' : 'Issued (signed copy)') : draft ? 'Draft' : 'Not issued yet'}
+          <span className={`status${doc.file ? ' is-success' : inCertify ? ' is-warning' : ''}`}>
+            {doc.file ? (doc.source === 'generated' ? 'Issued' : 'Issued (signed copy)') : inCertify ? 'Draft in Certify' : 'Not issued yet'}
           </span>
         </div>
         {doc.file ? null : <p className="doc-hint">{busy ? 'Uploading…' : meta.hint}</p>}
       </div>
       <div className="doc-actions">
         {isCoc ? (
-          <button
-            type="button"
-            className="btn btn-outline btn-small"
-            onClick={() => void openCompletionCertificate(record.id, navigate).catch((error) => toast(errorMessage(error), 'error'))}
-          >
-            <Pencil aria-hidden />
-            {draft ? 'Open in editor' : 'Prepare in editor'}
-          </button>
+          // Certificates are made in APG Certify; the issued PDF comes back to this slot by itself.
+          <a className="btn btn-outline btn-small" href={appUrl('certify', `/interns/${record.id}/completion`)} title="Prepare or open it in APG Certify">
+            <Award aria-hidden />
+            Open in Certify
+          </a>
         ) : null}
         {doc.file ? null : (
           <button type="button" className="btn btn-outline btn-small" onClick={picker.open} disabled={busy}>
@@ -498,32 +499,39 @@ function DocumentRow({
   );
 }
 
-function AwardRow({ award, onView }: { award: CertificateSummary; onView: (viewing: Viewing) => void }) {
-  const { navigate } = useRouter();
-  const info = certificateKindInfo(award.kind);
-  const label = info.freeHand ? award.awardTitle || 'Custom certificate' : info.label;
+/** Awards and custom certificates the intern received (their own, or as a member of a group), read from APG Certify. */
+function ReceivedCertificates({ list }: { list: ReturnType<typeof useLoad<InternCertificate[]>> }) {
+  const others = list.result.state === 'ready' ? list.result.data.filter((item) => item.kind !== 'completion') : [];
   return (
-    <div className="doc-row">
-      <div className="doc-main">
-        <div className="doc-title">
+    <div className="doc-group">
+      <div className="doc-group-head">
+        <h3 className="doc-group-title">Awards and other certificates</h3>
+        <a className="btn btn-text btn-small" href={appUrl('certify', '/')}>
           <Award aria-hidden />
-          <h3>{label}</h3>
-          <span className="doc-period">{info.freeHand ? 'Custom' : award.awardPeriod}</span>
-          <CertificateStatusText status={award.status} />
-        </div>
-        {award.file ? null : <p className="doc-hint">Last edited {formatTimestampDate(award.updatedAt)}</p>}
+          Make one in Certify
+        </a>
       </div>
-      <div className="doc-actions">
-        <button type="button" className="btn btn-outline btn-small" onClick={() => navigate(`/certificates/${award.id}`)}>
-          <Pencil aria-hidden />
-          Open in editor
-        </button>
-        <span className="doc-icons">
-          {award.file ? (
-            <FilePreview align="end" file={award.file} onView={() => onView({ file: award.file!, title: `${label}${info.freeHand ? '' : ` · ${award.awardPeriod}`}` })} />
-          ) : null}
-        </span>
-      </div>
+      {list.result.state === 'failed' ? <LoadFailed error={list.result.error} onRetry={list.reload} /> : null}
+      {list.result.state === 'ready' && others.length === 0 ? <p className="doc-empty">None yet.</p> : null}
+      {list.result.state === 'ready'
+        ? others.map((item) => (
+            <div key={item.id} className="doc-row">
+              <div className="doc-main">
+                <div className="doc-title">
+                  {item.group ? <Users aria-hidden /> : <Award aria-hidden />}
+                  <h3>{item.title}</h3>
+                  <CertificateStatusText status={item.status} />
+                </div>
+                <p className="doc-hint">{item.group ? `As a member of ${item.group}` : `Last changed ${formatTimestampDate(item.updatedAt)}`}</p>
+              </div>
+              <div className="doc-actions">
+                <a className="btn btn-outline btn-small" href={appUrl('certify', `/certificates/${item.id}`)}>
+                  Open in Certify
+                </a>
+              </div>
+            </div>
+          ))
+        : null}
     </div>
   );
 }
@@ -537,34 +545,20 @@ function DocumentsPanel({
   onRecord: (record: InternRecord) => void;
   onView: (viewing: Viewing) => void;
 }) {
-  const [newAward, setNewAward] = useState(false);
-  const awards = record.certificates.filter((item) => item.kind !== 'completion');
+  const certificates = useLoad((signal) => api<InternCertificate[]>(`/interns/${record.id}/certificates`, { signal }), [record.id]);
+  const completion = certificates.result.state === 'ready' ? certificates.result.data.find((item) => item.kind === 'completion') : undefined;
   return (
     <section className="panel" aria-labelledby="documents-heading">
       <h2 id="documents-heading" className="visually-hidden">
-        Documents & certificates
+        Documents
       </h2>
       <div className="doc-group">
         <h3 className="doc-group-title">Issued by APG</h3>
         {record.documents.map((doc) => (
-          <DocumentRow key={doc.key} record={record} doc={doc} onRecord={onRecord} onView={onView} />
+          <DocumentRow key={doc.key} record={record} doc={doc} onRecord={onRecord} onView={onView} inCertify={doc.key === 'coc' ? completion : undefined} />
         ))}
       </div>
-      <div className="doc-group">
-        <div className="doc-group-head">
-          <h3 className="doc-group-title">Awards</h3>
-          <button type="button" className="btn btn-text btn-small" onClick={() => setNewAward(true)} disabled={record.archived}>
-            <Plus aria-hidden />
-            New award
-          </button>
-        </div>
-        {awards.length ? (
-          awards.map((award) => <AwardRow key={award.id} award={award} onView={onView} />)
-        ) : (
-          <p className="doc-empty">No awards or custom certificates yet.</p>
-        )}
-      </div>
-      {newAward ? <NewCertificateDialog internId={record.id} awardsOnly onClose={() => setNewAward(false)} /> : null}
+      <ReceivedCertificates list={certificates} />
     </section>
   );
 }
@@ -733,9 +727,6 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
             <BackRow icon={<PhoneCall />} label="Emergency contact">
               {emergency || dash}
             </BackRow>
-            <BackRow icon={<UserRound />} label="Supervisor">
-              {p.supervisor.trim() || dash}
-            </BackRow>
             <BackRow icon={<GraduationCap />} label="OJT coordinator">
               {coordinator || <span className="is-empty">{p.school.trim() ? (school ? 'No details yet' : 'School not in the directory') : '—'}</span>}
               {p.school.trim() ? (
@@ -744,8 +735,8 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
                 </button>
               ) : null}
             </BackRow>
-            <BackRow icon={<FileBadge />} label="On certificates">
-              {p.gender === 'male' ? 'He / his' : p.gender === 'female' ? 'She / her' : dash}
+            <BackRow icon={<FileBadge />} label="Gender">
+              {p.gender === 'male' ? 'Male' : p.gender === 'female' ? 'Female' : dash}
             </BackRow>
           </ul>
 
@@ -844,12 +835,12 @@ export function InternRecordPage({ internId }: { internId: number }) {
   }
 
   const record = result.data;
-  const documentCount = record.documents.filter((doc) => doc.file).length + record.certificates.filter((item) => item.kind !== 'completion').length;
+  const documentCount = record.documents.filter((doc) => doc.file).length;
   const currentTab: RecordTab = tab.tab === 'documents' || tab.tab === 'hours' ? tab.tab : 'requirements';
 
   return (
     <Shell
-      back={{ fallback: '/', label: 'Back' }}
+      back={{ fallback: '/', label: 'Back to Interns' }}
       kicker={record.archived ? 'Intern record · archived' : 'Intern record'}
       title={record.fullName}
       toolbar={
@@ -919,7 +910,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
             options={[
               { value: 'requirements', label: 'Requirements' },
               { value: 'hours', label: 'OJT hours' },
-              { value: 'documents', label: `Documents & certificates${documentCount ? ` · ${documentCount}` : ''}` },
+              { value: 'documents', label: `Documents${documentCount ? ` · ${documentCount}` : ''}` },
             ]}
           />
           {currentTab === 'documents' ? (

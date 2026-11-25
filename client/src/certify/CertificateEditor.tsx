@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bold,
+  BookmarkPlus,
   ChevronDown,
   Copy,
   Download,
@@ -23,54 +24,39 @@ import {
   type CertificateField,
   type CertificateDraft,
   type CertificateLayout,
+  type CertificateMember,
   type CertificateSignatory,
+  type CertifyIntern,
+  type SavedTemplate,
   type SignatoryPreset,
   CERTIFICATE_TOKENS,
   certificateKindInfo,
   certificateTexts,
   certificateValues,
+  hasMembersField,
+  isMembersField,
   isOneOffSignatoryKey,
   missingTokens,
   newSignatoryKey,
   normalizeEmployeeId,
   printedSignatories,
   resolveTemplateText,
+  tidyName,
   unresolvedPlaceholders,
 } from '@apg/shared';
-import { api, errorMessage } from '../api.ts';
-import { ConfirmDialog } from '../components/Dialog.tsx';
+import { ApiError, api, errorMessage } from '../api.ts';
+import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { MoreMenu } from '../components/MoreMenu.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { LockedField } from '../components/LockedField.tsx';
 import { RichTextBox, boldSelection } from '../components/RichTextBox.tsx';
-import { CertificateStatusText, LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
+import { CertificateStatusText, LoadFailed, Shell, clearLoadCache, formatTimestamp, useLoad } from '../components/ui.tsx';
+import { appUrl } from '../apps.ts';
 import { Link, useRouter } from '../router.tsx';
 import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
-import { NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
-
-const fontFamily = (templateKey: string, fontKey: string) => `cert-${templateKey}-${fontKey}`;
-
-/** Loads the template's font files into the page so the preview uses the same fonts as the PDF. */
-function useTemplateFonts(data: CertificateEditorData): boolean {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const { template } = data;
-    const loads = template.fonts.map((font) => {
-      const face = new FontFace(fontFamily(template.key, font.key), `url(${template.fontUrls[font.key]})`);
-      return face.load().then((loaded) => {
-        document.fonts.add(loaded);
-      });
-    });
-    Promise.allSettled(loads).then(() => {
-      if (!cancelled) setReady(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [data]);
-  return ready;
-}
+import { CertificateArt } from './CertificateArt.tsx';
+import { MembersPicker, NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
 
 type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 
@@ -236,9 +222,78 @@ function AddSignatory({ canKeep, onAdd }: { canKeep: boolean; onAdd: (entry: { n
   );
 }
 
+/** "Save as template": names the certificate's wording and signatories so new certificates can start from them. */
+function SaveTemplateDialog({ certificateId, suggestion, onClose, onSaved }: { certificateId: number; suggestion: string; onClose: () => void; onSaved: (saved: SavedTemplate) => void }) {
+  const [name, setName] = useState(suggestion);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [taken, setTaken] = useState(false);
+  async function save(replace: boolean) {
+    const clean = tidyName(name, 'title');
+    if (!clean) return setError('Give the template a name.');
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api<SavedTemplate>('/saved-templates', { method: 'POST', body: { certificateId, name: clean, replace } }));
+    } catch (err) {
+      setTaken(err instanceof ApiError && err.status === 409);
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title="Save as template"
+      description="Keeps this certificate's design, wording and signatories. The name, employee ID and members are left out, so it is ready for the next person or group."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          {taken ? (
+            <button type="button" className="btn btn-outline" onClick={() => void save(true)} disabled={busy}>
+              Replace it
+            </button>
+          ) : null}
+          <button type="button" className="btn btn-primary" onClick={() => void save(false)} disabled={busy}>
+            <BookmarkPlus aria-hidden />
+            {busy ? 'Saving…' : 'Save template'}
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor="template-name">Template name</label>
+        <input
+          id="template-name"
+          className="input"
+          value={name}
+          autoFocus
+          aria-invalid={Boolean(error)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setTaken(false);
+          }}
+          onBlur={() => setName((value) => tidyName(value, 'title'))}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void save(false);
+          }}
+        />
+        {error ? (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        ) : (
+          <span className="field-hint">It appears under "Your templates" on the Certificates page.</span>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 function Editor({ initial }: { initial: CertificateEditorData }) {
   const toast = useToast();
-  const { navigate } = useRouter();
   const { user } = useSession();
   const [data, setData] = useState(initial);
   const { template, profile, settings, certificate, signatoryPresets } = data;
@@ -252,6 +307,11 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   const [printSignatures, setPrintSignatures] = useState(initial.draft.printSignatures);
   const [overrides, setOverrides] = useState<Record<string, string>>(initial.draft.overrides);
   const [signatories, setSignatories] = useState<CertificateSignatory[]>(initial.draft.signatories);
+  const [members, setMembers] = useState<CertificateMember[]>(initial.draft.members);
+  const isGroup = hasMembersField(template);
+  // The intern list for adding members (group certificates only).
+  const interns = useLoad((signal) => (isGroup ? api<CertifyIntern[]>('/interns', { signal }) : Promise.resolve([])), [isGroup]);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [layout, setLayout] = useState<CertificateLayout | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
@@ -259,11 +319,11 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [copying, setCopying] = useState(false);
-  const fontsReady = useTemplateFonts(initial);
+  const memberNames = useMemo(() => members.map((member) => member.name), [members]);
 
   const values = useMemo(
-    () => certificateValues(profile, settings, { issueDate, awardPeriod, awardTitle, recipientName, employeeId }),
-    [profile, settings, issueDate, awardPeriod, awardTitle, recipientName, employeeId],
+    () => certificateValues(profile, settings, { issueDate, awardPeriod, awardTitle, recipientName, employeeId, members: memberNames }),
+    [profile, settings, issueDate, awardPeriod, awardTitle, recipientName, employeeId, memberNames],
   );
   const texts = useMemo(() => certificateTexts(template, values, overrides), [template, values, overrides]);
   const printed = useMemo(() => printedSignatories(signatoryPresets, signatories), [signatoryPresets, signatories]);
@@ -300,8 +360,8 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
 
   // Save the draft by itself a moment after each edit.
   const draft = useMemo(
-    () => JSON.stringify({ issueDate, awardPeriod, awardTitle, recipientName, employeeId, overrides, signatories, printSignatures }),
-    [issueDate, awardPeriod, awardTitle, recipientName, employeeId, overrides, signatories, printSignatures],
+    () => JSON.stringify({ issueDate, awardPeriod, awardTitle, recipientName, employeeId, overrides, signatories, printSignatures, members }),
+    [issueDate, awardPeriod, awardTitle, recipientName, employeeId, overrides, signatories, printSignatures, members],
   );
   const savedDraft = useRef(draft);
   const latestDraft = useRef(draft);
@@ -331,7 +391,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   }, [draft]);
 
   function applySnapshot(json: string) {
-    const snapshot = JSON.parse(json) as Pick<CertificateDraft, 'issueDate' | 'awardPeriod' | 'awardTitle' | 'recipientName' | 'employeeId' | 'overrides' | 'signatories' | 'printSignatures'>;
+    const snapshot = JSON.parse(json) as Pick<CertificateDraft, 'issueDate' | 'awardPeriod' | 'awardTitle' | 'recipientName' | 'employeeId' | 'overrides' | 'signatories' | 'printSignatures' | 'members'>;
     history.current.expect = json;
     setIssueDate(snapshot.issueDate);
     setAwardPeriod(snapshot.awardPeriod);
@@ -341,6 +401,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
     setOverrides(snapshot.overrides);
     setSignatories(snapshot.signatories);
     setPrintSignatures(Boolean(snapshot.printSignatures));
+    setMembers(snapshot.members ?? []);
   }
   function undo() {
     const h = history.current;
@@ -528,8 +589,9 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   const inRecord = certificate.status === 'saved' || certificate.status === 'uploaded';
   const displayName = profile ? data.recipientName : recipientName || 'New certificate';
   // The employee ID is changed in Details (behind a pencil), not with the other text.
-  const mainFields = template.fields.filter((field) => field.group === 'main' && field.key !== ID_FIELD);
-  const moreFields = template.fields.filter((field) => field.group !== 'main' && field.key !== ID_FIELD);
+  // The members line is built from the Members list, so it has no text box of its own.
+  const mainFields = template.fields.filter((field) => field.group === 'main' && field.key !== ID_FIELD && !isMembersField(field));
+  const moreFields = template.fields.filter((field) => field.group !== 'main' && field.key !== ID_FIELD && !isMembersField(field));
   const includedCount = signatories.filter((item) => item.include).length;
 
   const fieldEditor = (field: CertificateField) => {
@@ -588,26 +650,35 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
 
   return (
     <Shell
-      back={{ fallback: certificate.internId ? `/interns/${certificate.internId}?tab=documents` : '/certificates', label: 'Back' }}
+      back={{ fallback: '/', label: 'Back to Certificates' }}
       kicker={kindInfo.freeHand ? `Custom certificate · ${awardTitle || 'untitled'}` : kindInfo.label}
       title={displayName}
       toolbar={
-        <>
+        <div className="editor-actions">
           <span className={`save-state is-${saveState}`} role="status">
             {saveState === 'saving' ? 'Saving the draft…' : saveState === 'unsaved' ? 'Editing…' : saveState === 'error' ? "Couldn't save the draft" : 'Draft saved'}
           </span>
 
-          <button
-            type="button"
-            className="btn btn-outline"
-            title="Start a new certificate with the same text and signatories"
-            onClick={async () => {
-              if (await saveNow()) setCopying(true);
-            }}
-          >
-            <Copy aria-hidden />
-            Make a copy
-          </button>
+          <MoreMenu
+            items={[
+              {
+                label: 'Make a copy',
+                icon: <Copy aria-hidden />,
+                hint: 'The same text and signatories, for someone else',
+                onSelect: async () => {
+                  if (await saveNow()) setCopying(true);
+                },
+              },
+              {
+                label: 'Save as template',
+                icon: <BookmarkPlus aria-hidden />,
+                hint: 'Reuse this wording for future certificates',
+                onSelect: async () => {
+                  if (await saveNow()) setSavingTemplate(true);
+                },
+              },
+            ]}
+          />
           <button type="button" className="btn btn-outline" onClick={() => void download()}>
             <Download aria-hidden />
             Download PDF
@@ -622,7 +693,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             <FileCheck2 aria-hidden />
             {issuing ? 'Issuing…' : 'Issue certificate'}
           </button>
-        </>
+        </div>
       }
     >
       <div className="cert-layout" ref={layoutRef}>
@@ -667,64 +738,17 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
           </div>
           <div className="cert-viewport">
           <div className="cert-canvas" style={{ ['--cert-ratio' as string]: ratio, ['--zoom' as string]: zoom }}>
-            {fontsReady && layout ? (
-              <svg viewBox={`0 0 ${template.width} ${template.height}`} role="img" aria-label={`${kindInfo.label} for ${displayName}`}>
-                <image href={template.backgroundUrl} x={0} y={0} width={template.width} height={template.height} preserveAspectRatio="none" />
-                {layout.images.map((box) => {
-                  const signatureId = printed.find((item) => item.key === box.key)?.signatureId;
-                  return signatureId ? (
-                    <image
-                      key={`sig-${box.key}`}
-                      href={`/api/signatories/${box.key}/signature?v=${signatureId}`}
-                      x={box.x}
-                      y={box.y}
-                      width={box.width}
-                      height={box.height}
-                      preserveAspectRatio="xMidYMax meet"
-                    />
-                  ) : null;
-                })}
-                {layout.rules.map((rule, index) => (
-                  <line key={index} x1={rule.x1} x2={rule.x2} y1={rule.y} y2={rule.y} stroke={rule.color} strokeWidth={rule.width} />
-                ))}
-                {layout.fields.map((field) => (
-                  <g
-                    key={field.key}
-                    className={`cert-field${selected === field.key ? ' is-selected' : ''}${field.overflow ? ' is-overflow' : ''}`}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      select(field.key);
-                    }}
-                  >
-                    <rect x={field.box.x - 4} y={field.box.y - 2} width={field.box.width + 8} height={field.box.height + 4} rx={2} />
-                    {field.lines.map((line, lineIndex) =>
-                      line.segments.map((segment, segmentIndex) =>
-                        segment.text ? (
-                          <text
-                            key={`${lineIndex}-${segmentIndex}`}
-                            x={segment.x}
-                            y={line.y}
-                            fontFamily={fontFamily(template.key, segment.bold && field.boldFont ? field.boldFont : field.font)}
-                            fontSize={field.size}
-                            fill={field.color}
-                            stroke={segment.bold && !field.boldFont ? field.color : undefined}
-                            strokeWidth={segment.bold && !field.boldFont ? field.boldStroke : undefined}
-                            letterSpacing={field.letterSpacing || undefined}
-                            textLength={segment.width > 0 ? segment.width : undefined}
-                            lengthAdjust="spacing"
-                            style={{ whiteSpace: 'pre', fontKerning: 'none', fontVariantLigatures: 'none' }}
-                          >
-                            {segment.text}
-                          </text>
-                        ) : null,
-                      ),
-                    )}
-                  </g>
-                ))}
-              </svg>
-            ) : (
-              <div className="cert-loading">Preparing the certificate…</div>
-            )}
+            <CertificateArt
+              template={template}
+              layout={layout}
+              label={`${kindInfo.label} for ${displayName}`}
+              selected={selected}
+              onSelectField={select}
+              signatureUrl={(key) => {
+                const signatureId = printed.find((item) => item.key === key)?.signatureId;
+                return signatureId ? `/api/signatories/${key}/signature?v=${signatureId}` : null;
+              }}
+            />
           </div>
           </div>
         </section>
@@ -748,7 +772,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                     Missing: <strong>{missing.join(', ')}</strong>.{' '}
                     {certificate.internId ? (
                       <>
-                        Add it to the <Link to={`/interns/${certificate.internId}`}>intern's profile</Link>, in <Link to="/settings">Settings</Link>, or type it into the text below.
+                        Add it to the <a href={appUrl('onboard', `/interns/${certificate.internId}`)}>intern's profile in Onboard</a>, in <Link to="/settings">Settings</Link>, or type it into the text below.
                       </>
                     ) : (
                       'Type it into the text below.'
@@ -779,13 +803,26 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
               {kindInfo.freeHand ? (
                 <div className="field span-all">
                   <label htmlFor="award-title">Award or event</label>
-                  <input id="award-title" className="input" value={awardTitle} placeholder="e.g. Mr. Valentine" onChange={(event) => setAwardTitle(event.target.value)} />
+                  <input
+                    id="award-title"
+                    className="input"
+                    value={awardTitle}
+                    placeholder="e.g. Mr. Valentine"
+                    onChange={(event) => setAwardTitle(event.target.value)}
+                    onBlur={() => setAwardTitle((value) => tidyName(value, 'title'))}
+                  />
                 </div>
               ) : null}
               {!profile ? (
                 <div className="field span-all">
-                  <label htmlFor="recipient-name">Name or group printed</label>
-                  <input id="recipient-name" className="input" value={recipientName} onChange={(event) => setRecipientName(event.target.value)} />
+                  <label htmlFor="recipient-name">{isGroup ? 'Group name' : 'Name printed'}</label>
+                  <input
+                    id="recipient-name"
+                    className="input"
+                    value={recipientName}
+                    onChange={(event) => setRecipientName(event.target.value)}
+                    onBlur={() => setRecipientName((value) => tidyName(value, isGroup ? 'title' : 'person'))}
+                  />
                 </div>
               ) : null}
               <div className="field">
@@ -818,9 +855,9 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                     ) : (
                       <>
                         Add it to{' '}
-                        <Link to={`/interns/${certificate.internId}`} className="link-button">
-                          the intern's profile
-                        </Link>{' '}
+                        <a href={appUrl('onboard', `/interns/${certificate.internId}`)} className="link-button">
+                          the intern's profile in Onboard
+                        </a>{' '}
                         so every certificate gets it.
                       </>
                     )
@@ -831,15 +868,14 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                 <div className="field span-all">
                   <label htmlFor="award-period">Award period</label>
                   <input id="award-period" className="input" value={awardPeriod} onChange={(event) => setAwardPeriod(event.target.value)} />
-                  <span className="field-hint">For your records; it groups awards on the Certificates page.</span>
-                </div>
+                  </div>
               ) : null}
             </div>
           </Section>
 
           <Section title="Signatures" hint={`${includedCount} of 4 shown`}>
             <p className="field-hint" style={{ marginBottom: 8 }}>
-              Tick who signs; the row spreads out by itself. Use ← → to change the order on the certificate. A name or role changed here is for this certificate only.
+              Tick who signs (up to four). ← → change the order.
             </p>
             <div className="signatory-list">
               {signatories.map((item, index) => {
@@ -937,21 +973,18 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
             ) : null}
           </Section>
 
+          {isGroup ? (
+            <Section title="Members" hint={members.length ? `${members.length} ${members.length === 1 ? 'name' : 'names'}` : 'None yet'}>
+              <MembersPicker members={members} onChange={setMembers} interns={interns.result} onRetry={interns.reload} />
+              <p className="field-hint">{members.length ? 'They print as one line, in this order.' : 'With no members, the members line is left off.'}</p>
+            </Section>
+          ) : null}
           <Section title="Main text" hint="Name and statements">
             <div className="cert-fields">{mainFields.map(fieldEditor)}</div>
           </Section>
           <Section title="More text" hint="Titles and the date line" defaultOpen={false}>
             <div className="cert-fields">{moreFields.map(fieldEditor)}</div>
           </Section>
-          {certificate.kind === 'completion' && !profile?.gender ? (
-            <p className="field-hint">
-              Tip: set {data.recipientName}'s pronouns (He or She) in their{' '}
-              <button type="button" className="link-button" onClick={() => navigate(`/interns/${certificate.internId}`)}>
-                profile
-              </button>{' '}
-              so the wording fills in by itself.
-            </p>
-          ) : null}
         </aside>
       </div>
       {confirmReplace ? (
@@ -966,6 +999,18 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       ) : null}
       {viewing && certificate.file ? <FileViewer file={certificate.file} title={kindInfo.label} onClose={() => setViewing(false)} /> : null}
       {copying ? <NewCertificateDialog copyFrom={certificate} onClose={() => setCopying(false)} /> : null}
+      {savingTemplate ? (
+        <SaveTemplateDialog
+          certificateId={certificate.id}
+          suggestion={kindInfo.freeHand ? awardTitle : kindInfo.label}
+          onClose={() => setSavingTemplate(false)}
+          onSaved={(saved) => {
+            setSavingTemplate(false);
+            clearLoadCache('certify-saved');
+            toast(`Saved as the template "${saved.name}".`);
+          }}
+        />
+      ) : null}
     </Shell>
   );
 }
@@ -982,7 +1027,7 @@ export function CertificateEditor({ certificateId }: { certificateId: number }) 
   return <Editor key={certificateId} initial={result.data} />;
 }
 
-/** Old address /interns/:id/certificate: opens that intern's Certificate of Completion. */
+/** /interns/:id/completion (Onboard's "Open in Certify"): opens that intern's Certificate of Completion, starting it if needed. */
 export function CompletionRedirect({ internId }: { internId: number }) {
   const { navigate } = useRouter();
   const [error, setError] = useState<unknown>(null);

@@ -1,6 +1,5 @@
 import multer from 'multer';
 import { MAX_UPLOAD_BYTES } from '@apg/shared';
-import type { CertificateTemplates } from './certificates.ts';
 import type { ServerConfig } from './config.ts';
 import type { Db } from './db/index.ts';
 import type { FileStore } from './storage.ts';
@@ -8,8 +7,9 @@ import type { FileStore } from './storage.ts';
 export interface AppContext {
   db: Db;
   files: FileStore;
-  templates: CertificateTemplates;
   config: ServerConfig;
+  /** The app key APG Certify must send on the bridge. */
+  bridgeKey: string;
 }
 
 /** One file per request, held in memory until its type is checked, then written to data/uploads. */

@@ -3,6 +3,7 @@ import { type FormEvent, useId, useState } from 'react';
 import type { SchoolContact, SchoolEntry } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { Pager, usePaging } from '../components/Pager.tsx';
 import { LoadFailed, Shell, useLoad } from '../components/ui.tsx';
 import { Link, useQueryState } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -266,6 +267,7 @@ export function SchoolsPage() {
     return words.every((word) => text.includes(word));
   });
   const unlisted = schools.filter((school) => school.id === null).length;
+  const paging = usePaging(shown, filters.q, 'schools');
 
   return (
     <Shell
@@ -316,11 +318,14 @@ export function SchoolsPage() {
             <p>No school matches “{filters.q.trim()}”.</p>
           </div>
         ) : (
-          <ul className="school-list">
-            {shown.map((school) => (
-              <SchoolRow key={`${school.id ?? 'new'}-${school.name}`} school={school} onEdit={() => setEditing(school)} />
-            ))}
-          </ul>
+          <>
+            <ul className="school-list">
+              {paging.rows.map((school) => (
+                <SchoolRow key={`${school.id ?? 'new'}-${school.name}`} school={school} onEdit={() => setEditing(school)} />
+              ))}
+            </ul>
+            <Pager paging={paging} noun="schools" />
+          </>
         )}
       </section>
 

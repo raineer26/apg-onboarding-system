@@ -1,6 +1,6 @@
 # Splitting APG Onboard and APG Certify
 
-Status: plan, not started (written 2026-11-24). Facts about Keystone were checked against `Deign86/apg-keystone`
+Status: **Step 1 done (2026-11-24)**; Steps 2–5 not started. Facts about Keystone were checked against `Deign86/apg-keystone`
 (`firestore.rules`, ADRs 0007, 0025–0030) and the attendance tracker's `docs/shared-backend.md` and
 `docs/id-register.md` on the same day.
 
@@ -38,7 +38,7 @@ What Keystone does **not** hold, so it stays in Onboard:
 - **Hours as a total.** Keystone has daily time-in/time-out rows; "hours rendered" is worked out from them (Onboard
   already does this: 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day).
 - **Required hours and end dates** (each school's own number), **school, course, email, mobile, address, emergency
-  contact, supervisor**, the **requirements checklist and its files**, intern links, the school directory.
+  contact**, the **requirements checklist and its files**, intern links, the school directory.
 - **ID card pictures.** They stay on the computer that made the card (ID Maker) and the kiosk; only the `.apbackup`
   carries them today.
 
@@ -65,9 +65,32 @@ course, dates and hours from Onboard), so Certify asks **Onboard**, which alread
 
 Each step is a separate piece of work with its own checks. Do them in order.
 
-### Step 1 — Separate inside this project (no Keystone needed yet)
+### Step 1 — Separate inside this project (no Keystone needed yet) — DONE 2026-11-24
 
 Goal: two apps that run apart and talk only through a small API. HR sees two apps; nothing else changes.
+
+**What was built** (differs from the plan below only in folder names, to keep the change small):
+
+- `server/` is APG Onboard's server (port 4310, `data/app.db`); `certify/` is APG Certify's server (port 4320,
+  `data/certify/certify.db`, its own uploads, templates and fonts). `client/` holds both apps' screens: `index.html`
+  is Onboard, `certify.html` + `src/certify/` is Certify (5180 and 5181 while developing). `shared/` stays shared;
+  the certificate layout code is there because Certify's screens and server both use it.
+- **Bridge** on Onboard (`server/src/routes/bridge.ts`), key in the `X-APG-Bridge-Key` header, from `APG_BRIDGE_KEY` or
+  `data/bridge.key` (made on Onboard's first start, read by Certify): `GET /api/bridge/interns` (names, employee
+  IDs and role only, to pick from; no hours, school or dates),
+  `GET /api/bridge/interns/:id` (profile without contact details), `GET` and `PUT /api/bridge/interns/:id/coc`.
+- **Sign-in:** Certify passes `/api/auth/state|login|logout|extend` through to Onboard with only the `apg_session`
+  cookie, and checks each request's sign-in with Onboard (cached 15 seconds).
+- **Move script:** `npm run move-certificates` (`certify/src/moveFromOnboard.ts`), run on the demo data the same day
+  (4 drafts). Onboard's old `certificate_docs` table is left in place, unused, until the move is checked; a later
+  Onboard migration can drop it.
+- **Onboard after the cut:** no Certificates tab, editor or signatories; Settings links to Certify's. The Documents
+  tab keeps the Work Plan and Certificate of Completion slots with **Open in Certify**; awards link to Certify; "need
+  certificates" opens Certify's "finished, not issued" list; old `/certificates…` addresses forward to Certify.
+- **Backups:** each app backs up its own data folder (Certify got the same Settings panel and daily copies).
+- **Checks:** 26 shared, 29 Onboard (incl. the bridge) and 17 Certify tests; Certify's tests start a real Onboard and
+  issue a Certificate of Completion that then shows on the intern's Documents tab. Screens checked at 150%, 125% and
+  phone width.
 
 1. **Layout:** `apps/onboard` (today's server + client minus certificates), `apps/certify` (new server + client),
    `packages/shared` (types, dates, names). The certificate engine (`shared/src/certificate.ts`, templates, fonts,

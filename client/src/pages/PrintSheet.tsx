@@ -6,7 +6,6 @@ import {
   ISSUED_DOCUMENTS,
   REQUIREMENTS,
   REQUIREMENT_STATUS_LABEL,
-  certificateKindInfo,
   formatDateLong,
   formatHoursMinutes,
   hoursProgress,
@@ -43,7 +42,6 @@ export function PrintSheet({ internId }: { internId: number }) {
   const record = result.data;
   const p = record.profile;
   const hours = hoursProgress(p);
-  const awards = record.certificates.filter((item) => item.kind !== 'completion');
 
   const rows: [string, string][] = [
     ['Full name', [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ')],
@@ -52,7 +50,6 @@ export function PrintSheet({ internId }: { internId: number }) {
     ['Course or program', p.course],
     ['OJT coordinator', record.school ? [record.school.coordinator, record.school.email, record.school.phone].filter(Boolean).join(' · ') : ''],
     ['Role', p.department],
-    ['Supervisor', p.supervisor],
     ['Email', p.email],
     ['Mobile', p.phone],
     ['Address', p.address],
@@ -170,18 +167,6 @@ export function PrintSheet({ internId }: { internId: number }) {
                     <tr key={meta.key}>
                       <th scope="row">{meta.label}</th>
                       <td>{doc?.file ? `Issued ${formatTimestampDate(doc.file.uploadedAt)}` : 'Not issued yet'}</td>
-                    </tr>
-                  );
-                })}
-                {awards.map((award) => {
-                  const info = certificateKindInfo(award.kind);
-                  return (
-                    <tr key={award.id}>
-                      <th scope="row">{info.freeHand ? award.awardTitle || 'Custom certificate' : info.label}</th>
-                      <td>
-                        {award.awardPeriod || formatDateLong(award.issueDate)}
-                        {award.status === 'draft' ? ' (draft)' : ''}
-                      </td>
                     </tr>
                   );
                 })}

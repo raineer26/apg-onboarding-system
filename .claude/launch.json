@@ -4,8 +4,15 @@
     {
       "name": "apg-onboarding",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5180
+    },
+    {
+      "name": "apg-certify",
+      "url": "http://localhost:5181"
     }
   ]
 }

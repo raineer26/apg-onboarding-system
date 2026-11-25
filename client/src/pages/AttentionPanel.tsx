@@ -20,7 +20,7 @@ const LINES: Record<AttentionKey, Line> = {
     icon: <Award aria-hidden />,
     title: (n) => `${n} finished ${n === 1 ? 'intern has' : 'interns have'} no certificate yet`,
     short: (n) => (n === 1 ? 'needs a certificate' : 'need certificates'),
-    action: 'Open certificates',
+    action: 'Open in Certify',
   },
   physical: {
     icon: <FileWarning aria-hidden />,
@@ -115,7 +115,7 @@ export function AttentionPanel({
                   type="button"
                   className={`attention-chip is-${item.tone}`}
                   title={`${line.title(item.count)}. ${
-                    item.key === 'certificate' ? 'Opens Certificates.' : filters ? (active === item.key ? 'Press again to show everyone.' : 'Shows them in the list.') : 'Shows their names.'
+                    item.key === 'certificate' ? 'Opens APG Certify.' : filters ? (active === item.key ? 'Press again to show everyone.' : 'Shows them in the list.') : 'Shows their names.'
                   }`}
                   aria-pressed={filters ? active === item.key : undefined}
                   onClick={() => (line.action ? onAction(item.key) : setOpen(true))}

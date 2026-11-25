@@ -18,6 +18,7 @@ import {
   type CertificateTemplate,
   type CertificateTemplateInfo,
   type TemplateChoice,
+  hasMembersField,
   isCertificateKind,
   layoutCertificate,
 } from '@apg/shared';
@@ -27,6 +28,8 @@ interface LoadedTemplate {
   template: CertificateTemplate;
   background: Buffer;
   backgroundType: 'png' | 'jpg';
+  /** A small copy for previews (the artwork's name with "-small"), when there is one. */
+  backgroundSmall: Buffer | null;
   fontBytes: Map<string, Buffer>;
   measureFonts: Map<string, PDFFont>;
 }
@@ -51,6 +54,7 @@ export type SignaturePictures = Map<string, { bytes: Buffer; type: 'png' | 'jpg'
 export class CertificateTemplates {
   private templates = new Map<string, LoadedTemplate>();
   readonly fontsDir: string;
+  private readonly fontFiles = new Map<string, Buffer>();
 
   private constructor(readonly root: string) {
     this.fontsDir = path.join(root, 'fonts');
@@ -80,6 +84,8 @@ export class CertificateTemplates {
     }
     const background = fs.readFileSync(backgroundPath);
     const backgroundType = /\.jpe?g$/i.test(template.background) ? 'jpg' : 'png';
+    const smallPath = backgroundPath.replace(/(\.[a-z]+)$/i, '-small$1');
+    const backgroundSmall = fs.existsSync(smallPath) ? fs.readFileSync(smallPath) : null;
     const fontBytes = new Map<string, Buffer>();
     const measureDoc = await PDFDocument.create();
     measureDoc.registerFontkit(fontkit);
@@ -87,6 +93,7 @@ export class CertificateTemplates {
     for (const font of template.fonts) {
       const bytes = fs.readFileSync(path.join(this.fontsDir, path.basename(font.file)));
       fontBytes.set(font.key, bytes);
+      this.fontFiles.set(path.basename(font.file), bytes);
       measureFonts.set(font.key, await measureDoc.embedFont(bytes, FONT_OPTIONS));
     }
     const fontKeys = [
@@ -97,7 +104,7 @@ export class CertificateTemplates {
     for (const key of fontKeys) {
       if (!measureFonts.has(key)) throw new Error(`Template "${template.key}" uses unknown font "${key}"`);
     }
-    this.templates.set(template.key, { template, background, backgroundType, fontBytes, measureFonts });
+    this.templates.set(template.key, { template, background, backgroundType, backgroundSmall, fontBytes, measureFonts });
   }
 
   private get(key: string): LoadedTemplate {
@@ -132,6 +139,7 @@ export class CertificateTemplates {
         kind: template.kind,
         description: template.description ?? '',
         default: Boolean(template.default),
+        members: hasMembersField(template),
       }))
       .sort((a, b) => Number(b.default) - Number(a.default) || a.name.localeCompare(b.name));
   }
@@ -143,15 +151,22 @@ export class CertificateTemplates {
   info(key: string): CertificateTemplateInfo {
     const { template } = this.get(key);
     const fontUrls: Record<string, string> = {};
-    for (const font of template.fonts) {
-      fontUrls[font.key] = `/api/certificate-templates/${template.key}/fonts/${encodeURIComponent(font.key)}`;
-    }
+    // Fonts are addressed by file, so designs sharing a font download it once.
+    for (const font of template.fonts) fontUrls[font.key] = `/api/certificate-fonts/${encodeURIComponent(path.basename(font.file))}`;
     return { ...template, backgroundUrl: `/api/certificate-templates/${template.key}/background`, fontUrls };
   }
 
-  background(key: string): { bytes: Buffer; type: string } {
+  background(key: string, small = false): { bytes: Buffer; type: string } {
     const loaded = this.get(key);
+    if (small && loaded.backgroundSmall) return { bytes: loaded.backgroundSmall, type: loaded.backgroundType === 'jpg' ? 'image/jpeg' : 'image/png' };
     return { bytes: loaded.background, type: loaded.backgroundType === 'jpg' ? 'image/jpeg' : 'image/png' };
+  }
+
+  /** A font file used by any design, by its file name. */
+  fontFile(name: string): Buffer {
+    const bytes = this.fontFiles.get(path.basename(name));
+    if (!bytes) throw notFound();
+    return bytes;
   }
 
   font(key: string, fontKey: string): Buffer {

@@ -1,18 +1,11 @@
-import { History, KeyRound, PenTool, Plus, Save, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
-import {
-  type AppSettings,
-  HR_ROLES,
-  type HrRole,
-  type HrUser,
-  MAX_SIGNATORIES,
-  SETTINGS_LABELS,
-  type SignatoryPreset,
-  isCustomSignatoryKey,
-} from '@apg/shared';
+import { Award, History, KeyRound, Save, ShieldCheck, UserPlus } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
+import { type ActivityLogPage, type AppSettings, HR_ROLES, type HrRole, type HrUser, SETTINGS_LABELS } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
+import { appUrl } from '../apps.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
+import { Pager, usePaging } from '../components/Pager.tsx';
 import { LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -59,91 +52,6 @@ function SettingsInput({
       ) : hint ? (
         <span className="field-hint">{hint}</span>
       ) : null}
-    </div>
-  );
-}
-
-/** A signatory's signature picture: shown small, with upload and remove. Saved at once (not with "Save settings"). */
-function SignaturePicture({
-  signatory,
-  saved,
-  canEdit,
-  onSettings,
-}: {
-  signatory: SignatoryPreset;
-  saved: boolean;
-  canEdit: boolean;
-  onSettings: (settings: AppSettings) => void;
-}) {
-  const toast = useToast();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const label = signatory.name || signatory.role || 'this signatory';
-
-  async function upload(file: File) {
-    setBusy(true);
-    const form = new FormData();
-    form.append('file', file);
-    try {
-      const data = await api<{ settings: AppSettings }>(`/signatories/${signatory.key}/signature`, { method: 'PUT', form });
-      onSettings(data.settings);
-      toast(`Signature saved for ${label}.`);
-    } catch (error) {
-      toast(errorMessage(error), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    setBusy(true);
-    try {
-      const data = await api<{ settings: AppSettings }>(`/signatories/${signatory.key}/signature`, { method: 'DELETE' });
-      onSettings(data.settings);
-      toast(`Signature removed for ${label}.`);
-    } catch (error) {
-      toast(errorMessage(error), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="signature-picture">
-      {signatory.signatureId ? (
-        <>
-          <img src={`/api/signatories/${signatory.key}/signature?v=${signatory.signatureId}`} alt={`Signature of ${label}`} />
-          {canEdit ? (
-            <button type="button" className="icon-btn" title="Remove the signature" aria-label={`Remove the signature of ${label}`} onClick={() => void remove()} disabled={busy}>
-              <X />
-            </button>
-          ) : null}
-        </>
-      ) : canEdit ? (
-        <button
-          type="button"
-          className="btn btn-text btn-small"
-          onClick={() => inputRef.current?.click()}
-          disabled={busy || !saved}
-          title={saved ? 'Upload a picture of their signature (PNG with a clear background works best)' : 'Save settings first'}
-        >
-          <PenTool aria-hidden />
-          {busy ? 'Uploading…' : 'Signature'}
-        </button>
-      ) : (
-        <span className="field-hint">No signature</span>
-      )}
-      <input
-        ref={inputRef}
-        type="file"
-        hidden
-        accept="image/png,image/jpeg"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void upload(file);
-        }}
-      />
     </div>
   );
 }
@@ -304,6 +212,8 @@ export function SettingsPage() {
   const toast = useToast();
   const settingsLoad = useLoad((signal) => api<{ settings: AppSettings; lanAddresses: string[] }>('/settings', { signal }), [], 'settings');
   const usersLoad = useLoad((signal) => api<HrUser[]>('/users', { signal }), [], 'users');
+  const latest = useLoad((signal) => api<ActivityLogPage>('/activity?size=3', { signal }), [], 'latest-activity');
+  const accounts = usePaging(usersLoad.result.state === 'ready' ? usersLoad.result.data : [], null, 'accounts');
   const [values, setValues] = useState<AppSettings | null>(null);
   const [error, setError] = useState<FieldError>(null);
   const [saving, setSaving] = useState(false);
@@ -314,18 +224,6 @@ export function SettingsPage() {
   }, [settingsLoad.result]);
 
   const update = (name: TextSetting, value: string) => setValues((current) => (current ? { ...current, [name]: value } : current));
-  const updateSignatory = (index: number, change: Partial<SignatoryPreset>) =>
-    setValues((current) =>
-      current ? { ...current, signatories: current.signatories.map((item, i) => (i === index ? { ...item, ...change } : item)) } : current,
-    );
-  const addSignatory = () => {
-    const key = `custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    setValues((current) => (current ? { ...current, signatories: [...current.signatories, { key, name: '', role: '' }] } : current));
-    requestAnimationFrame(() => document.getElementById(`signatory-${key}-name`)?.focus());
-  };
-  const savedSignatoryKeys = new Set(settingsLoad.result.state === 'ready' ? settingsLoad.result.data.settings.signatories.map((item) => item.key) : []);
-  const removeSignatory = (key: string) =>
-    setValues((current) => (current ? { ...current, signatories: current.signatories.filter((item) => item.key !== key) } : current));
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -347,9 +245,8 @@ export function SettingsPage() {
 
   const lanAddresses = settingsLoad.result.state === 'ready' ? settingsLoad.result.data.lanAddresses : [];
 
-  // What is saved, to show "Save changes" only where something was changed. Signature pictures save on their own.
-  const comparable = (settings: AppSettings) =>
-    JSON.stringify({ ...settings, signatories: settings.signatories.map((item) => ({ key: item.key, name: item.name, role: item.role })) });
+  // What is saved, to show "Save changes" only where something was changed.
+  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.linkBaseUrl]);
   const [saved, setSaved] = useState<AppSettings | null>(null);
   useEffect(() => {
     if (settingsLoad.result.state === 'ready') setSaved(settingsLoad.result.data.settings);
@@ -357,8 +254,7 @@ export function SettingsPage() {
   const changed = (pick: (settings: AppSettings) => unknown) =>
     Boolean(isAdmin && values && saved && JSON.stringify(pick(values)) !== JSON.stringify(pick(saved)));
   const dirty = Boolean(isAdmin && values && saved && comparable(values) !== comparable(saved));
-  const detailsChanged = changed((settings) => [settings.companyName, settings.companyAddress]);
-  const signatoriesChanged = changed((settings) => settings.signatories.map((item) => [item.key, item.name, item.role]));
+  const detailsChanged = changed((settings) => settings.companyName);
   const linkChanged = changed((settings) => settings.linkBaseUrl);
   const saveBar = (show: boolean) =>
     show ? (
@@ -384,141 +280,10 @@ export function SettingsPage() {
       }
       toolbarNote={isAdmin ? (dirty ? 'You have changes that are not saved yet.' : null) : 'You can look at the settings. Only an admin can change them.'}
     >
+      <form id="settings-form" onSubmit={save} noValidate />
       <div className="settings-grid">
         <div>
-          {settingsLoad.result.state === 'failed' ? <LoadFailed error={settingsLoad.result.error} onRetry={settingsLoad.reload} /> : null}
-          {values ? (
-            <form id="settings-form" onSubmit={save} noValidate>
-              <fieldset className="plain-fieldset" disabled={!isAdmin}>
-              <section className="panel" aria-labelledby="cert-settings">
-                <div className="panel-head">
-                  <h2 id="cert-settings">Certificate details</h2>
-                  <span className="panel-meta">Filled into every new certificate</span>
-                </div>
-                <div className="form-grid cols-2">
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <SettingsInput name="companyName" values={values} error={error} onChange={update} />
-                  </div>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <SettingsInput
-                      name="companyAddress"
-                      values={values}
-                      error={error}
-                      onChange={update}
-                      hint='Printed in "Given this … day of …, at …".'
-                    />
-                  </div>
-                </div>
-                {saveBar(detailsChanged)}
-              </section>
-              <section className="panel" aria-labelledby="signatory-settings">
-                <div className="panel-head">
-                  <div>
-                    <h2 id="signatory-settings">
-                      Signatories
-                      <HelpTip label="About signatories">Who can sign certificates. Each certificate ticks which of them appear (up to four).</HelpTip>
-                    </h2>
-                  </div>
-                </div>
-                <div className="signatory-settings">
-                  {values.signatories.map((signatory, index) => {
-                    const added = isCustomSignatoryKey(signatory.key);
-                    return (
-                      <div key={signatory.key} className="signatory-setting">
-                        <div className="field">
-                          <label htmlFor={`signatory-${signatory.key}-name`} className={index ? 'visually-hidden' : undefined}>
-                            Name
-                          </label>
-                          <input
-                            id={`signatory-${signatory.key}-name`}
-                            form="settings-form"
-                            className="input"
-                            value={signatory.name}
-                            placeholder="e.g. MS. JUANA DELA CRUZ"
-                            onChange={(event) => updateSignatory(index, { name: event.target.value })}
-                          />
-                        </div>
-                        <div className="field">
-                          <label htmlFor={`signatory-${signatory.key}-role`} className={index ? 'visually-hidden' : undefined}>
-                            Role
-                          </label>
-                          <input
-                            id={`signatory-${signatory.key}-role`}
-                            form="settings-form"
-                            className="input"
-                            value={signatory.role}
-                            placeholder={added ? 'e.g. Operations Manager' : undefined}
-                            onChange={(event) => updateSignatory(index, { role: event.target.value })}
-                          />
-                        </div>
-                        <SignaturePicture
-                          signatory={signatory}
-                          saved={savedSignatoryKeys.has(signatory.key)}
-                          canEdit={isAdmin}
-                          onSettings={(next) =>
-                            setValues((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    // Only the picture changes; any unsaved typing in the rows stays.
-                                    signatories: current.signatories.map((item) => ({
-                                      ...item,
-                                      signatureId: next.signatories.find((entry) => entry.key === item.key)?.signatureId ?? null,
-                                    })),
-                                  }
-                                : current,
-                            )
-                          }
-                        />
-                        {added ? (
-                          <button
-                            type="button"
-                            className="icon-btn is-danger signatory-remove"
-                            aria-label={`Remove ${signatory.name || 'this signatory'}`}
-                            title="Remove"
-                            onClick={() => removeSignatory(signatory.key)}
-                          >
-                            <Trash2 aria-hidden />
-                          </button>
-                        ) : (
-                          <span className="signatory-remove" aria-hidden />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="signatory-add">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-small"
-                    onClick={addSignatory}
-                    disabled={values.signatories.length >= MAX_SIGNATORIES}
-                  >
-                    <Plus aria-hidden />
-                    Add signatory
-                  </button>
-                  <span className="field-hint">
-                    {values.signatories.length >= MAX_SIGNATORIES
-                      ? `The list is full (${MAX_SIGNATORIES}).`
-                      : 'Added people appear, unticked, in every certificate. Press Save changes to keep new names and roles; signature pictures save at once.'}
-                  </span>
-                </div>
-                {saveBar(signatoriesChanged)}
-              </section>
-              </fieldset>
-              {error && !error.field ? (
-                <p className="field-error" role="alert" style={{ marginTop: 10 }}>
-                  {error.message}
-                </p>
-              ) : null}
-            </form>
-          ) : settingsLoad.result.state === 'loading' ? (
-            <div className="panel" aria-busy="true" style={{ minHeight: 200 }} />
-          ) : null}
-        </div>
-
-        <div>
-          <section className="panel" aria-labelledby="accounts-heading">
+          <section className="panel paged-panel" aria-labelledby="accounts-heading" data-paged>
             <div className="panel-head">
               <div>
                 <h2 id="accounts-heading">
@@ -536,7 +301,7 @@ export function SettingsPage() {
             {usersLoad.result.state === 'failed' ? <LoadFailed error={usersLoad.result.error} onRetry={usersLoad.reload} /> : null}
             {usersLoad.result.state === 'ready' ? (
               <ul className="activity-list">
-                {usersLoad.result.data.map((user) => (
+                {accounts.rows.map((user) => (
                   <li key={user.id} className="account-row">
                     <span>
                       <span className="actor" style={{ color: 'var(--ink)' }}>
@@ -598,6 +363,7 @@ export function SettingsPage() {
                 ))}
               </ul>
             ) : null}
+            <Pager paging={accounts} noun="accounts" />
           </section>
           <section className="panel" aria-labelledby="activity-heading">
             <div className="panel-head">
@@ -612,10 +378,45 @@ export function SettingsPage() {
                 Open the log
               </Link>
             </div>
+            {latest.result.state === 'ready' && latest.result.data.entries.length ? (
+              <ul className="latest-activity">
+                {latest.result.data.entries.slice(0, 3).map((entry) => (
+                  <li key={entry.id}>
+                    <span className="latest-activity-when tabular">{formatTimestamp(entry.createdAt)}</span>
+                    <span>
+                      <strong>{entry.actor}</strong> {entry.action.charAt(0).toLowerCase() + entry.action.slice(1)}
+                      {entry.internName ? <span className="latest-activity-who"> · {entry.internName}</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </section>
-          <p className="settings-group-label">IT setup</p>
+          <section className="panel panel-row" aria-labelledby="certify-heading">
+            <div>
+              <h2 id="certify-heading">Certificates</h2>
+              <p className="panel-text">Signatories, signature pictures and certificate details are in APG Certify.</p>
+            </div>
+            <a className="btn btn-outline btn-small" href={appUrl('certify', '/settings')}>
+              <Award aria-hidden />
+              Certify settings
+            </a>
+          </section>
+        </div>
+
+        <div>
+          {settingsLoad.result.state === 'failed' ? <LoadFailed error={settingsLoad.result.error} onRetry={settingsLoad.reload} /> : null}
           {values ? (
             <fieldset className="plain-fieldset" disabled={!isAdmin}>
+              <section className="panel" aria-labelledby="company-settings">
+                <div className="panel-head">
+                  <h2 id="company-settings">Company</h2>
+                  <span className="panel-meta">On intern links and print sheets</span>
+                </div>
+                <SettingsInput name="companyName" values={values} error={error} onChange={update} />
+                {saveBar(detailsChanged)}
+              </section>
+              <p className="settings-group-label">IT setup</p>
             <section className="panel" aria-labelledby="link-settings">
               <div className="panel-head">
                 <h2 id="link-settings">Intern link address</h2>
@@ -641,6 +442,13 @@ export function SettingsPage() {
               {saveBar(linkChanged)}
             </section>
             </fieldset>
+          ) : settingsLoad.result.state === 'loading' ? (
+            <div className="panel" aria-busy="true" style={{ minHeight: 200 }} />
+          ) : null}
+          {error && !error.field ? (
+            <p className="field-error" role="alert" style={{ marginTop: 10 }}>
+              {error.message}
+            </p>
           ) : null}
         </div>
       </div>
