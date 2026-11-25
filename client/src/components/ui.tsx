@@ -11,7 +11,9 @@ import {
   REQUIREMENT_STATUS_LABEL,
   OFFICE_TIME_ZONE,
 } from '@apg/shared';
-import logo from '../assets/logo-phoenix.png';
+// The onboarding system's own icon (Onboard and Certify share it), beside the name in the header and on sign-in.
+// The company phoenix stays where the company is meant: the ID card, its back and the print sheet.
+import logo from '../assets/app-icon.png';
 import { api, errorMessage } from '../api.ts';
 import { type AppKey, appUrl } from '../apps.ts';
 import { BackLink } from './BackLink.tsx';
