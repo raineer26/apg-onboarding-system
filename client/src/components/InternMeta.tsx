@@ -1,11 +1,10 @@
-import { GraduationCap } from 'lucide-react';
 import type { InternSummary } from '@apg/shared';
 
 /**
- * The quiet line under an intern's name in a list: employee ID, role and school (the school after a cap icon, cut
- * short with "…" if long). The same line on the Interns and Certificates pages.
+ * The quiet line under an intern's name in a list: employee ID and role. The school is on the intern's own record
+ * (and the list can still be filtered or grouped by it), so it is not repeated here.
  */
-export function InternMeta({ intern }: { intern: Pick<InternSummary, 'employeeId' | 'department' | 'school' | 'course'> }) {
+export function InternMeta({ intern }: { intern: Pick<InternSummary, 'employeeId' | 'department'> }) {
   return (
     <span className="cell-sub intern-meta">
       {intern.employeeId ? <span className="employee-id tabular">{intern.employeeId}</span> : null}
@@ -14,13 +13,7 @@ export function InternMeta({ intern }: { intern: Pick<InternSummary, 'employeeId
           {intern.department}
         </span>
       ) : null}
-      {intern.school ? (
-        <span className="intern-school" title={[intern.school, intern.course].filter(Boolean).join(' · ')}>
-          <GraduationCap aria-label="School" />
-          <span>{intern.school}</span>
-        </span>
-      ) : null}
-      {!intern.employeeId && !intern.department && !intern.school ? <span className="intern-school">Details not filled in yet</span> : null}
+      {!intern.employeeId && !intern.department ? <span className="intern-school">Details not filled in yet</span> : null}
     </span>
   );
 }

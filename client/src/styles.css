@@ -100,30 +100,33 @@ h1, h2, h3, p { margin: 0; }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; color: inherit; text-decoration: none; }
 /* 32px: the size every APG system shows its own icon at, beside its name. */
 .brand img { width: 32px; height: 32px; object-fit: contain; }
-.brand-name { font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 700; letter-spacing: .04em; color: var(--ink); white-space: nowrap; }
+.brand-name { font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 700; letter-spacing: .04em; color: var(--ink); text-transform: uppercase; white-space: nowrap; }
 .brand-sub { display: block; color: var(--quiet); font-size: var(--fs-12); font-weight: 500; }
-/* The brand and the two APG apps (Onboard, Certify) side by side; the one open is lit gold. */
+/* The app's own icon and name. Onboard and Certify are separate systems, each opened at its own address. */
 .brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 4px; }
 .brand-row .brand { margin-bottom: 0; }
-.app-switch { display: inline-flex; padding: 2px; border: 1px solid rgba(198, 162, 84, .24); border-radius: 999px; background: rgba(0, 0, 0, .25); }
-.app-switch > * { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border-radius: 999px; color: var(--muted); font-size: var(--fs-12); font-weight: 600; letter-spacing: .02em; text-decoration: none; white-space: nowrap; transition: color 160ms ease-out, background-color 160ms ease-out; }
-.app-switch svg { width: 13px; height: 13px; }
-.app-switch [aria-current] { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
-.app-switch a:hover, .app-switch a:focus-visible { color: var(--gold-bright); background: rgba(198, 162, 84, .1); }
 .kicker { color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
 .header-title h1 { margin: 2px 0 1px; font-family: 'Orbitron', sans-serif; font-size: var(--fs-20); font-weight: 600; line-height: 1.25; letter-spacing: .02em; overflow-wrap: anywhere; }
 .header-title .description { color: var(--muted); font-size: var(--fs-14); }
-.header-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 0; padding-top: 4px; }
-.header-links > * { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; color: var(--muted); background: none; border: 0; font-size: var(--fs-12); font-weight: 500; letter-spacing: .02em; text-decoration: none; }
-.header-links > * + * { border-left: 1px solid rgba(198, 162, 84, .22); }
-.header-links > :last-child { padding-right: 0; }
-.header-links svg { width: 13px; height: 13px; }
-.header-links :is(a, button):is(:hover, :focus-visible) { color: var(--gold-bright); text-decoration: underline; text-decoration-color: rgba(225, 196, 119, .45); text-underline-offset: 3px; }
-.header-user { color: var(--ink); }
+/* Top right: Help (?), Settings and Systems as round icons, then the signed-in name, whose menu has Sign out. */
+.header-links { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 4px; margin-left: auto; padding-top: 2px; }
+.header-links > * { display: inline-flex; align-items: center; }
+.header-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 999px; text-decoration: none; transition: color 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out; }
+.header-icon svg { width: 17px; height: 17px; }
+.header-icon:is(:hover, :focus-visible) { color: var(--gold-bright); background: rgba(198, 162, 84, .1); }
+.header-icon.is-current { color: var(--gold-bright); background: rgba(198, 162, 84, .14); box-shadow: inset 0 0 0 1px rgba(198, 162, 84, .5); }
+.header-links .account-menu { margin-left: 6px; padding-left: 10px; border-left: 1px solid rgba(198, 162, 84, .22); }
+.account-menu .btn { height: 32px; padding: 0 8px 0 10px; color: var(--ink); background: none; border: 0; box-shadow: none; font-weight: 500; }
+.account-menu .btn:hover:not(:disabled), .account-menu .btn[aria-expanded="true"] { color: var(--gold-bright); background: rgba(198, 162, 84, .1); }
+.account-menu .more-menu-chevron { color: var(--gold); }
+/* Above the New here? tip when both are open. */
+.account-menu .more-menu-list { z-index: 70; }
 
 /* One toolbar row: section tabs on the left, the page's fields and actions on the right. */
-.app-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; margin: 12px 0 12px; animation: fade-up 600ms var(--ease-soft) 80ms backwards; }
+.app-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; min-height: 40px; margin: 12px 0 12px; animation: fade-up 600ms var(--ease-soft) 80ms backwards; }
 .toolbar-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+/* Certify has no tabs: a page with nothing in its toolbar keeps only a small gap under the header. */
+.app-toolbar:not(:has(> .tabs)):has(> .toolbar-actions:empty):has(> .toolbar-note:empty) { height: 22px; min-height: 0; margin: 0; }
 .toolbar-note { flex: 1 1 100%; margin-top: -4px; color: var(--quiet); font-size: var(--fs-12); text-align: right; }
 
 /* Section tabs: a round dark glass bar with a glassy gold thumb that slides to the chosen tab. */
@@ -275,7 +278,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .form-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* --- Sign in -------------------------------------------------------------------------------------------------- */
-.auth-page { display: grid; place-items: center; min-height: 100dvh; padding: 24px 16px; }
+/* Sign-in, Choose a system and the other pages without a header share a soft gold glow behind their card. */
+.auth-page { display: grid; place-items: center; min-height: 100dvh; padding: 24px 16px; background: radial-gradient(46% 44% at 50% 52%, rgba(198, 162, 84, .085), transparent 72%); }
 .auth-card { width: min(400px, 100%); padding: 26px 26px 22px; }
 .auth-card .brand { justify-content: center; margin-bottom: 16px; }
 .auth-card .brand img { width: 46px; height: 46px; }
@@ -284,6 +288,47 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .auth-card form { display: grid; gap: 12px; }
 .auth-card .btn-primary { width: 100%; height: 38px; margin-top: 4px; }
 .auth-foot { margin-top: 14px; color: var(--quiet); font-size: var(--fs-12); text-align: center; }
+/* The company phoenix has wide empty margins in its file: shown larger, with the margins pulled in. */
+.brand.is-company img { width: 58px; height: 58px; margin: -8px -6px -8px -10px; }
+.auth-card .brand.is-company img, .systems .brand.is-company img { width: 72px; height: 72px; margin: -12px -8px -12px -14px; }
+
+/* "Choose a system": after one sign-in, HR picks APG Onboard or APG Certify. */
+.systems { display: grid; justify-items: center; width: min(800px, 100%); animation: fade-up 420ms var(--ease-soft) backwards; }
+.systems .brand { margin-bottom: 26px; }
+.systems-kicker { color: var(--gold); font-size: var(--fs-12); font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.systems h1 { margin-top: 4px; font-family: 'Orbitron', sans-serif; font-size: var(--fs-28); font-weight: 600; text-align: center; }
+.systems-sub { margin: 8px 0 30px; color: var(--muted); text-align: center; }
+.systems-sub strong { color: var(--ink); font-weight: 600; }
+.systems-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; width: 100%; }
+.system-card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 26px 26px 20px; overflow: hidden; color: inherit; text-decoration: none; background: radial-gradient(130% 120% at 0% 0%, rgba(198, 162, 84, .13), transparent 58%), var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow); transition: transform 200ms var(--ease-soft), border-color 200ms ease-out, box-shadow 200ms ease-out; }
+/* A gold hairline along the top edge, brighter on hover. */
+.system-card::before { content: ''; position: absolute; inset: 0 18% auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(225, 196, 119, .55), transparent); opacity: .6; transition: opacity 200ms ease-out, inset 260ms var(--ease-soft); }
+.system-card:is(:hover, :focus-visible) { transform: translateY(-3px); border-color: rgba(198, 162, 84, .7); box-shadow: 0 22px 50px rgba(0, 0, 0, .55), 0 0 0 1px rgba(198, 162, 84, .22), 0 0 60px rgba(198, 162, 84, .08); }
+.system-card:is(:hover, :focus-visible)::before { inset: 0 6% auto; opacity: 1; }
+.system-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.system-card img { flex: none; width: 60px; height: 60px; border-radius: 14px; box-shadow: 0 8px 22px rgba(0, 0, 0, .45), 0 0 0 1px rgba(198, 162, 84, .18); }
+.system-name { color: var(--ink); font-family: 'Orbitron', sans-serif; font-size: var(--fs-20); font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.system-text { color: var(--muted); }
+.system-card ul { display: grid; gap: 9px; margin: 14px 0 0; padding: 16px 0 0; list-style: none; color: #cfcbc1; font-size: var(--fs-12); border-top: 1px solid rgba(198, 162, 84, .14); }
+.system-card li { display: flex; align-items: center; gap: 10px; }
+.system-point-icon { display: grid; flex: none; place-items: center; width: 26px; height: 26px; color: var(--gold-bright); background: rgba(198, 162, 84, .1); border: 1px solid rgba(198, 162, 84, .2); border-radius: 8px; }
+.system-point-icon svg { width: 14px; height: 14px; }
+/* The open line sits at the bottom of every card, so both line up whatever the text above. */
+.system-open { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 16px; color: var(--gold-bright); font-size: var(--fs-14); font-weight: 600; border-top: 1px solid rgba(198, 162, 84, .14); }
+.system-card ul + .system-open { margin-top: 20px; }
+.system-arrow { display: grid; place-items: center; width: 30px; height: 30px; color: var(--gold-bright); border: 1px solid rgba(198, 162, 84, .45); border-radius: 50%; transition: background-color 200ms ease-out, color 200ms ease-out, transform 200ms var(--ease-soft); }
+.system-arrow svg { width: 15px; height: 15px; }
+.system-card:is(:hover, :focus-visible) .system-arrow { color: #17150f; background: var(--gold-bright); transform: translateX(3px); }
+.systems-signout { margin-top: 26px; color: var(--muted); }
+@media (max-width: 640px) {
+  .systems-grid { grid-template-columns: minmax(0, 1fr); }
+  .systems h1 { font-size: var(--fs-20); }
+  .system-card { padding: 20px 18px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .system-card, .system-card::before, .system-arrow { transition: none; }
+  .system-card:is(:hover, :focus-visible), .system-card:is(:hover, :focus-visible) .system-arrow { transform: none; }
+}
 /* Demo sign-in details: a dashed gold callout above the form, values easy to select and copy. */
 .demo-account { margin: 0 0 16px; padding: 10px 12px 11px; background: rgba(198, 162, 84, .06); border: 1px dashed rgba(198, 162, 84, .45); border-radius: var(--radius-md); font-size: var(--fs-12); }
 .demo-account-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px -4px 6px 0; }
@@ -531,7 +576,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .id-back > .id-turn { position: absolute; top: 3%; right: 4%; left: auto; display: grid; place-items: center; width: 9cqw; height: 9cqw; padding: 0; color: #e2bd62; background: rgba(0, 0, 0, .65); border: 1px solid rgba(226, 189, 98, .45); border-radius: 50%; cursor: pointer; }
 .id-back > .id-turn svg { width: 50%; height: 50%; }
 .id-back > .id-turn:hover { color: #15120b; background: #e2bd62; }
-.hours-head { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 
 /* Documents and certificates: two groups, each row a title with its status, the file, and actions. */
 .doc-group + .doc-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(198, 162, 84, .16); }
@@ -586,8 +630,10 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .intern-options .intern-option input[type="checkbox"] { flex: none; }
 .new-cert-fields { display: grid; grid-template-columns: minmax(0, 340px); gap: 12px; margin-bottom: 4px; }
 .picker-modes { margin-bottom: 10px; }
+.picker-hint { margin: 0 0 10px; }
 .picker-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.picker-search .search { flex: 1 1 260px; max-width: none; }
+/* The search takes the whole line, so the tick count under it does not jump when Clear appears. */
+.picker-search .search { flex: 1 1 100%; max-width: none; }
 .picker-search .pick-tools { display: inline-flex; align-items: center; gap: 4px; }
 /* Short windows (a 150% laptop): one scroll for the whole dialog, not a list scrolling inside it */
 @media (max-height: 820px) {
@@ -670,7 +716,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 @media (max-width: 560px) {
   .activity-list li.account-row { grid-template-columns: minmax(0, 1fr); }
   .account-actions { justify-content: flex-start; }
-  .hours-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .link-share { grid-template-columns: minmax(0, 1fr); }
   .link-qr { justify-self: center; }
   .signatory-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -679,35 +724,48 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .plain-name { color: var(--ink); font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 600; }
 .layout-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 
-/* Intern record tabs */
-.record-tabs { align-self: start; justify-self: start; max-width: 100%; overflow-x: auto; }
+/* Intern record tabs, with the open tab's own action (Update hours) on the same line */
+.record-tab-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 38px; }
+.record-tabs { max-width: 100%; overflow-x: auto; }
 .record-tabs button { min-height: 32px; padding: 0 16px; font-size: var(--fs-12); }
 
-/* OJT hours tab */
-.hours-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
-.hours-tile { display: grid; gap: 4px; align-content: start; padding: 14px 16px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .16); border-radius: var(--radius-lg); }
-.hours-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 9px; }
-.hours-icon svg { width: 18px; height: 18px; }
-.hours-icon.is-success { color: var(--success); background: rgba(152, 210, 168, .12); }
-.hours-icon.is-gold { color: var(--gold-bright); background: rgba(198, 162, 84, .14); }
-.hours-icon.is-amber { color: var(--amber); background: rgba(233, 176, 76, .13); }
-.hours-icon.is-violet { color: #c4a8f5; background: rgba(196, 168, 245, .13); }
-.hours-value { color: var(--ink); font-size: var(--fs-20); font-weight: 700; letter-spacing: -.01em; }
-.hours-label { color: var(--muted); font-size: var(--fs-12); }
-.hours-progress { display: grid; gap: 8px; margin-top: 12px; padding: 16px 18px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .16); border-radius: var(--radius-lg); }
-.hours-progress-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.hours-progress-head h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); font-size: var(--fs-16); font-weight: 700; }
-.hours-progress-right { display: inline-flex; align-items: center; gap: 12px; }
-.hours-progress-right strong { color: var(--gold-bright); font-size: var(--fs-16); }
-.hours-bar { position: relative; height: 10px; margin-top: 4px; background: rgba(255, 255, 255, .07); border-radius: 99px; }
-.hours-bar-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--gold-soft), var(--gold-bright)); border-radius: inherit; transition: width 400ms var(--ease-soft); }
-.hours-bar.is-done .hours-bar-fill { background: linear-gradient(90deg, #5f9a6e, var(--success)); }
-.hours-bar-today { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; box-shadow: 0 0 0 2px rgba(0, 0, 0, .5); }
-.hours-progress-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: var(--fs-12); }
-.hours-dates { margin: 0; color: var(--quiet); font-size: var(--fs-12); }
-.hours-pace { margin: 4px 0 0; padding-top: 10px; color: var(--muted); font-size: var(--fs-12); border-top: 1px solid rgba(198, 162, 84, .12); }
+/* OJT hours tab: a ring for the progress with what is left, and the pace beside it */
+.hours-panel { display: grid; gap: 12px; }
+.hours-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
+.hours-card { position: relative; display: grid; align-content: center; gap: 3px; min-width: 0; padding: 20px 22px; background: radial-gradient(120% 140% at 0% 0%, rgba(198, 162, 84, .1), transparent 55%), rgba(0, 0, 0, .22); border: 1px solid rgba(198, 162, 84, .18); border-radius: var(--radius-lg); overflow: hidden; }
+.hours-ring-card { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 22px; }
+.hours-ring { position: relative; width: 128px; height: 128px; }
+.hours-ring svg { display: block; width: 100%; height: 100%; }
+.hours-ring-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 9; }
+.hours-ring-fill { fill: none; stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(225, 196, 119, .25)); }
+.hours-ring.is-done .hours-ring-fill { filter: drop-shadow(0 0 6px rgba(152, 210, 168, .25)); }
+.hours-ring-label { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; }
+.hours-ring-label strong { color: var(--ink); font-size: var(--fs-20); font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
+.hours-ring-label span { color: var(--quiet); font-size: var(--fs-12); }
+.hours-ring.is-done .hours-ring-label strong { color: var(--success); }
+.hours-figure { display: grid; gap: 3px; min-width: 0; }
+.hours-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--gold); font-size: var(--fs-12); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.hours-kicker svg { flex: none; width: 14px; height: 14px; }
+.hours-big { color: var(--ink); font-size: var(--fs-28); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.hours-big.is-text { font-size: var(--fs-20); letter-spacing: -.01em; }
+.hours-small { color: var(--muted); font-size: var(--fs-12); }
+.hours-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 4px; }
+.hours-card-title { display: inline-flex; align-items: center; gap: 6px; }
+/* A thin bar down the pace card's left edge: gold normally, amber when behind, green when done. */
+.hours-pace-card::before { content: ''; position: absolute; inset: 14px auto 14px 0; width: 3px; background: linear-gradient(180deg, var(--gold-bright), var(--gold-soft)); border-radius: 0 3px 3px 0; }
+.hours-pace-card.is-behind::before { background: var(--amber); }
+.hours-pace-card.is-done::before { background: var(--success); }
+.hours-pace { margin: 10px 0 0; padding-top: 10px; color: var(--muted); font-size: var(--fs-12); border-top: 1px solid rgba(198, 162, 84, .12); }
 .hours-pace strong { color: var(--ink); }
-.hours-form { display: grid; gap: 6px; margin: 0 0 12px; padding: 12px 14px; background: rgba(198, 162, 84, .06); border: 1px solid rgba(198, 162, 84, .3); border-radius: var(--radius-lg); }
+.hours-card-action { margin-top: 12px; }
+@media (max-width: 900px) {
+  .hours-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .hours-ring-card { gap: 16px; padding: 16px; }
+  .hours-ring { width: 104px; height: 104px; }
+}
+.hours-form { display: grid; gap: 6px; margin: 0; padding: 12px 14px; background: rgba(198, 162, 84, .06); border: 1px solid rgba(198, 162, 84, .3); border-radius: var(--radius-lg); }
 .hours-form-label { color: var(--ink); font-size: var(--fs-12); font-weight: 600; }
 .hours-form-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .unit-input { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-12); }
@@ -910,9 +968,7 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 }
 @media (max-width: 520px) {
   .form-grid, .form-grid.cols-2, .form-grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
-  .header-links { width: 100%; justify-content: flex-start; }
-  .header-links > :first-child { padding-left: 0; }
-  .dialog-backdrop { padding: 10px; }
+    .dialog-backdrop { padding: 10px; }
   .dialog { max-height: calc(100dvh - 20px); }
   .dialog.is-full { height: calc(100dvh - 20px); }
   .toast-region { right: 16px; left: 16px; bottom: 16px; width: auto; }
@@ -982,6 +1038,14 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .cert-stage-tip { flex: 1 1 200px; margin: 0; color: var(--quiet); font-size: var(--fs-12); text-align: center; }
 .cert-stage-tip svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--gold); }
 .cert-stage { max-height: var(--avail); }
+/* Previous / Next between the certificates of a set (made together, or ticked in the list): it takes the tip's place. */
+.cert-pages { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; }
+.cert-pages .btn { height: 30px; }
+.cert-pages .btn svg { width: 15px; height: 15px; }
+.cert-pages-pick .select { height: 30px; max-width: 230px; font-size: var(--fs-12); }
+.cert-pages-count { color: var(--muted); font-size: var(--fs-12); font-weight: 600; white-space: nowrap; }
+.selection-bar .btn.is-danger { color: var(--danger); border-color: rgba(239, 170, 146, .45); }
+.selection-bar .btn.is-danger:hover:not(:disabled) { background: rgba(239, 170, 146, .1); border-color: var(--danger); }
 
 /* Several at once: tick boxes in certificate tables, the bar of actions for ticked rows, and the save results */
 .data-table .col-select { width: 36px; padding-right: 0; }
@@ -1018,7 +1082,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
   .record-tabs button, .kind-bar .segmented button { justify-content: center; min-height: 36px; white-space: normal; text-align: center; border-radius: 10px; }
   .record-tabs button[aria-checked="true"], .kind-bar .segmented button[aria-checked="true"] { background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); }
   .header-links { flex-wrap: nowrap; }
-  .header-links .header-user { display: none; }
   .header-links .text-size-toggle .text-size-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }.profile-section { min-width: 0; margin: 0; padding: 0; border: 0; }
 .profile-section + .profile-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(198, 162, 84, .12); }
@@ -1037,19 +1100,14 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .cert-field-label { color: var(--ink); font-size: var(--fs-12); font-weight: 600; }
 /* Help in the header, with the "New here?" bubble pointing at it */
 .help-anchor { position: relative; }
-.help-anchor .header-help { display: inline-flex; align-items: center; gap: 6px; padding: 0; color: inherit; background: none; border: 0; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.help-anchor { display: inline-flex; }
 .help-hint { position: absolute; top: calc(100% + 12px); right: -10px; z-index: 60; display: grid; gap: 10px; width: min(300px, calc(100vw - 32px)); height: auto; padding: 12px 14px 10px; color: var(--muted); font-size: var(--fs-12); font-weight: 400; line-height: 1.5; letter-spacing: 0; text-align: left; white-space: normal; background: var(--surface-raised); border: 1px solid var(--line-bright); border-radius: var(--radius-md); box-shadow: 0 16px 38px rgba(0, 0, 0, .6); animation: fade-up 240ms var(--ease-soft) 500ms backwards; }
-.help-hint::before { content: ''; position: absolute; top: -6px; right: 42px; width: 10px; height: 10px; background: var(--surface-raised); border-top: 1px solid var(--line-bright); border-left: 1px solid var(--line-bright); transform: rotate(45deg); }
+.help-hint::before { content: ''; position: absolute; top: -6px; right: 21px; width: 10px; height: 10px; background: var(--surface-raised); border-top: 1px solid var(--line-bright); border-left: 1px solid var(--line-bright); transform: rotate(45deg); }
 .help-hint strong { color: var(--gold-bright); font-weight: 600; }
 .help-hint-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .help-hint .btn { height: 28px; }
 .header-links .help-hint .btn:is(:hover, :focus-visible) { text-decoration: none; }
 .header-links .help-hint .btn-primary:is(:hover, :focus-visible) { color: #11100c; }
-/* Once the header links wrap under the title (tablets, phones), Help sits near the left edge: open the tip rightwards. */
-@media (max-width: 980px) {
-  .help-hint { right: auto; left: -12px; }
-  .help-hint::before { right: auto; left: 30px; }
-}
 @media print { .help-hint { display: none; } }
 /* On phones the bubble would sit on top of the menu and buttons; Help itself is still there. */
 @media (max-width: 700px) { .help-hint { display: none; } }
@@ -1199,37 +1257,46 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .filter-note { margin: 0; color: var(--amber); font-size: var(--fs-12); font-weight: 600; }
 .school-panel { padding: 6px 18px; }
 .school-panel .empty-state svg { width: 26px; height: 26px; color: var(--gold-soft); }
-.school-list { margin: 0; padding: 0; list-style: none; }
-.school-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 104px; gap: 8px 20px; align-items: start; padding: 14px 0; }
-.school-row + .school-row { border-top: 1px solid rgba(198, 162, 84, .12); }
-.school-main { display: grid; gap: 6px; min-width: 0; }
-.school-name { margin: 0; color: var(--ink); font-size: var(--fs-16); font-weight: 600; overflow-wrap: anywhere; }
-.school-missing { margin: 0; color: var(--quiet); font-size: var(--fs-12); font-style: italic; }
-.school-row.is-unlisted .school-missing { color: var(--amber); font-style: normal; }
-.school-notes { margin: 0; color: var(--muted); font-size: var(--fs-12); white-space: pre-line; }
+/* One card per school, two side by side on a laptop. */
+.school-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.school-grid > .panel + .panel { margin-top: 0; }
+.school-card { display: flex; flex-direction: column; padding: 16px 18px; }
+.school-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.school-mark { display: inline-grid; place-items: center; width: 38px; height: 38px; color: var(--gold-bright); background: rgba(198, 162, 84, .1); border: 1px solid rgba(198, 162, 84, .26); border-radius: 10px; }
+.school-mark svg { width: 19px; height: 19px; }
+.school-title { display: grid; gap: 2px; min-width: 0; }
+.school-name { margin: 0; color: var(--ink); font-size: var(--fs-16); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.school-badge { display: inline-flex; margin-left: 8px; padding: 0 8px; color: var(--amber); border: 1px solid rgba(232, 180, 90, .4); border-radius: 999px; font-size: .68rem; font-weight: 600; }
+.school-card-body { display: grid; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(198, 162, 84, .12); }
+.school-block { display: grid; gap: 6px; min-width: 0; }
+.school-label { margin: 0; color: var(--gold); font-size: .65rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.school-missing { margin: 0; color: var(--quiet); font-size: var(--fs-12); }
+.school-card.is-unlisted .school-missing { color: var(--muted); }
+.school-notes { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-12); white-space: pre-line; }
+.school-card .school-contact { display: grid; gap: 4px; color: var(--ink); }
+.school-directory .pager { margin-top: 12px; padding: 0 2px; border-top: 0; }
 .school-contact { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-12); }
 .school-contact li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .school-contact svg { flex: none; width: 13px; height: 13px; color: var(--gold); }
 .school-contact a { color: var(--gold-bright); text-decoration: none; }
 .school-contact a:hover { text-decoration: underline; }
-.school-interns { display: grid; gap: 4px; min-width: 0; }
-.school-count { margin: 0; color: var(--ink); font-size: var(--fs-12); font-weight: 600; }
-.school-count span { color: var(--quiet); font-weight: 500; }
-.school-intern-list { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-12); }
-.school-intern-list a { color: var(--muted); text-decoration: none; }
-.school-intern-list a:hover { color: var(--gold-bright); text-decoration: underline; }
-.school-intern-list a.is-archived { color: var(--quiet); font-style: italic; }
-.school-intern-list .btn { height: 22px; padding: 0 4px; }
-.school-actions { display: flex; justify-content: flex-end; }
+.school-count { display: flex; flex-wrap: wrap; align-items: center; margin: 0; color: var(--muted); font-size: var(--fs-12); font-weight: 500; }
+.school-count > span:not(.school-badge) { margin-left: 4px; color: var(--quiet); }
+/* The school's interns as small links, each opening the intern's record. */
+.school-intern-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.school-intern { display: inline-flex; align-items: center; height: 26px; max-width: 100%; padding: 0 10px; overflow: hidden; color: var(--ink); background: rgba(255, 255, 255, .03); border: 1px solid rgba(198, 162, 84, .22); border-radius: 999px; font-size: var(--fs-12); font-weight: 500; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; transition: border-color 160ms ease-out, color 160ms ease-out; }
+.school-intern:hover { color: var(--gold-bright); border-color: var(--gold); }
+.school-intern.is-archived { color: var(--quiet); border-style: dashed; }
+.school-intern.is-more { color: var(--gold-bright); background: none; border-color: transparent; font: inherit; font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
+.school-intern.is-more:hover { border-color: rgba(198, 162, 84, .4); }
 /* On the intern page */
 .school-coordinator dt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .school-coordinator dd .is-empty { color: var(--quiet); font-size: var(--fs-12); font-weight: 400; font-style: italic; }
 .school-coordinator .school-contact { display: grid; gap: 2px; }
 .school-coordinator .btn { height: 20px; padding: 0 4px; font-size: var(--fs-12); }
-@media (max-width: 760px) {
-  .school-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .school-interns { grid-column: 1; grid-row: 2; }
-  .school-actions { grid-column: 2; grid-row: 1; }
+@media (max-width: 520px) {
+  .school-card-head { grid-template-columns: auto minmax(0, 1fr); }
+  .school-card-head > .btn { grid-column: 1 / -1; justify-self: start; }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------
@@ -1308,7 +1375,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .pager-count { color: var(--quiet); font-size: var(--fs-12); }
 .pager-size { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--quiet); font-size: var(--fs-12); }
 .pager-size .select { min-width: 64px; }
-.school-panel .pager { margin: 8px -18px -16px; }
 .pager-buttons { display: inline-flex; align-items: center; gap: 2px; }
 .pager-page { min-width: 30px; height: 30px; padding: 0 6px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
 .pager-page:hover { color: var(--ink); background: rgba(198, 162, 84, .08); }
@@ -1457,14 +1523,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 @media (prefers-reduced-motion: reduce) { .design-thumb.is-loading { animation: none; } }
 
 /* --- Phones -------------------------------------------------------------------------------------------------- */
-.account-menu { display: none !important; }
 .editor-actions { display: contents; }
 @media (max-width: 700px) {
-  /* One account menu instead of a bare "T", a hidden name and Sign out. */
-  .header-links .account-menu { display: inline-flex !important; padding-right: 0; }
-  .header-links .text-size-toggle, .header-links .header-user, .header-links .header-signout { display: none; }
-  .account-menu .btn { height: 28px; padding: 0 10px; font-size: var(--fs-12); }
-  .account-menu .more-menu-list { right: auto; left: 0; min-width: 220px; }
+  .account-menu .more-menu-list { min-width: 220px; }
 
   /* An intern's record: the strip, tabs and checklist first; the ID card after them, smaller. */
   .record-side { order: 2; }
@@ -1492,15 +1553,24 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .panel-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .panel-row h2 { font-family: 'Orbitron', sans-serif; font-size: var(--fs-16); font-weight: 600; letter-spacing: .03em; }
 .panel-row .panel-text { margin-top: 2px; font-size: var(--fs-12); }
-.pace-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; width: 100%; }
+.panel-row h2 { display: inline-flex; align-items: center; gap: 8px; }
+.panel-row-icon { width: 16px; height: 16px; color: var(--gold); }
+
+/* An on/off switch (Settings → Larger text). */
+.switch { display: inline-flex; align-items: center; gap: 10px; padding: 4px 2px; color: var(--muted); background: none; border: 0; font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
+.switch-track { position: relative; width: 42px; height: 24px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(198, 162, 84, .3); border-radius: 999px; transition: background-color 200ms ease-out, border-color 200ms ease-out; }
+.switch-thumb { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; background: var(--muted); border-radius: 50%; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); transition: transform 220ms var(--ease-soft), background-color 200ms ease-out; }
+.switch.is-on { color: var(--gold-bright); }
+.switch.is-on .switch-track { background: linear-gradient(180deg, #d8b866, #b08d46); border-color: transparent; }
+.switch.is-on .switch-thumb { background: #11100c; transform: translateX(18px); }
+.switch:focus-visible .switch-track { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.switch-label { min-width: 22px; }
 @media (max-width: 700px) { .latest-activity li { grid-template-columns: minmax(0, 1fr); } }
 
 /* Certify Settings: room for long names and roles alike ("MR. MARK ANTHONY SANTOS", "HR-Marketing Associate"). */
 .signatory-setting { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 104px 28px; }
 
 /* Schools: interns' names read as links to their records. */
-.school-intern-list a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(198, 162, 84, .35); text-underline-offset: 3px; }
-.school-intern-list a:hover { color: var(--gold-bright); text-decoration-color: currentColor; }
 
 /* Paging inside cards and windows: the pager runs to the card's edges, and the list dims while a page loads. */
 .paged-panel > .pager, .activity-panel > .pager { margin: 12px -18px -16px; }
@@ -1512,3 +1582,27 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .design-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 10px; }
 .design-sub-head .page-section-sub { margin: 0; }
 .design-sub-count { margin-left: 6px; color: var(--quiet); }
+
+/* --- Subtle motion -------------------------------------------------------------------------------------------------
+   A few things settle into place as a page opens: bars grow from empty, the requirements line fills one segment at a
+   time, and cards arrive one after another. Short, once, and off for anyone who asks for less motion (the global
+   prefers-reduced-motion rule above). The OJT hours ring fills in code (HoursPanel). */
+@keyframes bar-grow { from { transform: scaleX(0); } }
+@keyframes width-grow { from { width: 0; } }
+@keyframes segment-in { from { opacity: 0; transform: scaleX(.2); } }
+.progress > span { animation: bar-grow 900ms var(--ease-soft) 200ms backwards; }
+.strip-bar > span { animation: width-grow 950ms var(--ease-soft) 160ms backwards; }
+.req-progress span { transform-origin: left; animation: segment-in 380ms var(--ease-soft) backwards; }
+.req-progress span:nth-child(1) { animation-delay: 180ms; }
+.req-progress span:nth-child(2) { animation-delay: 250ms; }
+.req-progress span:nth-child(3) { animation-delay: 320ms; }
+.req-progress span:nth-child(4) { animation-delay: 390ms; }
+.req-progress span:nth-child(5) { animation-delay: 460ms; }
+/* Cards and chips arriving one after another, a few tens of milliseconds apart. */
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *) { animation: fade-up 460ms var(--ease-soft) backwards; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(1) { animation-delay: 120ms; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(2) { animation-delay: 170ms; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(3) { animation-delay: 220ms; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(4) { animation-delay: 270ms; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(5) { animation-delay: 320ms; }
+:is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(n + 6) { animation-delay: 370ms; }

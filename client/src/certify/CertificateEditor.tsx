@@ -4,6 +4,8 @@ import {
   Bold,
   BookmarkPlus,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -26,6 +28,7 @@ import {
   type CertificateLayout,
   type CertificateMember,
   type CertificateSignatory,
+  type CertificateSummary,
   type CertifyIntern,
   type SavedTemplate,
   type SignatoryPreset,
@@ -57,6 +60,7 @@ import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
 import { CertificateArt } from './CertificateArt.tsx';
 import { MembersPicker, NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
+import { editorPath, readCertificateSet } from './certificateSet.ts';
 
 type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 
@@ -321,6 +325,34 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   const [copying, setCopying] = useState(false);
   const memberNames = useMemo(() => members.map((member) => member.name), [members]);
 
+  // A set: several certificates gone through together (made at once, ticked in the list, or the list as it was
+  // shown). Previous and Next move between them here, like the pages of one job.
+  const { navigate } = useRouter();
+  const setIds = useMemo(() => readCertificateSet(), [id]);
+  const inSet = setIds.length > 1 && setIds.includes(id);
+  const setList = useLoad(
+    (signal) => (inSet ? api<CertificateSummary[]>('/certificates', { signal }) : Promise.resolve<CertificateSummary[]>([])),
+    [inSet ? setIds.join(',') : ''],
+    inSet ? 'certify-list' : undefined,
+  );
+  const pages = useMemo(() => {
+    if (!inSet) return [];
+    const known = setList.result.state === 'ready' ? new Map(setList.result.data.map((item) => [item.id, item])) : null;
+    // Until the names arrive the ids are enough to move with; after that, ones deleted since are left out.
+    return setIds.filter((value) => value === id || !known || known.has(value)).map((value) => ({ id: value, summary: known?.get(value) ?? null }));
+  }, [inSet, setIds, setList.result, id]);
+  const pageIndex = pages.findIndex((page) => page.id === id);
+  const previousPage = pageIndex > 0 ? pages[pageIndex - 1] : null;
+  const nextPage = pageIndex >= 0 && pageIndex < pages.length - 1 ? pages[pageIndex + 1] : null;
+  const [moving, setMoving] = useState(false);
+  async function goTo(targetId: number) {
+    if (targetId === id || moving) return;
+    setMoving(true);
+    // Changes are saved first. The address is replaced, so Back still leads to the list in one step.
+    if (await saveNow()) navigate(editorPath(targetId, pages.map((page) => page.id)), { replace: true });
+    else setMoving(false);
+  }
+
   const values = useMemo(
     () => certificateValues(profile, settings, { issueDate, awardPeriod, awardTitle, recipientName, employeeId, members: memberNames }),
     [profile, settings, issueDate, awardPeriod, awardTitle, recipientName, employeeId, memberNames],
@@ -436,6 +468,23 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
         event.preventDefault();
         redo();
       }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Page Down / Page Up move to the next / previous certificate of the set (outside text boxes and windows).
+  useEffect(() => {
+    if (!inSet) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
+      const target = event.target as HTMLElement;
+      if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      const page = event.key === 'PageDown' ? nextPage : previousPage;
+      if (!page) return;
+      event.preventDefault();
+      void goTo(page.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -576,7 +625,11 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       savedDraft.current = latestDraft.current;
       setSaveState('saved');
       setData(fresh);
-      toast(certificate.internId ? `Issued and saved to ${data.recipientName}'s record.` : 'Certificate issued.');
+      toast(
+        certificate.internId ? `Issued and saved to ${data.recipientName}'s record.` : 'Certificate issued.',
+        'success',
+        nextPage ? { action: { label: `Next: ${nextPage.summary?.internName || 'the next one'}`, onClick: () => goTo(nextPage.id) } } : undefined,
+      );
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -707,9 +760,52 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                 <Redo2 />
               </button>
             </div>
-            <p className="cert-stage-tip">
-              <PenLine aria-hidden /> Click any words on the certificate to edit them on the right.
-            </p>
+            {inSet ? (
+              <nav className="cert-pages" aria-label="Certificates in this set">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-small"
+                  onClick={() => previousPage && void goTo(previousPage.id)}
+                  disabled={!previousPage || moving}
+                  title={previousPage ? `Previous: ${previousPage.summary?.internName ?? ''} (Page Up)` : 'This is the first one'}
+                >
+                  <ChevronLeft aria-hidden />
+                  Previous
+                </button>
+                <label className="cert-pages-pick">
+                  <span className="visually-hidden">Go to another certificate in this set</span>
+                  <select className="select" value={id} onChange={(event) => void goTo(Number(event.target.value))} disabled={moving}>
+                    {pages.map((page, index) => {
+                      const status = page.id === id ? certificate.status : page.summary?.status;
+                      const name = page.id === id ? displayName : page.summary?.internName || 'No name yet';
+                      return (
+                        <option key={page.id} value={page.id}>
+                          {index + 1}. {name}
+                          {status && status !== 'draft' ? ' · issued' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+                <span className="cert-pages-count tabular" aria-live="polite">
+                  {pageIndex + 1} of {pages.length}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-small"
+                  onClick={() => nextPage && void goTo(nextPage.id)}
+                  disabled={!nextPage || moving}
+                  title={nextPage ? `Next: ${nextPage.summary?.internName ?? ''} (Page Down)` : 'This is the last one'}
+                >
+                  Next
+                  <ChevronRight aria-hidden />
+                </button>
+              </nav>
+            ) : (
+              <p className="cert-stage-tip">
+                <PenLine aria-hidden /> Click any words on the certificate to edit them on the right.
+              </p>
+            )}
             <div className="cert-stage-group" role="group" aria-label="Zoom">
               <button
                 type="button"
@@ -1017,9 +1113,11 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
 
 export function CertificateEditor({ certificateId }: { certificateId: number }) {
   const { result, reload } = useLoad((signal) => api<CertificateEditorData>(`/certificates/${certificateId}`, { signal }), [certificateId]);
-  if (result.state !== 'ready') {
+  // Moving to another certificate (Previous / Next) keeps the last one's data until the new one arrives: the editor
+  // only opens once the data is for the certificate in the address.
+  if (result.state !== 'ready' || result.data.certificate.id !== certificateId) {
     return (
-      <Shell kicker="Certificate" title={result.state === 'loading' ? 'Loading…' : 'Certificate'}>
+      <Shell back={{ fallback: '/', label: 'Back to Certificates' }} kicker="Certificate" title={result.state === 'failed' ? 'Certificate' : 'Loading…'}>
         {result.state === 'failed' ? <LoadFailed error={result.error} onRetry={reload} /> : null}
       </Shell>
     );

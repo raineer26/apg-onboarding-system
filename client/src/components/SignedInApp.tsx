@@ -3,10 +3,11 @@ import { type ReactElement, useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AuthState } from '@apg/shared';
 import { UNAUTHORIZED_EVENT, api, errorMessage } from '../api.ts';
 import { SignIn } from '../pages/SignIn.tsx';
+import { SystemsPage } from '../pages/Systems.tsx';
 import { useRouter } from '../router.tsx';
 import { SessionContext } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
-import { type AppInfo, AppFrame, LoadFailed, clearLoadCache } from './ui.tsx';
+import { type AppInfo, AppFrame, LoadFailed, SYSTEMS_PATH, clearLoadCache } from './ui.tsx';
 
 export interface Routed {
   page: ReactElement;
@@ -64,9 +65,23 @@ export function SignedInApp({ app, route, loadSettings = false }: { app: AppInfo
     );
   }
   if (!auth) return null;
-  if (!auth.user) return <SignIn app={app.key} setupRequired={auth.setupRequired} demoAccount={auth.demoAccount} onSignedIn={setAuth} />;
+  if (!auth.user) {
+    return (
+      <SignIn
+        app={app.key}
+        setupRequired={auth.setupRequired}
+        demoAccount={auth.demoAccount}
+        onSignedIn={(state) => {
+          // Signing in at the app's own address leads to the choice between the two systems. A link to a page
+          // inside the app (an intern's record, "Open in Certify") carries on to that page instead.
+          if (path === '/') navigate(SYSTEMS_PATH, { replace: true });
+          setAuth(state);
+        }}
+      />
+    );
+  }
 
-  const { page, frameless } = route(path);
+  const { page, frameless } = path === SYSTEMS_PATH ? { page: <SystemsPage app={app.key} />, frameless: true } : route(path);
   return (
     <SessionContext.Provider value={{ user: auth.user, signOut, settings, setSettings }}>
       {frameless ? page : <AppFrame app={app}>{page}</AppFrame>}

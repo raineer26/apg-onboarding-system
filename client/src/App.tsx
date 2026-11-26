@@ -1,4 +1,4 @@
-import { GraduationCap, Settings, Users } from 'lucide-react';
+import { GraduationCap, Users } from 'lucide-react';
 import { useEffect } from 'react';
 import { appUrl } from './apps.ts';
 import { HelpButton } from './components/Guide.tsx';
@@ -21,8 +21,8 @@ const ONBOARD: AppInfo = {
   sections: [
     { to: '/', label: 'Interns', icon: Users, match: (path) => path === '/' || path.startsWith('/interns') },
     { to: '/schools', label: 'Schools', icon: GraduationCap, match: (path) => path.startsWith('/schools') },
-    { to: '/settings', label: 'Settings', icon: Settings, match: (path) => path.startsWith('/settings') || path.startsWith('/activity') },
   ],
+  settings: { to: '/settings', match: (path) => path.startsWith('/settings') || path.startsWith('/activity') },
   tools: (
     <>
       <SearchPalette />
@@ -40,7 +40,8 @@ export function App() {
 
 function onboardPage(path: string): Routed {
   let params: Record<string, string> | null;
-  if (path === '/') return { page: <InternList /> };
+  // The list lives at the start; /interns is what people type or guess, so it opens the same list.
+  if (path === '/' || path === '/interns') return { page: <InternList /> };
   if (path === '/settings') return { page: <SettingsPage /> };
   if (path === '/activity') return { page: <ActivityPage /> };
   if (path === '/schools') return { page: <SchoolsPage /> };

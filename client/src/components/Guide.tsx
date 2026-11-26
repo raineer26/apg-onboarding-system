@@ -103,9 +103,15 @@ export function HelpButton({
   };
   return (
     <span className="help-anchor">
-      <button type="button" className="header-help" onClick={showSteps} aria-describedby={hint ? 'help-hint' : undefined}>
+      <button
+        type="button"
+        className="header-icon header-help"
+        onClick={showSteps}
+        aria-label="Help: how it works"
+        title="Help: how it works"
+        aria-describedby={hint ? 'help-hint' : undefined}
+      >
         <CircleHelp aria-hidden />
-        Help
       </button>
       {hint ? (
         <span className="help-hint" id="help-hint" role="note">

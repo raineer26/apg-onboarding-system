@@ -169,14 +169,13 @@ export function internRoutes(ctx: AppContext): Router {
       let variant = row.variant;
       if (typeof body.submitted === 'boolean' && body.submitted !== submitted) {
         submitted = body.submitted;
-        notes.push(submitted ? `Ticked received for the scanned copy of ${def.label}` : `Unticked received for the scanned copy of ${def.label}`);
+        // Worded after the Scan and Paper boxes HR ticks.
+        notes.push(`${submitted ? 'Ticked' : 'Unticked'} Scan on ${def.label}`);
       }
       if (typeof body.originalReceived === 'boolean' && body.originalReceived !== originalReceived) {
         if (!def.needsOriginal) throw badRequest('This item has no paper original to receive.');
         originalReceived = body.originalReceived;
-        notes.push(
-          originalReceived ? `Ticked received for the physical copy of ${def.label}` : `Unticked received for the physical copy of ${def.label}`,
-        );
+        notes.push(`${originalReceived ? 'Ticked' : 'Unticked'} Paper on ${def.label}`);
       }
       if (body.variant !== undefined) {
         const next = body.variant === null || body.variant === '' ? null : String(body.variant);

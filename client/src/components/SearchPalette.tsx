@@ -131,20 +131,12 @@ export function SearchPalette({ source = ONBOARD_SEARCH }: { source?: SearchSour
     else navigate(result.to);
   };
 
-  const button = (
-    <button type="button" className="header-search" onClick={() => setOpen(true)} title={source.buttonTitle}>
-      <Search aria-hidden />
-      <span className="header-search-label">Search</span>
-      <kbd>Ctrl K</kbd>
-    </button>
-  );
-
-  if (!open) return button;
+  // No button in the header any more (kept clean, 2026-11-25): Ctrl+K opens the search from any page.
+  if (!open) return null;
 
   let lastGroup = '';
   return (
     <>
-      {button}
       {createPortal(
         <div className="search-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
           <div className="search-palette" role="dialog" aria-modal="true" aria-label="Search">

@@ -44,7 +44,7 @@ export function SignIn({ app, setupRequired, demoAccount, onSignedIn }: Props) {
     return (
       <div className="auth-page">
         <div className="panel auth-card">
-          <Brand sub="Certify · Certificates" />
+          <Brand app="certify" name="APG Certify" sub="Certificates and awards" />
           <h1>Set up APG Onboard first</h1>
           <p className="auth-sub">Certify signs in with the HR accounts kept in APG Onboard. Create the first account there, then come back.</p>
           <a className="btn btn-primary" href={appUrl('onboard', '/')}>
@@ -58,14 +58,13 @@ export function SignIn({ app, setupRequired, demoAccount, onSignedIn }: Props) {
   return (
     <div className="auth-page">
       <div className="panel auth-card">
-        <Brand sub={certify ? 'Certify · Certificates' : 'Onboard · Internship records'} />
+        {/* One sign-in for both systems: the company's mark here, and the choice of system right after. */}
+        <Brand app="company" name="Alpha Premier" sub="HR systems · Onboard and Certify" />
         <h1>{setupRequired ? 'Set up the first HR account' : 'HR sign in'}</h1>
         <p className="auth-sub">
           {setupRequired
             ? 'Only HR staff can open intern records. Create your account to start.'
-            : certify
-              ? 'Use your APG HR account, the same one as in APG Onboard.'
-              : 'Intern records are for APG HR staff only.'}
+            : 'For APG HR staff only. Sign in once, then choose APG Onboard or APG Certify.'}
         </p>
         {demoAccount && !setupRequired ? (
           <section className="demo-account" aria-labelledby="demo-heading">
@@ -90,7 +89,7 @@ export function SignIn({ app, setupRequired, demoAccount, onSignedIn }: Props) {
               <dt>Password</dt>
               <dd>{demoAccount.password}</dd>
             </dl>
-            <p>For trying the system with placeholder data. This box goes away once the demo password is changed or the account is turned off in Settings.</p>
+            <p>For trying the system with demo data. This box goes away once the demo password is changed or the account is turned off in Settings.</p>
           </section>
         ) : null}
         <form onSubmit={submit} noValidate>

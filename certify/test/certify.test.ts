@@ -374,11 +374,18 @@ describe('signatories, copies and several at once', () => {
     expect((await staff.post('/api/certificates/batch').send({ kind: 'custom', internIds: ids })).status).toBe(400);
 
     const certIds = made.body.certificates.map((item: { id: number }) => item.id);
+    // One date given for all of them: drafts take it, a date that is not a date is refused.
+    expect((await staff.post('/api/certificates/batch-date').send({ ids: certIds, issueDate: 'soon' })).status).toBe(400);
+    const dated = await staff.post('/api/certificates/batch-date').send({ ids: certIds, issueDate: '2026-12-18' });
+    expect(dated.body).toEqual({ updated: 2, skipped: 0 });
+    expect((await staff.get(`/api/certificates/${certIds[0]}`)).body.draft.issueDate).toBe('2026-12-18');
     const saved = await staff.post('/api/certificates/batch-save').send({ ids: certIds });
     const [first, second] = saved.body.results;
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(false); // no employee ID on the second intern's profile
     expect(second.error).toMatch(/employee id/i);
+    // Once issued, a certificate keeps its date until it is opened and issued again.
+    expect((await staff.post('/api/certificates/batch-date').send({ ids: certIds, issueDate: '2026-12-19' })).body).toEqual({ updated: 1, skipped: 1 });
 
     const zip = await staff.get(`/api/certificates/zip?ids=${certIds.join(',')}`).buffer(true).parse((response, done) => {
       const chunks: Buffer[] = [];

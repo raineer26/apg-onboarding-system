@@ -688,7 +688,7 @@ export function SubmitPage({ token }: { token: string }) {
 
   const header = (
     <header className="submit-header">
-      <Brand sub="Intern onboarding" />
+      <Brand app="onboard" name="Alpha Premier" sub="Intern onboarding" />
     </header>
   );
 

@@ -6,7 +6,7 @@ import { appUrl } from '../apps.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
-import { LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
+import { LargerTextSetting, LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 import { AttendanceImportPanel } from './AttendanceImportPanel.tsx';
@@ -402,6 +402,8 @@ export function SettingsPage() {
               Certify settings
             </a>
           </section>
+          {/* Display: for everyone, admins or not, since it only changes this computer. */}
+          <LargerTextSetting />
         </div>
 
         <div>

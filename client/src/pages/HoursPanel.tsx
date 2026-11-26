@@ -1,29 +1,10 @@
-import { Award, CalendarDays, CircleCheck, Clock, Pencil, TrendingUp } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
-import {
-  type InternRecord,
-  formatDateShort,
-  formatHoursMinutes,
-  hoursFromParts,
-  hoursProgress,
-  shownEndText,
-} from '@apg/shared';
+import { Award, Gauge, Hourglass } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type InternRecord, formatDateShort, formatHoursMinutes, hoursFromParts, hoursProgress } from '@apg/shared';
 import { appUrl } from '../apps.ts';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { useToast } from '../toasts.tsx';
-
-function HoursTile({ icon, tone, value, label }: { icon: ReactNode; tone: string; value: string; label: string }) {
-  return (
-    <div className="hours-tile">
-      <span className={`hours-icon is-${tone}`} aria-hidden>
-        {icon}
-      </span>
-      <span className="hours-value tabular">{value}</span>
-      <span className="hours-label">{label}</span>
-    </div>
-  );
-}
 
 /** Hours typed as hours and minutes, saved as hours. Opens in place, so there is no need to open the whole profile. */
 function UpdateHours({ record, onRecord, onDone }: { record: InternRecord; onRecord: (record: InternRecord) => void; onDone: () => void }) {
@@ -100,113 +81,196 @@ function UpdateHours({ record, onRecord, onDone }: { record: InternRecord; onRec
   );
 }
 
-export function HoursPanel({ record, onRecord }: { record: InternRecord; onRecord: (record: InternRecord) => void }) {
-  const [editing, setEditing] = useState(false);
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * A number that glides to its target: from 0 when the tab opens, and from the old value when it changes (after Update
+ * hours). Starts a moment late so it plays after the panel has faded in. Jumps straight there when the computer asks
+ * for less motion.
+ */
+function useGlide(target: number, duration = 950, delay = 160): number {
+  const [value, setValue] = useState(() => (reducedMotion() ? target : 0));
+  const current = useRef(value);
+  useEffect(() => {
+    if (reducedMotion()) {
+      current.current = target;
+      setValue(target);
+      return;
+    }
+    const from = current.current;
+    const begin = performance.now() + delay;
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - begin) / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      current.current = from + (target - from) * eased;
+      setValue(current.current);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, duration, delay]);
+  return value;
+}
+
+/** A gold ring filling up with the share of the required hours done (green when complete). */
+function ProgressRing({ percent, done }: { percent: number | null; done: boolean }) {
+  const radius = 52;
+  const length = 2 * Math.PI * radius;
+  const target = Math.max(0, Math.min(100, percent ?? 0));
+  const value = useGlide(target);
+  const settled = Math.abs(value - target) < 0.05;
+  const finalText = `${target === 100 || target === 0 ? target : target.toFixed(1)}%`;
+  const shown = percent === null ? '—' : settled ? finalText : `${value.toFixed(1)}%`;
+  return (
+    <div className={`hours-ring${done ? ' is-done' : ''}`} role="img" aria-label={percent === null ? 'Progress not known yet' : `${finalText} of the required hours`}>
+      <svg viewBox="0 0 120 120" aria-hidden>
+        <defs>
+          <linearGradient id="hours-ring-gold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#f2d47a" />
+            <stop offset="1" stopColor="#b08d46" />
+          </linearGradient>
+          <linearGradient id="hours-ring-green" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#a7dcb2" />
+            <stop offset="1" stopColor="#5f9a6e" />
+          </linearGradient>
+        </defs>
+        <circle className="hours-ring-track" cx="60" cy="60" r={radius} />
+        <circle
+          className="hours-ring-fill"
+          cx="60"
+          cy="60"
+          r={radius}
+          stroke={`url(#hours-ring-${done ? 'green' : 'gold'})`}
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - value / 100)}
+          transform="rotate(-90 60 60)"
+        />
+      </svg>
+      <span className="hours-ring-label">
+        <strong className="tabular">{shown}</strong>
+        <span>done</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The OJT hours tab. Hours rendered and required, their bar and the internship dates are already in the strip above the
+ * tabs, so this adds what the strip does not show: how much is left, as a ring, and the pace. Update hours sits on the
+ * tab row; while it is open, the form shows here.
+ */
+export function HoursPanel({
+  record,
+  onRecord,
+  editing,
+  onEditDone,
+}: {
+  record: InternRecord;
+  onRecord: (record: InternRecord) => void;
+  editing: boolean;
+  onEditDone: () => void;
+}) {
   const progress = hoursProgress(record.profile);
-  const pct = progress.percent ?? 0;
   const behind =
     !progress.done && progress.percent !== null && progress.calendarPercent !== null && progress.percent + 5 < progress.calendarPercent;
+  const required = progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : null;
 
-  let pace: ReactNode = null;
-  if (!progress.required) pace = 'Set the required hours in the profile to see progress.';
-  else if (progress.done)
-    pace = (
-      <span className="pace-done">
-        Required hours are complete. The Certificate of Completion can be prepared.
-        <a className="btn btn-outline btn-small" href={appUrl('certify', `/interns/${record.id}/completion`)}>
-          <Award aria-hidden />
-          Open in Certify
-        </a>
-      </span>
-    );
+  // The pace card's big figure: the hours a weekday needed to finish by a set end date, or else the pace so far.
+  const weekday =
+    progress.perWeekdayNeeded !== null && progress.endDate
+      ? { value: progress.perWeekdayNeeded, label: `a weekday needed to finish by ${formatDateShort(progress.endDate)}` }
+      : progress.pacePerWeekday !== null
+        ? { value: progress.pacePerWeekday, label: 'a weekday, their pace so far' }
+        : null;
+
+  let note: ReactNode = null;
+  if (!progress.required) note = 'Set the required hours in the profile to see the progress and the pace.';
+  else if (progress.done) note = null;
   else if (progress.perWeekdayNeeded !== null && progress.weekdaysLeft !== null)
-    pace = (
-      <>
-        About <strong>{formatHoursMinutes(progress.perWeekdayNeeded)}</strong> a weekday to finish by the end date (
-        {progress.weekdaysLeft} {progress.weekdaysLeft === 1 ? 'weekday' : 'weekdays'} left).
-      </>
-    );
-  else if (progress.endDate) pace = `The end date has passed with ${formatHoursMinutes(progress.remaining)} still to go.`;
-  else if (progress.projectedEnd && progress.pacePerWeekday)
+    note = `${progress.weekdaysLeft} ${progress.weekdaysLeft === 1 ? 'weekday' : 'weekdays'} left until the end date.`;
+  else if (progress.endDate) note = `The end date has passed with ${formatHoursMinutes(progress.remaining)} still to go.`;
+  else if (progress.projectedEnd)
     // No fixed end date: the estimate follows how the intern actually reports.
-    pace = (
+    note = (
       <>
-        At their pace of about <strong>{formatHoursMinutes(progress.pacePerWeekday)}</strong> a weekday, they should finish around{' '}
-        <strong>{formatDateShort(progress.projectedEnd)}</strong>. The estimate moves as their hours come in.
+        At this pace they should finish around <strong>{formatDateShort(progress.projectedEnd)}</strong>. The estimate moves as their
+        hours come in.
       </>
     );
-  else pace = 'Add a start date to estimate when they will finish.';
+  else note = 'Add a start date to estimate when they will finish.';
 
   return (
-    <section className="panel" aria-labelledby="hours-heading">
+    <section className="panel hours-panel" aria-labelledby="hours-heading">
       <h2 id="hours-heading" className="visually-hidden">
         OJT hours
       </h2>
-      {editing ? (
-        <UpdateHours record={record} onRecord={onRecord} onDone={() => setEditing(false)} />
-      ) : (
-        <div className="hours-head">
-          <button type="button" className="btn btn-outline btn-small" onClick={() => setEditing(true)} title="Type the hours rendered so far">
-            <Pencil aria-hidden />
-            Update hours
-          </button>
-        </div>
-      )}
+      {editing ? <UpdateHours record={record} onRecord={onRecord} onDone={onEditDone} /> : null}
 
-      <div className="hours-tiles">
-        <HoursTile icon={<CircleCheck />} tone="success" value={formatHoursMinutes(progress.rendered)} label="Hours rendered" />
-        <HoursTile
-          icon={<Clock />}
-          tone="gold"
-          value={progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : 'Not set'}
-          label="Hours required"
-        />
-        {/* Without required hours there is nothing to count down from, so no "0h 00m" that looks like done. */}
-        <HoursTile icon={<TrendingUp />} tone="amber" value={progress.required ? formatHoursMinutes(progress.remaining) : '—'} label="Remaining" />
-        <HoursTile
-          icon={<CalendarDays />}
-          tone="gold"
-          value={progress.percent === null ? '—' : `${progress.percent.toFixed(1)}%`}
-          label="Progress"
-        />
-      </div>
+      <div className="hours-overview">
+        <div className="hours-card hours-ring-card">
+          <ProgressRing percent={progress.percent} done={progress.done} />
+          <div className="hours-figure">
+            <span className="hours-kicker">
+              <Hourglass aria-hidden />
+              Remaining
+            </span>
+            {/* Without required hours there is nothing to count down from, so no "0h 00m" that looks like done. */}
+            <span className="hours-big tabular">{progress.required ? formatHoursMinutes(progress.remaining) : '—'}</span>
+            <span className="hours-small">{required ? `of ${required} required` : 'Required hours not set'}</span>
+          </div>
+        </div>
 
-      <div className="hours-progress">
-        <div className="hours-progress-head">
-          <h3>
-            Internship progress
-            <HelpTip label="About internship progress">
-              The bar shows hours rendered out of hours required. The thin line marks where today falls between the start
-              and end dates, so you can see if the intern is keeping pace. Hours are typed in by HR with Update hours.
-            </HelpTip>
-          </h3>
-          {progress.done ? (
-            <span className="status is-success">Complete</span>
-          ) : behind ? (
-            <span className="status is-warning">Behind schedule</span>
-          ) : progress.calendarPercent !== null && progress.required ? (
-            <span className="status is-success">On track</span>
-          ) : null}
-        </div>
-        <div
-          className={`hours-bar${progress.done ? ' is-done' : ''}`}
-          role="progressbar"
-          aria-label="Hours rendered"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-valuetext={`${formatHoursMinutes(progress.rendered)} of ${formatHoursMinutes(progress.required)}`}
-        >
-          <span className="hours-bar-fill" style={{ width: `${pct}%` }} />
-          {progress.calendarPercent !== null && !progress.done ? (
-            <span className="hours-bar-today" style={{ left: `${progress.calendarPercent}%` }} title="Today" />
-          ) : null}
-        </div>
-        <div className="hours-progress-foot tabular">
-          <span>{progress.startDate ? formatDateShort(progress.startDate) : 'No start date'}</span>
-          <span>{shownEndText(record.profile) ?? 'No end date'}</span>
-        </div>
-        <p className="hours-pace">{pace}</p>
+        {progress.done ? (
+          // Hours done: the card turns into the next step.
+          <div className="hours-card hours-pace-card is-done">
+            <div className="hours-card-head">
+              <span className="hours-kicker">
+                <Award aria-hidden />
+                Next step
+              </span>
+              <span className="status is-success">Hours complete</span>
+            </div>
+            <span className="hours-big is-text">Certificate of Completion</span>
+            <span className="hours-small">The required hours are complete, so it can be prepared in APG Certify.</span>
+            <div className="hours-card-action">
+              <a className="btn btn-outline btn-small" href={appUrl('certify', `/interns/${record.id}/completion`)}>
+                <Award aria-hidden />
+                Open in Certify
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className={`hours-card hours-pace-card${behind ? ' is-behind' : ''}`}>
+            <div className="hours-card-head">
+              <span className="hours-card-title">
+                <span className="hours-kicker">
+                  <Gauge aria-hidden />
+                  Pace
+                </span>
+                <HelpTip label="About the pace">
+                  The pace is the hours rendered so far over the weekdays since the start date. With an end date set, it shows
+                  the hours a weekday still needed, and On track or Behind schedule compares the hours with how much of the
+                  internship has passed. Hours are typed in by HR with Update hours.
+                </HelpTip>
+              </span>
+              {behind ? (
+                <span className="status is-warning">Behind schedule</span>
+              ) : progress.calendarPercent !== null && progress.required ? (
+                <span className="status is-success">On track</span>
+              ) : progress.projectedEnd ? (
+                <span className="status is-gold">Estimated finish</span>
+              ) : null}
+            </div>
+            {weekday ? (
+              <>
+                <span className="hours-big tabular">{formatHoursMinutes(weekday.value)}</span>
+                <span className="hours-small">{weekday.label}</span>
+              </>
+            ) : null}
+            {note ? <p className="hours-pace">{note}</p> : null}
+          </div>
+        )}
       </div>
     </section>
   );

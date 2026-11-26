@@ -1,4 +1,4 @@
-import { Award, Copy, Download, Eye, FileBadge, Pencil, Save, Search, Sparkles, Trash2, Users } from 'lucide-react';
+import { Award, CalendarDays, Copy, Download, Eye, FileBadge, Pencil, Save, Search, Sparkles, Trash2, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   CERTIFICATE_KINDS,
@@ -10,7 +10,9 @@ import {
   type TemplateChoice,
   certificateKindInfo,
   certificateTitle,
+  formatDateShort,
   isCertificateKind,
+  todayIso,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
@@ -22,6 +24,7 @@ import { useToast } from '../toasts.tsx';
 import { undoAction } from '../undo.ts';
 import { CertificateArt } from './CertificateArt.tsx';
 import { NewCertificateDialog, type Starter } from './NewCertificateDialog.tsx';
+import { editorPath, forgetTicked, rememberTicked, rememberedTicked } from './certificateSet.ts';
 
 const DEFAULTS = { q: '', status: 'all', type: '' };
 const KIND_ORDER = CERTIFICATE_KINDS.map((item) => item.key);
@@ -129,6 +132,50 @@ function SaveResultsDialog({ results, onClose, onOpen }: { results: BatchSaveRes
   );
 }
 
+/** One date given for every ticked draft: certificates handed out on the same day. */
+function DateDialog({ drafts, issued, onClose, onSave }: { drafts: number; issued: number; onClose: () => void; onSave: (date: string) => Promise<void> }) {
+  const [date, setDate] = useState(() => todayIso());
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      title={`Set the date given on ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`}
+      description="The date printed in the line that starts with Given this."
+      onClose={busy ? () => {} : onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || !date}
+            onClick={async () => {
+              setBusy(true);
+              await onSave(date);
+              setBusy(false);
+            }}
+          >
+            {busy ? 'Saving…' : 'Set the date'}
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor="batch-date">Date given</label>
+        <input id="batch-date" className="input" type="date" value={date} onChange={(event) => setDate(event.target.value)} autoFocus />
+        {date ? <span className="field-hint">{formatDateShort(date)}</span> : null}
+      </div>
+      {issued ? (
+        <p className="field-hint">
+          {issued} ticked {issued === 1 ? 'certificate is' : 'certificates are'} already issued and {issued === 1 ? 'keeps its' : 'keep their'} date. To change one, open it,
+          change the date and issue it again.
+        </p>
+      ) : null}
+    </Dialog>
+  );
+}
+
 /** APG Certify's home: pick a design to make a certificate, and the certificates made so far. */
 export function CertificatesPage() {
   const { navigate } = useRouter();
@@ -150,8 +197,12 @@ export function CertificatesPage() {
   const oneRow = useOneRow();
   const [copying, setCopying] = useState<CertificateSummary | null>(null);
   const [viewing, setViewing] = useState<{ file: FileInfo; title: string } | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  // Ticks are kept while HR is in the editor going through them, so the list comes back as it was left.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(rememberedTicked()));
+  useEffect(forgetTicked, []);
   const [working, setWorking] = useState<'save' | null>(null);
+  const [dating, setDating] = useState(false);
+  const [deletingTicked, setDeletingTicked] = useState(false);
   const [saveResults, setSaveResults] = useState<BatchSaveResult[] | null>(null);
 
   const all = list.result.state === 'ready' ? list.result.data : [];
@@ -188,6 +239,60 @@ export function CertificatesPage() {
   const ticked = all.filter((item) => selected.has(item.id));
   const toIssue = ticked.filter((item) => item.status === 'draft');
   const allVisibleTicked = visible.length > 0 && visible.every((item) => selected.has(item.id));
+
+  /**
+   * Opens one certificate in the editor together with its set, so Previous and Next move through the others without
+   * coming back here: the ticked ones when it is one of them, otherwise the list as it is shown.
+   */
+  const open = (item: CertificateSummary) => {
+    const together = selected.has(item.id) && ticked.length > 1 ? ticked : visible;
+    if (selected.size) rememberTicked([...selected]);
+    navigate(editorPath(item.id, together.map((entry) => entry.id)));
+  };
+
+  async function setDateOnTicked(issueDate: string) {
+    try {
+      const result = await api<{ updated: number; skipped: number }>('/certificates/batch-date', { method: 'POST', body: { ids: toIssue.map((item) => item.id), issueDate } });
+      list.reload();
+      setDating(false);
+      toast(`Date given set to ${formatDateShort(issueDate)} on ${result.updated} ${result.updated === 1 ? 'draft' : 'drafts'}.`);
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
+
+  async function deleteTicked() {
+    const undoIds: number[] = [];
+    let deleted = 0;
+    try {
+      for (const item of ticked) {
+        const result = await api<{ undoId: number | null }>(`/certificates/${item.id}`, { method: 'DELETE' });
+        deleted += 1;
+        if (result.undoId) undoIds.push(result.undoId);
+      }
+    } finally {
+      setSelected(new Set());
+      list.reload();
+      if (deleted) {
+        toast(`${deleted} ${deleted === 1 ? 'certificate' : 'certificates'} deleted.`, 'success', {
+          action: undoIds.length
+            ? {
+                label: 'Undo',
+                onClick: async () => {
+                  try {
+                    for (const undoId of undoIds) await api(`/undo/${undoId}`, { method: 'POST' });
+                    toast('Put back.');
+                  } catch (error) {
+                    toast(errorMessage(error), 'error');
+                  }
+                  list.reload();
+                },
+              }
+            : undefined,
+        });
+      }
+    }
+  }
 
   async function issueTicked() {
     setWorking('save');
@@ -299,6 +404,23 @@ export function CertificatesPage() {
         {selected.size ? (
           <div className="selection-bar" role="region" aria-label="Ticked certificates">
             <strong className="tabular">{selected.size} ticked</strong>
+            {ticked.length ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                onClick={() => open(ticked[0])}
+                title={ticked.length > 1 ? 'Open them in the editor and move between them with Previous and Next' : undefined}
+              >
+                <Pencil aria-hidden />
+                {ticked.length > 1 ? 'Open ticked' : 'Open'}
+              </button>
+            ) : null}
+            {toIssue.length ? (
+              <button type="button" className="btn btn-outline btn-small" onClick={() => setDating(true)} disabled={working !== null}>
+                <CalendarDays aria-hidden />
+                Set date given
+              </button>
+            ) : null}
             {toIssue.length ? (
               <button type="button" className="btn btn-outline btn-small" onClick={() => void issueTicked()} disabled={working !== null}>
                 <Save aria-hidden />
@@ -309,6 +431,10 @@ export function CertificatesPage() {
               <Download aria-hidden />
               Download as ZIP
             </a>
+            <button type="button" className="btn btn-outline btn-small is-danger" onClick={() => setDeletingTicked(true)} disabled={working !== null || !ticked.length}>
+              <Trash2 aria-hidden />
+              Delete
+            </button>
             <button type="button" className="btn btn-text btn-small" onClick={() => setSelected(new Set())}>
               Clear
             </button>
@@ -375,7 +501,7 @@ export function CertificatesPage() {
                           <input type="checkbox" aria-label={`Tick ${item.internName}'s certificate`} checked={selected.has(item.id)} onChange={(event) => toggle(item.id, event.target.checked)} />
                         </td>
                         <td className="cell-name">
-                          <button type="button" className="name-link" onClick={() => navigate(`/certificates/${item.id}`)}>
+                          <button type="button" className="name-link" onClick={() => open(item)}>
                             {item.internName || 'No name yet'}
                           </button>
                           {item.members.length ? (
@@ -410,7 +536,7 @@ export function CertificatesPage() {
                             <button type="button" className="icon-btn is-danger" title="Delete" aria-label={`Delete ${item.internName}'s ${title}`} onClick={() => void remove(item)}>
                               <Trash2 />
                             </button>
-                            <button type="button" className="btn btn-outline btn-small" onClick={() => navigate(`/certificates/${item.id}`)}>
+                            <button type="button" className="btn btn-outline btn-small" onClick={() => open(item)}>
                               <Pencil aria-hidden />
                               Open
                             </button>
@@ -445,11 +571,15 @@ export function CertificatesPage() {
           starter={making}
           onClose={() => setMaking(null)}
           onBatchDone={(certificates, created) => {
-            list.reload();
+            // Made together, they open together: the first one in the editor, the rest one Next away. They are also
+            // ticked in the list for when HR comes back (to issue them all, or download them as a ZIP).
+            const ids = certificates.map((item) => item.id);
+            rememberTicked(ids);
             update({ q: '', status: 'all', type: '' });
-            setSelected(new Set(certificates.map((item) => item.id)));
             const kept = certificates.length - created;
-            toast(`${created} ${created === 1 ? 'certificate' : 'certificates'} started${kept ? `, ${kept} already there` : ''}. They are ticked below.`);
+            toast(`${created} ${created === 1 ? 'certificate' : 'certificates'} started${kept ? `, ${kept} already there` : ''}.${ids.length > 1 ? ' Use Next to go through them.' : ''}`);
+            if (ids.length) navigate(editorPath(ids[0], ids));
+            else list.reload();
           }}
         />
       ) : null}
@@ -470,6 +600,26 @@ export function CertificatesPage() {
             setDeleting(null);
           }}
           onClose={() => setDeleting(null)}
+        />
+      ) : null}
+      {dating ? <DateDialog drafts={toIssue.length} issued={ticked.length - toIssue.length} onClose={() => setDating(false)} onSave={setDateOnTicked} /> : null}
+      {deletingTicked ? (
+        <ConfirmDialog
+          title={`Delete ${ticked.length} ${ticked.length === 1 ? 'certificate' : 'certificates'}?`}
+          message={
+            <>
+              <p>
+                {ticked.slice(0, 6).map((item) => item.internName || 'No name yet').join(', ')}
+                {ticked.length > 6 ? ` and ${ticked.length - 6} more` : ''}.
+              </p>
+              <p>
+                An issued Certificate of Completion stays on the intern's record in Onboard until it is removed there. You can undo this for 30 minutes.
+              </p>
+            </>
+          }
+          confirmLabel={`Delete ${ticked.length}`}
+          onConfirm={deleteTicked}
+          onClose={() => setDeletingTicked(false)}
         />
       ) : null}
       {viewing ? <FileViewer file={viewing.file} title={viewing.title} onClose={() => setViewing(null)} /> : null}

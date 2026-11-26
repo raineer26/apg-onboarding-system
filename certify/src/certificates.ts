@@ -394,6 +394,11 @@ export function saveDraft(db: Db, id: number, draft: DraftInput): void {
   if (draft.members) saveMembers(db, id, draft.members);
 }
 
+/** Changes only the date given (the "Given this … day of …" line), leaving the rest of the draft as it is. */
+export function setIssueDate(db: Db, id: number, issueDate: string): void {
+  run(db, 'UPDATE certificates SET issue_date = :date, updated_at = :now WHERE id = :id', { id, date: issueDate, now: nowIso() });
+}
+
 /** The certificate's signatory list, with Settings and the template's suggestions filled in. */
 export function certificateSignatories(ctx: CertifyContext, row: CertificateRow, templateKey: string): CertificateSignatory[] {
   const presets = getSettings(ctx.db).signatories;

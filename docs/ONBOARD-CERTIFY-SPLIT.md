@@ -178,8 +178,8 @@ The proposal runs on a copy of real data, loaded by hand on 2026-11-24. Nothing 
 | 21 interns: names, employee IDs, roles, He/She, ID pictures | The attendance backup of 2026-11-23 (`.apbackup`, Settings → Attendance system) | Step 3: live from Keystone (`idreg`, `att_users`); ID pictures from Firebase Storage (Step 5) or by hand |
 | Required hours, hours rendered, start dates | The INTERN DTR 2026 sheet (copy of 2026-11-24): each tab's TOTAL HOURS and COMPLETED HOURS, capped at the required hours; a future-dated day on one tab ignored | Read-only Sheets access, or live attendance from Keystone (and agree which total is official) |
 | End dates | Finished interns: the day the sheet's running total reached their required hours. Others: an estimate from their pace | Stays: estimates are the intended behaviour; HR can fix a date |
-| Schools and courses | **Placeholders** (fictional school names by required hours; courses by role) | The intern fills them in through their link, or HR types them |
-| Requirement files for 13 interns | **Placeholder PDFs** marked "PLACEHOLDER" | The real scans |
+| Schools and courses | **Real schools** for all 21 interns (set 2026-11-25): Pamantasan ng Lungsod ng Valenzuela 6, ICCT Colleges 6, Rizal Technological University 4, National University 3, Polytechnic University of the Philippines 2. Courses are still placeholders by role | The intern fills them in through their link, or HR types them |
+| Requirement files for 13 interns | **Sample documents** made for the demo on 2026-11-25 (medical certificate, NBI or Police clearance, signed MOU, endorsement letter, CV), each page marked "SAMPLE", with fictional clinics, officers and coordinators and no contact details | The real scans |
 | Contact details | Empty | The intern's link |
 
 Nine tabs had a COMPLETED HOURS figure that does not match the sum of their own day rows (Ramon, Sevilla, Aureo,

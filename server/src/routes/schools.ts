@@ -83,16 +83,45 @@ export function schoolRoutes(ctx: AppContext): Router {
     '/schools',
     handle((req, res) => {
       const school = parseSchool(req.body);
-      if (one(db, 'SELECT id FROM schools WHERE name = :name', { name: school.name })) {
-        throw badRequest('That school is already in the directory.', 'name');
+      // "Add details" on a school that interns list but that is not in the directory sends that name as `from`:
+      // its interns go with the school, even when the name is changed while adding the details.
+      const from = str((req.body as Record<string, unknown> | undefined)?.from, 160).replace(/\s+/g, ' ');
+      const target = all<SchoolRow>(db, 'SELECT * FROM schools').find((row) => key(row.name) === key(school.name));
+      const actor = currentUser(req).name;
+      let name = school.name;
+      if (target) {
+        if (!from || key(from) === key(target.name)) throw badRequest('That school is already in the directory.', 'name');
+        // The new name is already in the directory: the interns join that school, and the details typed fill in its
+        // blank ones without erasing what it already has.
+        name = target.name;
+        const merged = { ...school, name };
+        for (const field of ['coordinator', 'email', 'phone', 'address', 'notes'] as const) if (!school[field]) merged[field] = target[field];
+        run(
+          db,
+          `UPDATE schools SET coordinator = :coordinator, email = :email, phone = :phone, address = :address, notes = :notes,
+                  updated_at = :now WHERE id = :id`,
+          { coordinator: merged.coordinator, email: merged.email, phone: merged.phone, address: merged.address, notes: merged.notes, now: nowIso(), id: target.id },
+        );
+      } else {
+        run(
+          db,
+          `INSERT INTO schools (name, coordinator, email, phone, address, notes, created_at, updated_at)
+           VALUES (:name, :coordinator, :email, :phone, :address, :notes, :now, :now)`,
+          { ...school, now: nowIso() },
+        );
+        logActivity(db, null, actor, `Added ${name} to the school directory`);
       }
-      run(
-        db,
-        `INSERT INTO schools (name, coordinator, email, phone, address, notes, created_at, updated_at)
-         VALUES (:name, :coordinator, :email, :phone, :address, :notes, :now, :now)`,
-        { ...school, now: nowIso() },
-      );
-      logActivity(db, null, currentUser(req).name, `Added ${school.name} to the school directory`);
+      let moved = 0;
+      if (from && key(from) !== key(name)) {
+        for (const intern of all<{ id: number; school: string }>(db, "SELECT id, school FROM interns WHERE TRIM(school) != ''")) {
+          if (key(intern.school) === key(from)) {
+            run(db, 'UPDATE interns SET school = :next WHERE id = :id', { next: name, id: intern.id });
+            moved += 1;
+          }
+        }
+      }
+      if (moved) logActivity(db, null, actor, `Moved ${moved} ${moved === 1 ? 'intern' : 'interns'} from ${from} to ${name}`);
+      else if (target) logActivity(db, null, actor, `Updated ${name} in the school directory`);
       res.status(201).json(listSchools(db));
     }),
   );

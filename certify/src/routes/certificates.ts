@@ -12,9 +12,11 @@ import {
   certificateKindInfo,
   certificateTexts,
   certificateValues,
+  formatDateShort,
   formatFullName,
   hasMembersField,
   isCertificateKind,
+  isIsoDate,
   monthYear,
   printedSignatories,
   resolveSignatories,
@@ -35,12 +37,13 @@ import {
   parseMembers,
   renderCertificate,
   saveDraft,
+  setIssueDate,
   summaryFor,
 } from '../certificates.ts';
 import type { CertifyContext } from '../context.ts';
 import { badRequest, currentUser, handle, idParam, notFound, str } from '../http.ts';
 import { one } from '../db/index.ts';
-import { getSettings, safeJson } from '../records.ts';
+import { getSettings, logActivity, safeJson } from '../records.ts';
 import { applySaved, deleteSaved, getSavedRow, listSaved, saveAsTemplate, templateOverrides } from '../savedTemplates.ts';
 import { ZipWriter } from '../zip.ts';
 
@@ -312,6 +315,36 @@ export function certificateRoutes(ctx: CertifyContext): Router {
         }
       }
       res.json({ results });
+    }),
+  );
+
+  /**
+   * Sets the date given on each chosen draft (several certificates handed out on the same day). Issued certificates
+   * are left alone: their PDF already carries its date, so they are changed one at a time and issued again.
+   */
+  router.post(
+    '/certificates/batch-date',
+    handle(async (req, res) => {
+      const user = currentUser(req);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const ids = parseIds(body.ids);
+      if (!ids.length) throw badRequest('Choose at least one certificate.');
+      if (!isIsoDate(body.issueDate)) throw badRequest('Choose the date given.', 'issueDate');
+      const summaries = new Map((await listCertificates(ctx)).map((item) => [item.id, item]));
+      let updated = 0;
+      let skipped = 0;
+      for (const id of ids) {
+        const summary = summaries.get(id);
+        if (!summary) continue;
+        if (summary.status !== 'draft') {
+          skipped += 1;
+          continue;
+        }
+        setIssueDate(db, id, body.issueDate);
+        updated += 1;
+      }
+      if (updated) logActivity(db, null, user.name, `Set the date given to ${formatDateShort(body.issueDate)} on ${updated} ${updated === 1 ? 'draft' : 'drafts'}`);
+      res.json({ updated, skipped });
     }),
   );
 

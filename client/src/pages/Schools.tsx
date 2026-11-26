@@ -1,4 +1,4 @@
-import { GraduationCap, Mail, MapPin, Phone, Plus, Search, UserRound } from 'lucide-react';
+import { GraduationCap, Mail, MapPin, Pencil, Phone, Plus, Search, UserRound } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import type { SchoolContact, SchoolEntry } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
@@ -51,10 +51,11 @@ export function SchoolDialog({
     setBusy(true);
     setError(null);
     try {
+      // Adding details to a school its interns already list: `from` takes those interns along if the name changes.
       const list = editing
         ? await api<SchoolEntry[]>(`/schools/${editing.id}`, { method: 'PATCH', body: values })
-        : await api<SchoolEntry[]>('/schools', { method: 'POST', body: values });
-      toast(editing ? 'School saved.' : `${values.name.trim()} added to the directory.`);
+        : await api<SchoolEntry[]>('/schools', { method: 'POST', body: { ...values, from: defaultName } });
+      toast(editing ? 'School saved.' : renaming ? `Saved. Its interns now show ${values.name.trim()}.` : `${values.name.trim()} added to the directory.`);
       onSaved(list);
     } catch (err) {
       setError({ message: errorMessage(err), field: err instanceof ApiError ? err.field : undefined });
@@ -70,7 +71,9 @@ export function SchoolDialog({
     onSaved(list);
   }
 
-  const renaming = editing && values.name.trim() && values.name.trim().toLowerCase() !== editing.name.toLowerCase();
+  // Renaming a directory school, or adding details to a listed-only school under another name: its interns follow.
+  const original = editing ? editing.name : defaultName;
+  const renaming = Boolean(original && values.name.trim() && values.name.trim().replace(/\s+/g, ' ').toLowerCase() !== original.trim().replace(/\s+/g, ' ').toLowerCase());
 
   return (
     <>
@@ -196,7 +199,8 @@ export function SchoolContactLines({ school }: { school: SchoolContact }) {
 const SHOWN_INTERNS = 6;
 const FILTER_DEFAULTS = { q: '' };
 
-function SchoolRow({ school, onEdit }: { school: SchoolEntry; onEdit: () => void }) {
+/** One school as a card: its name and intern count with Edit at the top, then the coordinator, then the interns. */
+function SchoolCard({ school, onEdit }: { school: SchoolEntry; onEdit: () => void }) {
   const [showAll, setShowAll] = useState(false);
   const current = school.interns.filter((intern) => !intern.archived);
   const archived = school.interns.length - current.length;
@@ -206,48 +210,66 @@ function SchoolRow({ school, onEdit }: { school: SchoolEntry; onEdit: () => void
   const hidden = school.interns.length - shown.length;
 
   return (
-    <li className={`school-row${listed ? '' : ' is-unlisted'}`}>
-      <div className="school-main">
-        <h2 className="school-name">{school.name}</h2>
-        {!listed ? (
-          <p className="school-missing" title="Interns list this school, but it is not in the directory yet">
-            Not in the directory yet
-          </p>
-        ) : hasContact ? (
-          <SchoolContactLines school={school} />
-        ) : (
-          <p className="school-missing">No coordinator details yet.</p>
-        )}
-        {school.notes ? <p className="school-notes">{school.notes}</p> : null}
-      </div>
-      <div className="school-interns">
-        <p className="school-count">
-          {current.length} {current.length === 1 ? 'intern' : 'interns'}
-          {archived ? <span> · {archived} archived</span> : null}
-        </p>
-        {shown.length ? (
-          <ul className="school-intern-list">
-            {shown.map((intern) => (
-              <li key={intern.id}>
-                <Link to={`/interns/${intern.id}`} className={intern.archived ? 'is-archived' : undefined}>
-                  {intern.name}
-                </Link>
-              </li>
-            ))}
-            {hidden > 0 ? (
-              <li>
-                <button type="button" className="btn btn-text btn-small" onClick={() => setShowAll(true)}>
-                  Show all {school.interns.length}
-                </button>
-              </li>
+    <li className={`panel school-card${listed ? '' : ' is-unlisted'}`}>
+      <div className="school-card-head">
+        <span className="school-mark" aria-hidden>
+          <GraduationCap />
+        </span>
+        <div className="school-title">
+          <h2 className="school-name">{school.name}</h2>
+          <p className="school-count">
+            {current.length} {current.length === 1 ? 'intern' : 'interns'}
+            {archived ? <span> · {archived} archived</span> : null}
+            {!listed ? (
+              <span className="school-badge" title="Interns list this school, but it is not in the directory yet">
+                Not in the directory yet
+              </span>
             ) : null}
-          </ul>
-        ) : null}
-      </div>
-      <div className="school-actions">
+          </p>
+        </div>
         <button type="button" className="btn btn-small btn-outline" onClick={onEdit}>
+          <Pencil aria-hidden />
           {listed ? 'Edit' : 'Add details'}
         </button>
+      </div>
+      <div className="school-card-body">
+        <section className="school-block" aria-label={`OJT coordinator of ${school.name}`}>
+          <h3 className="school-label">OJT coordinator</h3>
+          {hasContact ? (
+            <SchoolContactLines school={school} />
+          ) : (
+            <p className="school-missing">
+              No details yet.{' '}
+              <button type="button" className="link-button" onClick={onEdit}>
+                Add the coordinator
+              </button>
+            </p>
+          )}
+          {school.notes ? <p className="school-notes">{school.notes}</p> : null}
+        </section>
+        <section className="school-block" aria-label={`Interns from ${school.name}`}>
+          <h3 className="school-label">Interns</h3>
+          {shown.length ? (
+            <ul className="school-intern-list">
+              {shown.map((intern) => (
+                <li key={intern.id}>
+                  <Link to={`/interns/${intern.id}`} className={`school-intern${intern.archived ? ' is-archived' : ''}`} title={intern.archived ? 'Archived' : undefined}>
+                    {intern.name}
+                  </Link>
+                </li>
+              ))}
+              {hidden > 0 ? (
+                <li>
+                  <button type="button" className="school-intern is-more" onClick={() => setShowAll(true)}>
+                    +{hidden} more
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          ) : (
+            <p className="school-missing">No interns from this school yet.</p>
+          )}
+        </section>
       </div>
     </li>
   );
@@ -305,23 +327,27 @@ export function SchoolsPage() {
         </section>
       ) : null}
 
-      <section className="panel school-panel" aria-busy={result.state === 'loading'} aria-label="Schools">
+      <section className="school-directory" aria-busy={result.state === 'loading'} aria-label="Schools">
         {result.state === 'ready' && !schools.length ? (
-          <div className="empty-state">
-            <GraduationCap aria-hidden />
-            <p>No schools yet.</p>
-            <p>Add a school with its OJT coordinator, or they appear here once interns fill in their school.</p>
+          <div className="panel school-panel">
+            <div className="empty-state">
+              <GraduationCap aria-hidden />
+              <p>No schools yet.</p>
+              <p>Add a school with its OJT coordinator, or they appear here once interns fill in their school.</p>
+            </div>
           </div>
         ) : result.state === 'ready' && !shown.length ? (
-          <div className="empty-state">
-            <Search aria-hidden />
-            <p>No school matches “{filters.q.trim()}”.</p>
+          <div className="panel school-panel">
+            <div className="empty-state">
+              <Search aria-hidden />
+              <p>No school matches “{filters.q.trim()}”.</p>
+            </div>
           </div>
         ) : (
           <>
-            <ul className="school-list">
+            <ul className="school-grid">
               {paging.rows.map((school) => (
-                <SchoolRow key={`${school.id ?? 'new'}-${school.name}`} school={school} onEdit={() => setEditing(school)} />
+                <SchoolCard key={`${school.id ?? 'new'}-${school.name}`} school={school} onEdit={() => setEditing(school)} />
               ))}
             </ul>
             <Pager paging={paging} noun="schools" />

@@ -152,7 +152,6 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
     ? starter.members
     : designs.result.state === 'ready' && Boolean(designs.result.data.find((item) => item.key === copyFrom!.templateKey)?.members);
   const [selected, setSelected] = useState<number | null>(null);
-  const [several, setSeveral] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [recipientMode, setRecipientMode] = useState<'intern' | 'other'>('intern');
   const [recipientName, setRecipientName] = useState('');
@@ -166,7 +165,9 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
   const interns = useLoad((signal) => api<CertifyIntern[]>('/interns', { signal }), []);
   const forIntern = !group && (!info.freeHand || recipientMode === 'intern');
   const canBatch = Boolean(onBatchDone) && !copyFrom && !info.freeHand;
-  const batch = canBatch && several;
+  // Ticks, not a mode switch: one ticked intern opens the editor, two or more start one certificate each.
+  const multi = canBatch;
+  const batch = multi && picked.size > 1;
   const title = starter ? starter.name : 'Make a copy';
 
   const candidates = useMemo(() => {
@@ -198,10 +199,11 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
 
   async function create() {
     if (batch) return createSeveral();
+    const one = multi ? [...picked][0] ?? null : selected;
     if (info.freeHand && !awardTitle.trim()) return setError({ message: 'Type the award or event, for example "Mr. Valentine".', field: 'awardTitle' });
     if (info.award && !info.freeHand && !period.trim()) return setError({ message: 'Enter the award period, for example November 2026.', field: 'period' });
     if (group && !recipientName.trim()) return setError({ message: 'Type the name of the group.', field: 'recipientName' });
-    if (forIntern && !selected) return setError({ message: 'Choose who receives it.', field: 'intern' });
+    if (forIntern && !one) return setError({ message: multi ? 'Tick who receives it.' : 'Choose who receives it.', field: 'intern' });
     if (!group && !forIntern && !recipientName.trim()) return setError({ message: 'Type the name or group to print.', field: 'recipientName' });
     setBusy(true);
     setError(null);
@@ -210,7 +212,7 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
         method: 'POST',
         body: {
           kind,
-          internId: forIntern ? selected : null,
+          internId: forIntern ? one : null,
           recipientName: forIntern ? undefined : tidyName(recipientName, group ? 'title' : 'person'),
           awardTitle: info.freeHand ? tidyName(awardTitle, 'title') : undefined,
           templateKey: starter?.templateKey,
@@ -305,36 +307,23 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
       ) : (
         <fieldset className="intern-picker">
           <legend className="section-label">Who receives it</legend>
-          {info.freeHand || canBatch ? (
+          {info.freeHand ? (
             <div className="picker-modes">
-              {info.freeHand ? (
-                <Segmented
-                  label="Who receives it"
-                  value={recipientMode}
-                  onChange={(value) => {
-                    setRecipientMode(value);
-                    setError(null);
-                  }}
-                  options={[
-                    { value: 'intern', label: 'An intern' },
-                    { value: 'other', label: 'Someone else' },
-                  ]}
-                />
-              ) : (
-                <Segmented
-                  label="How many"
-                  value={several ? 'several' : 'one'}
-                  onChange={(value) => {
-                    setSeveral(value === 'several');
-                    setError(null);
-                  }}
-                  options={[
-                    { value: 'one', label: 'One intern' },
-                    { value: 'several', label: 'Several interns' },
-                  ]}
-                />
-              )}
+              <Segmented
+                label="Who receives it"
+                value={recipientMode}
+                onChange={(value) => {
+                  setRecipientMode(value);
+                  setError(null);
+                }}
+                options={[
+                  { value: 'intern', label: 'An intern' },
+                  { value: 'other', label: 'Someone else' },
+                ]}
+              />
             </div>
+          ) : multi ? (
+            <p className="field-hint picker-hint">Tick one intern, or several to make one certificate each.</p>
           ) : null}
 
           {forIntern ? (
@@ -345,7 +334,7 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
                   <Search aria-hidden />
                   <input className="input" type="search" placeholder="Search a name or employee ID" value={query} onChange={(event) => setQuery(event.target.value)} autoFocus />
                 </label>
-                {batch ? (
+                {multi ? (
                   <span className="pick-tools">
                     <span className="field-hint tabular">{picked.size} ticked</span>
                     <button type="button" className="btn btn-text btn-small" onClick={() => setPicked(new Set(candidates.map((intern) => intern.id)))}>
@@ -361,12 +350,12 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
                 ) : null}
               </div>
               {interns.result.state === 'failed' ? <LoadFailed error={interns.result.error} onRetry={interns.reload} /> : null}
-              <div className="intern-options" role={batch ? 'group' : 'radiogroup'} aria-label="Intern" aria-invalid={error?.field === 'intern'}>
+              <div className="intern-options" role={multi ? 'group' : 'radiogroup'} aria-label="Intern" aria-invalid={error?.field === 'intern'}>
                 {candidates.map((intern) => {
-                  const on = batch ? picked.has(intern.id) : selected === intern.id;
+                  const on = multi ? picked.has(intern.id) : selected === intern.id;
                   return (
                     <label key={intern.id} className={`intern-option${on ? ' is-selected' : ''}`}>
-                      {batch ? (
+                      {multi ? (
                         <input
                           type="checkbox"
                           checked={on}

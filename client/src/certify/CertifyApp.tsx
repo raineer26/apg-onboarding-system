@@ -83,8 +83,8 @@ const CERTIFY: AppInfo = {
       count: (overview) => overview.certificateDrafts,
       countLabel: 'draft',
     },
-    { to: '/settings', label: 'Settings', icon: Settings, match: (path) => path.startsWith('/settings') },
   ],
+  settings: { to: '/settings', match: (path) => path.startsWith('/settings') },
 };
 
 function certifyPage(path: string): Routed {

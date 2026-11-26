@@ -7,7 +7,12 @@ Two small web apps for APG HR, used side by side and signed in to with the same 
 - **APG Certify** (port 4320): certificates: Certificates of Completion, awards and custom certificates, with their
   templates, signatories and signature pictures.
 
-A switch at the top of every page moves between them. Certify reads interns from Onboard and files each Certificate of
+They are separate systems, each at its own address and showing only its own icon and name at the top left
+(Onboard's person with a check, `client/src/assets/onboard-icon.svg`; Certify's company-issued certificate,
+`client/src/assets/certify-icon.png`). HR signs in once, on a sign-in page that carries the company's mark, and then
+picks a system on **Choose a system** (`/systems` in either app). The grid icon (**Systems**) at the top right of every page goes back
+to that choice without signing out, and buttons such as **Open in Certify** link the two directly. A link to a page
+inside an app (an intern's record, for example) carries on to that page after sign-in instead of the choice. Certify reads interns from Onboard and files each Certificate of
 Completion back onto the intern's record in Onboard (see [How the two apps work together](#how-the-two-apps-work-together)).
 The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-SPLIT.md](docs/ONBOARD-CERTIFY-SPLIT.md).
 
@@ -34,7 +39,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     interns' names and stays open or closed as left.
   - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
     school, role and archived.
-  - Each row shows the intern's name with their employee ID, role and school underneath.
+  - Each row shows the intern's name with their employee ID and role underneath. The school is on the intern's record
+    (and the list can still be searched, filtered and grouped by it). The Internship column shows the status only; the
+    start and end dates are on the intern's record.
   - Grouping, sortable columns, and a **Checklist** view with one mark per requirement: a check when every copy is
     in, the name of the copy still missing ("Paper" or "Scan"), or a cross when nothing has come in. Interns with
     everything in fold into one line at the bottom ("13 interns have everything in. Show them").
@@ -47,12 +54,14 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   printed card's back, holds the contact details (mobile, email, address, emergency contact, school OJT
   coordinator, He/She on certificates). Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
   status, then three tabs: **Requirements** (a progress line and one card per requirement, plus a drop tile for
-  several files), **OJT hours** and **Documents**. The OJT hours tab shows hours rendered, required and remaining, progress, whether the
-  intern is on track for the end date, and the hours a weekday needed to finish. HR updates hours there in hours and
-  minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+  several files), **OJT hours** and **Documents**. The OJT hours tab adds what the strip does not show: a ring with the
+  progress as a percentage beside the hours remaining, and a **Pace** card (On track or Behind schedule, and the hours a
+  weekday needed to finish by the end date, or the intern's pace and estimated finish when there is no end date). Once
+  the hours are complete, the Pace card becomes **Next step**, with **Open in Certify**. **Update hours** sits on the
+  same line as the tabs; HR types the hours rendered in hours and minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
 - **End dates are estimates until fixed:** an intern's end date depends on how they report, so when HR has not set one,
   Onboard estimates it from the intern's own pace (hours so far over the weekdays since they started) and shows it as
-  "Dec 3, 2026 (est.)" on the list, the intern page, the print sheet and in Certify. The estimate moves as their hours
+  "Dec 3, 2026 (est.)" on the intern page, the print sheet and in Certify. The estimate moves as their hours
   come in, and "ending soon" uses it too. A finished intern's end date is the day they reached their required hours.
 - **ID picture by hand:** an intern page's More menu can change or remove the picture of the printed ID (JPG, PNG or
   WebP), for interns the attendance system has no picture of.
@@ -64,18 +73,29 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   left alone.
   Hours count 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day. Payroll and bank details in the backup are
   never read or kept.
-- **School directory** (the **Schools** tab): each school's OJT coordinator, email, phone, office address and notes, with
-  the school's interns. Interns are linked by the school name on their profile (capital letters and extra spaces don't
+- **School directory** (the **Schools** tab): one card per school, two side by side on a laptop. Each card has the
+  school's name and number of interns with **Edit** at the top, then the OJT coordinator's name, email, phone, office
+  address and notes (or **Add the coordinator** when there are none yet), then the school's interns as small links to
+  their records (the first six, then "+N more"). Interns are linked by the school name on their profile (capital letters and extra spaces don't
   matter), and the coordinator shows on the intern's record and print sheet. Schools that interns list but that have no
-  details yet are flagged. Renaming a school updates its interns' profiles.
-- **Search everything**: press Ctrl+K (or Search at the top) to jump to an intern (by name, employee ID, school or
-  course), a school or coordinator, or a page.
+  details yet are flagged "Not in the directory yet". Renaming a school updates its interns' profiles, and so does changing the name while
+  adding details to a flagged school: its interns move to the new name, or join that school if the name is already in
+  the directory (details typed there fill in its blank ones).
+- **Search everything**: press Ctrl+K to jump to an intern (by name, employee ID, school or course), a school or
+  coordinator, or a page.
+- **Top right of every page**, in both apps: **?** (Help), a gear for **Settings** (lit while Settings or the Activity
+  log is open; Settings is no longer a tab), a grid for **Systems**, and the signed-in name, whose menu has **Sign out**.
+  Onboard's tabs are **Interns** and **Schools**. Certify has no tabs: its home is the certificate maker, and its
+  Settings page has a Back link.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
   with the link, and shows a QR code the intern can scan (also saved as an image for printing).
-- **Easy to use**: a "New here?" tip under Help on first visit, which opens the five "How it works" steps (Help shows
-  them any time), "?" tips that explain statuses, a Larger
-  text switch, a Back link on inner pages, Undo after removing a file, and a warning with "Stay signed in" before the
+- **Easy to use**: a "New here?" tip under the **?** (Help) on first visit, which opens the five "How it works" steps (Help shows
+  them any time), "?" tips that explain statuses, a **Larger text** switch in Settings (in each app; kept per
+  computer), a Back link on inner pages, Undo after removing a file, and a warning with "Stay signed in" before the
   12-hour sign-in ends.
+- **Quiet motion**: progress fills in when a page opens (the OJT hours ring counts up from empty, the hours bars and
+  the checklist line grow in) and cards fade in one after another. Each lasts under a second, and all of it is off
+  when the computer is set to reduce motion.
 - **Admin and staff accounts** (Settings → HR accounts, used by both apps): staff do the daily work. Only admins can
   delete intern records, change Settings, manage accounts and make backups. There is always at least one admin.
 - **Activity log**: every change across the system, with search and a filter by person (Settings → Activity log).
@@ -117,8 +137,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     list (their certificates then show on their Documents tab in Onboard) and names typed for anyone else.
 
   Certify's home is a certificate maker: **Make a certificate** shows the five designs (drawn with sample words); pick
-  one, choose who receives it from the list of intern names and employee IDs (or type a name for a custom
-  certificate), and the editor opens. Below it, **Certificates made** lists every certificate with a search, a type
+  one, tick who receives it in the list of intern names and employee IDs (or type a name for a custom certificate),
+  and the editor opens. Ticking a second intern turns it into several at once (see below). Below it, **Certificates made** lists every certificate with a search, a type
   filter and All / Drafts / Issued. Onboard's **Open in Certify** opens an intern's Certificate of Completion directly.
   Certify shows no internship details, hours or checklists: those stay in Onboard. In the editor the text fills itself in from the intern's profile in Onboard and Certify's Settings,
   including he/she wording from the intern's pronouns. HR can click any text to change it, make words bold, see the
@@ -129,10 +149,19 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   Working with several at once:
   - **Make a copy** starts a new certificate with the same text changes and signatories, for another intern or the next
     event (e.g. next year's "Mr. Valentine").
-  - **Several interns** (when choosing who receives a Completion or award certificate) starts the same certificate
-    for many interns in one go.
-  - In **Certificates made**, tick rows to **Issue** them (any that still need a detail are listed) or **Download**
-    them as one ZIP.
+  - **Tick several interns** when choosing who receives a Completion or award certificate: there is no separate
+    "several" mode. One ticked intern opens the editor (**Open in editor**); two or more make one certificate each in one
+    go (**Make 3 certificates**) and open the first in the editor with the others one **Next** away. **All shown**
+    ticks everyone the search shows, and **Clear** unticks them.
+  - **Previous / Next in the editor**: certificates opened together are a set, like the pages of one job. The bar above
+    the certificate shows "2 of 6", a list of the names to jump to (issued ones are marked), and Previous / Next
+    (Page Up / Page Down). Changes are saved before moving, and after issuing one the message offers the next. A set
+    is the ones just made together, the ticked rows (**Open ticked**), or otherwise the list as it was shown (its
+    search, type and Drafts / Issued filter). It is kept in the address (`?set=4,9,12`), and Back still returns to the
+    list in one step, with the ticks as they were left.
+  - In **Certificates made**, tick rows for the bulk actions: **Open ticked** (go through them in the editor),
+    **Set date given** (one date on every ticked draft; issued ones keep theirs), **Issue** (any that still need a
+    detail are listed), **Download as ZIP**, and **Delete** (with a confirmation, and Undo for 30 minutes).
 - **Signature pictures**: admins can upload each signatory's signature in Certify's Settings (a PNG with a clear
   background is best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
   by hand.

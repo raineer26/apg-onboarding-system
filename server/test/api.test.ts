@@ -501,6 +501,23 @@ describe('admins, staff, the activity log and backups', () => {
     expect(after.school).toBeNull();
     expect(after.profile.school).toBe('Rizal Tech University');
 
+    // Adding details to a listed-only school under a new name takes its interns along.
+    const added2 = await staff.post('/api/schools').send({ name: 'Pamantasan ng Lungsod ng Valenzuela', coordinator: 'Ms. Reyes', from: 'unlisted college' });
+    expect(added2.status).toBe(201);
+    expect(((await agent.get(`/api/interns/${b.body.id}`)).body as InternRecord).profile.school).toBe('Pamantasan ng Lungsod ng Valenzuela');
+    expect((added2.body as SchoolEntry[]).find((s) => s.name === 'Unlisted College')).toBeUndefined();
+
+    // ...and when that name is already in the directory, they join it; blank details keep what the school has.
+    await agent.patch(`/api/interns/${a.body.id}`).send({ school: 'Valenzuela City Campus' });
+    const joined = await staff.post('/api/schools').send({ name: 'pamantasan ng lungsod ng valenzuela', email: 'ojt@plv.example.test', from: 'Valenzuela City Campus' });
+    expect(joined.status).toBe(201);
+    const plv = (joined.body as SchoolEntry[]).find((s) => s.name === 'Pamantasan ng Lungsod ng Valenzuela')!;
+    expect(plv).toMatchObject({ coordinator: 'Ms. Reyes', email: 'ojt@plv.example.test' });
+    expect(plv.interns.map((i) => i.id).sort()).toEqual([a.body.id, b.body.id].sort());
+    // A plain Add school with a name already in the directory is still refused.
+    expect((await staff.post('/api/schools').send({ name: 'Pamantasan ng Lungsod ng Valenzuela' })).status).toBe(400);
+    await agent.delete(`/api/schools/${plv.id}`);
+
     await agent.delete(`/api/interns/${a.body.id}`);
     await agent.delete(`/api/interns/${b.body.id}`);
   });

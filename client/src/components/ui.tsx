@@ -1,4 +1,4 @@
-import { Award, type LucideIcon, LogOut, RefreshCw, Type, UserRoundCheck } from 'lucide-react';
+import { LayoutGrid, type LucideIcon, LogOut, RefreshCw, Settings, Type } from 'lucide-react';
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -11,11 +11,14 @@ import {
   REQUIREMENT_STATUS_LABEL,
   OFFICE_TIME_ZONE,
 } from '@apg/shared';
-// The onboarding system's own icon (Onboard and Certify share it), beside the name in the header and on sign-in.
-// The company phoenix stays where the company is meant: the ID card, its back and the print sheet.
-import logo from '../assets/app-icon.png';
+// Each app's own icon, beside its name in the header and on sign-in: Certify's is the company-issued certificate
+// icon, and Onboard's is drawn to match it (a person with a check). The company phoenix stays where the company is
+// meant: the ID card, its back and the print sheet.
+import certifyIcon from '../assets/certify-icon.png';
+import companyLogo from '../assets/logo-phoenix.png';
+import onboardIcon from '../assets/onboard-icon.svg';
 import { api, errorMessage } from '../api.ts';
-import { type AppKey, appUrl } from '../apps.ts';
+import type { AppKey } from '../apps.ts';
 import { BackLink } from './BackLink.tsx';
 import { MoreMenu } from './MoreMenu.tsx';
 import { Link, useRouter } from '../router.tsx';
@@ -44,35 +47,17 @@ export interface AppInfo {
   sections: FrameSection[];
   /** Extra header buttons, e.g. search and the guide. */
   tools?: ReactNode;
+  /** The app's Settings: an icon at the top right (not a tab), lit while one of its pages is open. */
+  settings?: { to: string; match: (path: string) => boolean };
 }
 
 const AppInfoContext = createContext<AppInfo | null>(null);
 
-const APPS: { key: AppKey; label: string; icon: LucideIcon; hint: string }[] = [
-  { key: 'onboard', label: 'Onboard', icon: UserRoundCheck, hint: 'APG Onboard: interns, papers, hours and IDs' },
-  { key: 'certify', label: 'Certify', icon: Award, hint: 'APG Certify: certificates and awards' },
-];
+/** Each app's icon. The two are separate systems, opened at their own addresses, so the header shows only its own. */
+export const APP_ICONS: Record<AppKey, string> = { onboard: onboardIcon, certify: certifyIcon };
 
-/** The two APG apps side by side in the header: the one open is lit; the other is a link to it. */
-function AppSwitch({ current }: { current: AppKey }) {
-  return (
-    <nav className="app-switch" aria-label="APG apps">
-      {APPS.map((item) =>
-        item.key === current ? (
-          <span key={item.key} aria-current="page" title={item.hint}>
-            <item.icon aria-hidden />
-            {item.label}
-          </span>
-        ) : (
-          <a key={item.key} href={appUrl(item.key, '/')} title={`Open ${item.hint}`}>
-            <item.icon aria-hidden />
-            {item.label}
-          </a>
-        ),
-      )}
-    </nav>
-  );
-}
+/** The page, in either app, where HR picks APG Onboard or APG Certify after signing in once. */
+export const SYSTEMS_PATH = '/systems';
 
 /** Counts next to the section names, refreshed on every page change. */
 function useOverview(path: string, wanted: boolean): Overview | null {
@@ -88,7 +73,7 @@ function useOverview(path: string, wanted: boolean): Overview | null {
   return overview;
 }
 
-/** Tabs that are links, with the gold thumb sliding to the current one. */
+/** Tabs that are links, with the gold thumb sliding to the current one. One section alone needs no tabs. */
 function SectionTabs({ sections }: { sections: FrameSection[] }) {
   const { path } = useRouter();
   const barRef = useRef<HTMLElement>(null);
@@ -107,6 +92,7 @@ function SectionTabs({ sections }: { sections: FrameSection[] }) {
     return () => window.removeEventListener('resize', measure);
   }, [activeIndex, overview]);
 
+  if (sections.length < 2) return null;
   return (
     <nav className="tabs" aria-label="Sections" ref={barRef}>
       {thumb ? (
@@ -154,33 +140,48 @@ function applyTextSize(large: boolean): void {
   window.dispatchEvent(new Event('resize'));
 }
 
-/** "Larger text" switch, remembered on this device only. */
-function TextSizeToggle() {
+/** Settings → Display: the "Larger text" switch, remembered on this computer only (it used to sit in the header). */
+export function LargerTextSetting() {
   const [large, setLarge] = useState(() => document.documentElement.dataset.textSize === 'large');
   return (
-    <button
-      type="button"
-      className={`text-size-toggle${large ? ' is-on' : ''}`}
-      aria-pressed={large}
-      title={large ? 'Back to normal text size' : 'Make the text larger'}
-      onClick={() => {
-        const next = !large;
-        setLarge(next);
-        applyTextSize(next);
-      }}
-    >
-      <Type aria-hidden />
-      <span className="text-size-label">Larger text</span>
-    </button>
+    <section className="panel panel-row" aria-labelledby="display-heading">
+      <div>
+        <h2 id="display-heading">
+          <Type aria-hidden className="panel-row-icon" />
+          Larger text
+        </h2>
+        <p className="panel-text">Makes all text bigger on this computer only. Each computer keeps its own choice.</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={large}
+        aria-labelledby="display-heading"
+        className={`switch${large ? ' is-on' : ''}`}
+        onClick={() => {
+          applyTextSize(!large);
+          setLarge(!large);
+        }}
+      >
+        <span className="switch-track" aria-hidden>
+          <span className="switch-thumb" />
+        </span>
+        <span className="switch-label">{large ? 'On' : 'Off'}</span>
+      </button>
+    </section>
   );
 }
 
-export function Brand({ sub = 'Internship Records' }: { sub?: string }) {
+/**
+ * An icon and name with a line under the name: an app's own (the intern's link page), or the company phoenix where
+ * both systems are meant (the one sign-in and the "choose a system" page).
+ */
+export function Brand({ app, name, sub }: { app: AppKey | 'company'; name: string; sub: string }) {
   return (
-    <span className="brand">
-      <img src={logo} alt="" />
+    <span className={`brand${app === 'company' ? ' is-company' : ''}`}>
+      <img src={app === 'company' ? companyLogo : APP_ICONS[app]} alt="" />
       <span>
-        <span className="brand-name">ALPHA PREMIER</span>
+        <span className="brand-name">{name}</span>
         <span className="brand-sub">{sub}</span>
       </span>
     </span>
@@ -213,7 +214,7 @@ const FrameContext = createContext<FrameSlots | null>(null);
  */
 export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode }) {
   const { user, signOut } = useSession();
-  const [largeText, setLargeText] = useState(() => document.documentElement.dataset.textSize === 'large');
+  const { path } = useRouter();
   const [slots, setSlots] = useState<FrameSlots>({ title: null, toolbar: null, note: null });
   const slotRef = (name: keyof FrameSlots) => (element: HTMLElement | null) =>
     setSlots((current) => (current[name] === element ? current : { ...current, [name]: element }));
@@ -226,40 +227,36 @@ export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode 
         <div className="header-title">
           <div className="brand-row">
             <Link to="/" className="brand" aria-label={`${app.title} home`}>
-              <img src={logo} alt="" />
-              <span className="brand-name">ALPHA PREMIER</span>
+              <img src={APP_ICONS[app.key]} alt="" />
+              <span className="brand-name">{app.title}</span>
             </Link>
-            <AppSwitch current={app.key} />
           </div>
           <div className="header-title-slot" ref={titleRef} />
         </div>
+        {/* Top right: Help (?), Settings, Systems, and the signed-in name, whose menu has Sign out. */}
         <div className="header-links">
           {app.tools}
-          <TextSizeToggle />
-          {/* Phones: the name, Larger text and Sign out share one small menu. */}
+          {app.settings ? (
+            <Link
+              to={app.settings.to}
+              className={`header-icon${app.settings.match(path) ? ' is-current' : ''}`}
+              aria-label="Settings"
+              title="Settings"
+              aria-current={app.settings.match(path) ? 'page' : undefined}
+            >
+              <Settings aria-hidden />
+            </Link>
+          ) : null}
+          {/* Back to the choice between the two systems, still signed in. */}
+          <Link to={SYSTEMS_PATH} className="header-icon" aria-label="Systems: choose APG Onboard or APG Certify" title="Systems: APG Onboard or APG Certify">
+            <LayoutGrid aria-hidden />
+          </Link>
           <span className="account-menu">
             <MoreMenu
-              label={user.name.split(' ')[0]}
-              items={[
-                {
-                  label: largeText ? 'Normal text size' : 'Larger text',
-                  icon: <Type aria-hidden />,
-                  onSelect: () => {
-                    applyTextSize(!largeText);
-                    setLargeText(!largeText);
-                  },
-                },
-                { label: 'Sign out', icon: <LogOut aria-hidden />, hint: `${user.name} · ${user.email}`, onSelect: () => void signOut() },
-              ]}
+              label={user.name}
+              items={[{ label: 'Sign out', icon: <LogOut aria-hidden />, hint: user.email, onSelect: () => void signOut() }]}
             />
           </span>
-          <span className="header-user" title={user.email}>
-            {user.name}
-          </span>
-          <button type="button" className="header-signout" onClick={() => void signOut()}>
-            <LogOut aria-hidden />
-            Sign out
-          </button>
         </div>
       </header>
       <div className="app-toolbar">

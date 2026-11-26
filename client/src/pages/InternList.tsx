@@ -17,7 +17,6 @@ import {
   REQUIREMENTS,
   REQUIREMENT_STATUS_LABEL,
   type RequirementCell,
-  formatDateShort,
   formatHoursCompact,
   hoursProgress,
   monthName,
@@ -655,7 +654,7 @@ function FilterSelect({
   );
 }
 
-/** Name, then employee ID, role and school on one quiet line (the school after a cap icon, cut short if long). */
+/** Name, then employee ID and role on one quiet line. */
 function NameCell({ intern }: { intern: InternSummary }) {
   return (
     <td className="cell-name">
@@ -673,13 +672,8 @@ function ListRow({ intern, onOpen }: { intern: InternSummary; onOpen: () => void
     <tr className="is-link" onClick={onOpen}>
       <NameCell intern={intern} />
       <td data-label="Internship">
+        {/* Status only; the start and end dates are on the intern's record. */}
         <InternshipStatusText status={intern.internshipStatus} />
-        {/* With no dates, the status ("No dates yet") already says so. */}
-        {intern.startDate || intern.endDate ? (
-          <span className="cell-sub tabular nowrap">
-            {intern.startDate ? formatDateShort(intern.startDate) : 'No start date'} – {shownEndText(intern) ?? 'no end date'}
-          </span>
-        ) : null}
       </td>
       <td className="cell-hours tabular" data-label="OJT hours">
         {formatHoursCompact(intern.completedHours)} / {intern.requiredHours ? formatHoursCompact(intern.requiredHours) : '—'}

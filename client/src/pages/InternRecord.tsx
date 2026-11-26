@@ -776,6 +776,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
   const { result, reload, setData } = useLoad((signal) => api<InternRecord>(`/interns/${internId}`, { signal }), [internId], `intern-${internId}`);
   const [dialog, setDialog] = useState<'edit' | 'link' | 'history' | null>(null);
   const [viewing, setViewing] = useState<Viewing>(null);
+  const [editingHours, setEditingHours] = useState(false);
   const [tab, setTab] = useQueryState(TAB_DEFAULTS);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { user } = useSession();
@@ -902,21 +903,33 @@ export function InternRecordPage({ internId }: { internId: number }) {
         </div>
         <div className="record-main">
           <InternshipStrip record={record} onHours={() => setTab({ tab: 'hours' })} />
-          <Segmented
-            className="record-tabs"
-            label="Record sections"
-            value={currentTab}
-            onChange={(value) => setTab({ tab: value })}
-            options={[
-              { value: 'requirements', label: 'Requirements' },
-              { value: 'hours', label: 'OJT hours' },
-              { value: 'documents', label: `Documents${documentCount ? ` · ${documentCount}` : ''}` },
-            ]}
-          />
+          {/* The tabs, with the open tab's own action on the same line (Update hours on OJT hours). */}
+          <div className="record-tab-row">
+            <Segmented
+              className="record-tabs"
+              label="Record sections"
+              value={currentTab}
+              onChange={(value) => {
+                setEditingHours(false);
+                setTab({ tab: value });
+              }}
+              options={[
+                { value: 'requirements', label: 'Requirements' },
+                { value: 'hours', label: 'OJT hours' },
+                { value: 'documents', label: `Documents${documentCount ? ` · ${documentCount}` : ''}` },
+              ]}
+            />
+            {currentTab === 'hours' && !editingHours ? (
+              <button type="button" className="btn btn-outline btn-small" onClick={() => setEditingHours(true)} title="Type the hours rendered so far">
+                <Pencil aria-hidden />
+                Update hours
+              </button>
+            ) : null}
+          </div>
           {currentTab === 'documents' ? (
             <DocumentsPanel record={record} onRecord={setData} onView={setViewing} />
           ) : currentTab === 'hours' ? (
-            <HoursPanel record={record} onRecord={setData} />
+            <HoursPanel record={record} onRecord={setData} editing={editingHours} onEditDone={() => setEditingHours(false)} />
           ) : (
             <RequirementsPanel record={record} onRecord={setData} onView={setViewing} />
           )}
