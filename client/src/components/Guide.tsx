@@ -1,7 +1,8 @@
-import { Award, CircleHelp, ClipboardCheck, Link2, type LucideIcon, Timer, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { Award, CircleHelp, ClipboardCheck, Compass, Link2, ListOrdered, type LucideIcon, Timer, UserPlus } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from '../router.tsx';
 import { Dialog } from './Dialog.tsx';
+import { Tour, type TourDef } from './Tour.tsx';
 
 const GUIDE_KEY = 'apg:guide-dismissed';
 
@@ -21,17 +22,17 @@ const ONBOARD_STEPS: GuideStep[] = [
   {
     icon: Link2,
     title: 'Send their link',
-    text: 'In the intern\'s record, press "Intern link". Copy the ready-made message, or show the QR code. The intern fills in their details and uploads scans from their phone.',
+    text: 'In the intern\'s record, press "Intern link". Copy the ready-made message, or show the QR code. The intern fills in their details and uploads scanned copies from their phone.',
   },
   {
     icon: ClipboardCheck,
     title: 'Tick copies as they come in',
-    text: 'On the Requirements tab, tick the box for each scanned copy and each signed paper you file in the cabinet. The eye shows the stored file.',
+    text: 'On the Requirements tab, tick "Scanned copy" when the file is in and "Physical copy" when the signed original is filed in the HR cabinet. The eye shows the stored file.',
   },
   {
     icon: Timer,
     title: 'Keep the hours up to date',
-    text: 'On the OJT hours tab, press "Update hours" to record the hours rendered so far.',
+    text: 'On the OJT details tab, press "Update hours" to record the hours rendered so far.',
   },
   {
     icon: Award,
@@ -60,11 +61,11 @@ function GuideSteps({ steps }: { steps: GuideStep[] }) {
   );
 }
 
-/** Whether to point a newcomer at Help: until they press Help, "Show the steps" or "Got it" in this browser. */
-function hintWanted(): boolean {
+/** Whether to offer a newcomer the tour: until they start it, open Help, or press "Not now" in this browser. */
+function hintWanted(key: string): boolean {
   try {
     // Earlier versions saved "open", "collapsed" or "1" for the guide card on the Interns page; those still get the hint.
-    const saved = localStorage.getItem(GUIDE_KEY);
+    const saved = localStorage.getItem(key);
     return saved !== 'seen' && saved !== 'hidden';
   } catch {
     return false; // Storage blocked: better no hint than one on every page.
@@ -72,58 +73,117 @@ function hintWanted(): boolean {
 }
 
 /**
- * Help in the header: opens the steps in a dialog. In Onboard, someone new sees a small "New here?" bubble pointing
- * at it, on the Interns page only (where it covers nothing) and not on phones, until they open the steps or press
- * "Got it".
+ * Help in the header (the ?). Where the page has a tour, it opens a small menu: "Take the tour of this page" or "How it
+ * works" (the steps in a dialog). Someone new sees a "New here?" bubble pointing at it on the app's first page (not on
+ * phones), offering the tour, until they start it, open Help or press "Not now".
  */
 export function HelpButton({
   steps = ONBOARD_STEPS,
   description = 'Five steps from a new intern to their certificate.',
   newcomerHint = true,
+  tourFor,
+  storageKey = GUIDE_KEY,
+  appName = 'APG Onboard',
 }: {
   steps?: GuideStep[];
   description?: string;
   newcomerHint?: boolean;
+  /** The tour for the page at this address, if it has one. */
+  tourFor?: (path: string) => TourDef | null;
+  /** Where this browser remembers that the newcomer bubble was answered. */
+  storageKey?: string;
+  appName?: string;
 }) {
   const { path } = useRouter();
   const [open, setOpen] = useState(false);
-  const [hintState, setHint] = useState(hintWanted);
-  const hint = newcomerHint && hintState && path === '/';
+  const [menu, setMenu] = useState(false);
+  const [tour, setTour] = useState<TourDef | null>(null);
+  const [hintState, setHint] = useState(() => hintWanted(storageKey));
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const pageTour = tourFor?.(path) ?? null;
+  const hint = newcomerHint && hintState && path === '/' && !tour && !menu;
+
   const dismiss = () => {
     setHint(false);
     try {
-      localStorage.setItem(GUIDE_KEY, 'seen');
+      localStorage.setItem(storageKey, 'seen');
     } catch {
       // Storage blocked: the hint is gone for this visit.
     }
   };
+  const startTour = () => {
+    dismiss();
+    setMenu(false);
+    setOpen(false);
+    if (pageTour) setTour(pageTour);
+  };
   const showSteps = () => {
     dismiss();
+    setMenu(false);
     setOpen(true);
   };
+  const closeTour = useCallback(() => setTour(null), []);
+
+  // The menu closes with Escape or a click anywhere else.
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(false);
+    };
+    const onDown = (event: MouseEvent) => {
+      if (!anchorRef.current?.contains(event.target as Node)) setMenu(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [menu]);
+
   return (
-    <span className="help-anchor">
+    <span className="help-anchor" ref={anchorRef}>
       <button
         type="button"
         className="header-icon header-help"
-        onClick={showSteps}
-        aria-label="Help: how it works"
-        title="Help: how it works"
+        onClick={() => (pageTour ? setMenu(!menu) : showSteps())}
+        aria-label={pageTour ? 'Help: tour of this page, or how it works' : 'Help: how it works'}
+        title={pageTour ? 'Help: tour of this page, or how it works' : 'Help: how it works'}
+        aria-haspopup={pageTour ? 'menu' : undefined}
+        aria-expanded={pageTour ? menu : undefined}
         aria-describedby={hint ? 'help-hint' : undefined}
       >
         <CircleHelp aria-hidden />
       </button>
-      {hint ? (
+      {menu && pageTour ? (
+        <div className="more-menu-list help-menu" role="menu" aria-label="Help">
+          <button type="button" role="menuitem" className="more-menu-item" onClick={startTour}>
+            <Compass aria-hidden />
+            <span>
+              Take the tour of this page
+              <span className="more-menu-hint">A few short steps; skip whenever you like</span>
+            </span>
+          </button>
+          <button type="button" role="menuitem" className="more-menu-item" onClick={showSteps}>
+            <ListOrdered aria-hidden />
+            <span>
+              How it works
+              <span className="more-menu-hint">{description}</span>
+            </span>
+          </button>
+        </div>
+      ) : null}
+      {hint && pageTour ? (
         <span className="help-hint" id="help-hint" role="note">
           <span>
-            <strong>New here?</strong> Five steps take an intern from day one to their certificate.
+            <strong>New here?</strong> A one-minute tour shows what each part of {appName} is for.
           </span>
           <span className="help-hint-actions">
             <button type="button" className="btn btn-text btn-small" onClick={dismiss}>
-              Got it
+              Not now
             </button>
-            <button type="button" className="btn btn-primary btn-small" onClick={showSteps}>
-              Show the steps
+            <button type="button" className="btn btn-primary btn-small" onClick={startTour}>
+              Start the tour
             </button>
           </span>
         </span>
@@ -134,9 +194,17 @@ export function HelpButton({
           description={description}
           onClose={() => setOpen(false)}
           footer={
-            <button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>
-              Close
-            </button>
+            <>
+              {pageTour ? (
+                <button type="button" className="btn btn-outline" onClick={startTour}>
+                  <Compass aria-hidden />
+                  Take the tour of this page
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>
+                Close
+              </button>
+            </>
           }
         >
           <GuideSteps steps={steps} />
@@ -146,6 +214,7 @@ export function HelpButton({
           </p>
         </Dialog>
       ) : null}
+      {tour ? <Tour tour={tour} onClose={closeTour} /> : null}
     </span>
   );
 }

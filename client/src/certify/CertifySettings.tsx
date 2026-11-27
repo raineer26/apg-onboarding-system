@@ -5,7 +5,7 @@ import { ApiError, api, errorMessage } from '../api.ts';
 import { appUrl } from '../apps.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { BackupPanel } from '../pages/BackupPanel.tsx';
-import { LargerTextSetting, LoadFailed, Shell, useLoad } from '../components/ui.tsx';
+import { backFromSettings, LargerTextSetting, LoadFailed, Shell, useLoad } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -182,7 +182,7 @@ export function CertifySettingsPage() {
 
   return (
     <Shell
-      back={{ fallback: '/', label: 'Back to Certificates' }}
+      back={backFromSettings('/', 'Back to Certificates')}
       title="Settings"
       toolbar={
         dirty ? (

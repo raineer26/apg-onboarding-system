@@ -4,6 +4,9 @@ import {
   EMPTY_PROFILE,
   normalizeEmployeeId,
   REQUIREMENTS,
+  formatWorkDays,
+  parseWorkDays,
+  requirementDone,
   certificateTexts,
   certificateValues,
   checkInternDetails,
@@ -29,6 +32,7 @@ import {
   type SignatureStyle,
   ordinal,
   requirementStatus,
+  scansNeededFor,
   resolveTemplateText,
   unresolvedPlaceholders,
   wrapLines,
@@ -44,6 +48,19 @@ describe('requirement status', () => {
     expect(requirementStatus(medical, { submitted: true, hasFile: false, originalReceived: false })).toBe('needs_scan');
     expect(requirementStatus(medical, { submitted: true, hasFile: true, originalReceived: false })).toBe('needs_original');
     expect(requirementStatus(medical, { submitted: true, hasFile: true, originalReceived: true })).toBe('complete');
+  });
+
+  it('asks batches before scanned copies started for the physical copy alone', () => {
+    expect(scansNeededFor(9, 10)).toBe(false);
+    expect(scansNeededFor(10, 10)).toBe(true);
+    expect(scansNeededFor(11, 10)).toBe(true);
+    expect(scansNeededFor(null, 10)).toBe(true);
+    expect(scansNeededFor(3, null)).toBe(true);
+    const paperOnly = { submitted: false, hasFile: false, scanNeeded: false };
+    expect(requirementStatus(medical, { ...paperOnly, originalReceived: true })).toBe('complete');
+    expect(requirementStatus(medical, { ...paperOnly, originalReceived: false })).toBe('missing');
+    expect(requirementStatus(medical, { submitted: true, hasFile: true, originalReceived: false, scanNeeded: false })).toBe('needs_original');
+    expect(requirementStatus(medical, { ...paperOnly, originalReceived: false, notNeeded: true })).toBe('not_needed');
   });
 
   it('needs a printed copy of the CV in the paper file too', () => {
@@ -286,6 +303,8 @@ describe('reminder message', () => {
     file: submitted ? { id: 1, name: 'x.pdf', size: 1, mimeType: 'application/pdf', uploadedAt: '', uploadedBy: '' } as never : null,
     status: 'missing',
     later: false,
+    receivedOn: null,
+    notNeeded: false,
   });
 
   it('lists only what is still missing, copy by copy', () => {
@@ -398,5 +417,52 @@ describe("an intern's details on their link page", () => {
   it('reads Philippine mobile numbers typed any common way', () => {
     for (const typed of ['09171234567', '0917-123-4567', '+63 917 123 4567', '639171234567', '917 123 4567']) expect(normalizeMobile(typed)).toBe('0917 123 4567');
     for (const typed of ['0817 123 4567', '12345', '0917 123 456', 'phone']) expect(normalizeMobile(typed)).toBeNull();
+  });
+});
+
+describe('batches, work days and outcomes', () => {
+  it('reads the work days the HR sheet writes', () => {
+    expect(parseWorkDays('Mon-Fri')).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(parseWorkDays('Mon- Friday')).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(parseWorkDays('Tues-Saturday')).toEqual(['tue', 'wed', 'thu', 'fri', 'sat']);
+    // A run that goes past Sunday.
+    expect(parseWorkDays('Sat-Wednesday')).toEqual(['mon', 'tue', 'wed', 'sat', 'sun']);
+    expect(parseWorkDays('Sunday-Thursday')).toEqual(['mon', 'tue', 'wed', 'thu', 'sun']);
+    expect(parseWorkDays('Monday, Wednesday')).toEqual(['mon', 'wed']);
+    expect(parseWorkDays('flexible')).toBeNull();
+  });
+
+  it('writes work days short', () => {
+    expect(formatWorkDays(['mon', 'tue', 'wed', 'thu', 'fri'])).toBe('Mon–Fri');
+    expect(formatWorkDays(['mon', 'tue', 'wed', 'sat', 'sun'])).toBe('Sat–Wed');
+    expect(formatWorkDays(['mon', 'wed', 'fri'])).toBe('Mon, Wed, Fri');
+    expect(formatWorkDays(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).toBe('Every day');
+  });
+
+  it('counts only the intern\'s own work days for the pace and the estimate', () => {
+    // 2026-11-21 is a Saturday. Sat–Wed has 5 days in the week of 2026-11-21 to 2026-11-27.
+    expect(weekdaysBetween('2026-11-21', '2026-11-27', ['mon', 'tue', 'wed', 'sat', 'sun'])).toBe(5);
+    expect(weekdaysBetween('2026-11-21', '2026-11-27')).toBe(5);
+    expect(weekdaysBetween('2026-11-21', '2026-11-22', ['sat', 'sun'])).toBe(2);
+    // 16 hours left at 8 a day from a Saturday: Mon–Fri ends on Tuesday, Sat–Wed on Sunday.
+    const base = { completedHours: 0, requiredHours: 16, startDate: '2026-11-21', endDate: null };
+    expect(hoursProgress(base, '2026-11-21').projectedEnd).toBe('2026-11-24');
+    expect(hoursProgress({ ...base, workDays: ['mon', 'tue', 'wed', 'sat', 'sun'] }, '2026-11-21').projectedEnd).toBe('2026-11-22');
+  });
+
+  it('shows the outcome HR set instead of the worked-out status', () => {
+    const base = { startDate: '2026-06-01', endDate: '2026-09-30', requiredHours: 300, completedHours: 120 };
+    expect(internshipStatus(base, '2026-07-01')).toBe('ongoing');
+    expect(internshipStatus({ ...base, outcome: 'terminated' }, '2026-07-01')).toBe('terminated');
+    expect(internshipStatus({ ...base, outcome: 'incomplete' }, '2026-10-01')).toBe('incomplete');
+    expect(internshipStatus({ ...base, outcome: 'completed' }, '2026-10-01')).toBe('completed');
+    expect(EMPTY_PROFILE.workDays).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
+  });
+
+  it('counts a requirement HR marked as not needed as done', () => {
+    const medical = REQUIREMENTS.find((item) => item.key === 'medical_certificate')!;
+    expect(requirementStatus(medical, { submitted: false, hasFile: false, originalReceived: false, notNeeded: true })).toBe('not_needed');
+    expect(requirementDone('not_needed')).toBe(true);
+    expect(requirementDone('needs_scan')).toBe(false);
   });
 });

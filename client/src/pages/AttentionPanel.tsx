@@ -1,17 +1,18 @@
-import { Award, CalendarClock, ChevronDown, CircleCheck, FileWarning, Hourglass, Link2, ScanLine } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { Award, CalendarClock, CircleCheck, FileWarning, Hourglass, Link2, ScanLine } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AttentionItem, AttentionKey } from '@apg/shared';
 import { api } from '../api.ts';
 import { useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
+import './attention.css';
 
 interface Line {
   icon: ReactNode;
-  /** The full sentence, shown with the names. */
+  /** The full sentence, at the top of the card. */
   title: (count: number) => string;
-  /** A few words for the one-line strip. */
+  /** A few words for the strip. */
   short: (count: number) => string;
-  /** The button on the full line; lines without one only open the names. */
+  /** What pressing the count does; lines without one only show their card. */
   action?: string;
 }
 
@@ -20,19 +21,19 @@ const LINES: Record<AttentionKey, Line> = {
     icon: <Award aria-hidden />,
     title: (n) => `${n} finished ${n === 1 ? 'intern has' : 'interns have'} no certificate yet`,
     short: (n) => (n === 1 ? 'needs a certificate' : 'need certificates'),
-    action: 'Open in Certify',
+    action: 'Press to open APG Certify',
   },
   physical: {
     icon: <FileWarning aria-hidden />,
-    title: (n) => `${n} ${n === 1 ? 'intern owes' : 'interns owe'} paper copies`,
-    short: (n) => (n === 1 ? 'owes paper copies' : 'owe paper copies'),
-    action: 'Show them',
+    title: (n) => `${n} ${n === 1 ? 'intern owes' : 'interns owe'} physical copies`,
+    short: (n) => (n === 1 ? 'owes physical copies' : 'owe physical copies'),
+    action: 'Press to list them',
   },
   scan: {
     icon: <ScanLine aria-hidden />,
     title: (n) => `${n} ${n === 1 ? 'intern is' : 'interns are'} missing scanned copies`,
-    short: () => 'missing scans',
-    action: 'Show them',
+    short: () => 'missing scanned copies',
+    action: 'Press to list them',
   },
   links: {
     icon: <Link2 aria-hidden />,
@@ -43,30 +44,24 @@ const LINES: Record<AttentionKey, Line> = {
     icon: <Hourglass aria-hidden />,
     title: (n) => `${n} ${n === 1 ? 'intern is' : 'interns are'} behind on hours`,
     short: () => 'behind on hours',
-    action: 'Show them',
+    action: 'Press to list them',
   },
   ending: {
     icon: <CalendarClock aria-hidden />,
     title: (n) => `${n} ${n === 1 ? 'internship ends' : 'internships end'} within 30 days`,
     short: () => 'ending soon',
-    action: 'Show them',
+    action: 'Press to list them',
   },
 };
 
-const OPEN_KEY = 'apg:attention-open';
-
-function readOpen(): boolean {
-  try {
-    return window.localStorage.getItem(OPEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+/** Names on a card; the rest are one press away in the list. */
+const PEEK_NAMES = 5;
 
 /**
- * "Needs attention": one line of counts above the intern list. Each count filters the list (or opens Certificates);
- * "Show names" opens the full lines with names, and stays open or closed as HR left it.
- * `version` changes when the list changes, so the counts refresh with it. `active` is the count whose filter is on.
+ * "Needs attention" above the intern list: how many interns need something, and one count per kind, all shown (they
+ * wrap onto a second line only on a narrow screen). Pressing a count lists those interns (or opens Certify); hovering
+ * or focusing it shows a small card with who they are and why. `version` changes when the list changes, so the counts
+ * refresh with it. `active` is the count whose filter is on.
  */
 export function AttentionPanel({
   version,
@@ -78,18 +73,28 @@ export function AttentionPanel({
   onAction: (key: AttentionKey) => void;
 }) {
   const { result } = useLoad((signal) => api<AttentionItem[]>('/attention', { signal }), [version], 'attention');
-  const [open, setOpenState] = useState(readOpen);
-  const setOpen = (next: boolean) => {
-    setOpenState(next);
-    try {
-      window.localStorage.setItem(OPEN_KEY, next ? '1' : '0');
-    } catch {
-      // Storage can be blocked; it still opens for this visit.
-    }
-  };
+  const [peek, setPeek] = useState<{ key: AttentionKey; left: number } | null>(null);
+  const wrapRef = useRef<HTMLElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const items = result.state === 'ready' ? result.data : null;
 
-  if (result.state !== 'ready') return null;
-  const items = result.data;
+  // A pinned card closes with Escape or a click anywhere else.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPeek(null);
+    };
+    const onDown = (event: MouseEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) setPeek(null);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, []);
+
+  if (!items) return null;
   if (!items.length) {
     return (
       <div className="attention-clear">
@@ -98,12 +103,39 @@ export function AttentionPanel({
       </div>
     );
   }
+  const people = new Set(items.flatMap((item) => item.interns.map((intern) => intern.id))).size;
 
+  const show = (key: AttentionKey, anchor: HTMLElement) => {
+    window.clearTimeout(closeTimer.current);
+    const section = wrapRef.current?.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    if (!section) return;
+    // Under the count, kept inside the strip's width.
+    const left = Math.max(0, Math.min(rect.left - section.left, section.width - 360));
+    setPeek({ key, left });
+  };
+  const hideSoon = () => {
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setPeek(null), 160);
+  };
+  const press = (key: AttentionKey, anchor: HTMLElement) => {
+    if (LINES[key].action) {
+      setPeek(null);
+      onAction(key);
+    } else show(key, anchor);
+  };
+
+  const peekItem = peek ? items.find((item) => item.key === peek.key) : undefined;
   return (
-    <section className={`attention${open ? ' is-open' : ''}`} aria-labelledby="attention-heading">
+    <section className="attention" ref={wrapRef} aria-labelledby="attention-heading">
       <div className="attention-bar">
         <h2 id="attention-heading" className="attention-heading">
+          <span className="attention-dot" aria-hidden />
           Needs attention
+          <span className="attention-total tabular" title={`${people} ${people === 1 ? 'intern needs' : 'interns need'} something from HR`}>
+            {people}
+            <span className="visually-hidden"> {people === 1 ? 'intern' : 'interns'}</span>
+          </span>
         </h2>
         <ul className="attention-chips">
           {items.map((item) => {
@@ -114,11 +146,13 @@ export function AttentionPanel({
                 <button
                   type="button"
                   className={`attention-chip is-${item.tone}`}
-                  title={`${line.title(item.count)}. ${
-                    item.key === 'certificate' ? 'Opens APG Certify.' : filters ? (active === item.key ? 'Press again to show everyone.' : 'Shows them in the list.') : 'Shows their names.'
-                  }`}
                   aria-pressed={filters ? active === item.key : undefined}
-                  onClick={() => (line.action ? onAction(item.key) : setOpen(true))}
+                  aria-describedby={peek?.key === item.key ? 'attention-peek' : undefined}
+                  onClick={(event) => press(item.key, event.currentTarget)}
+                  onMouseEnter={(event) => show(item.key, event.currentTarget)}
+                  onMouseLeave={hideSoon}
+                  onFocus={(event) => show(item.key, event.currentTarget)}
+                  onBlur={hideSoon}
                 >
                   {line.icon}
                   <strong className="tabular">{item.count}</strong>
@@ -128,44 +162,35 @@ export function AttentionPanel({
             );
           })}
         </ul>
-        <button type="button" className="btn btn-text btn-small attention-toggle" aria-expanded={open} aria-controls="attention-lines" onClick={() => setOpen(!open)}>
-          {open ? 'Hide names' : 'Show names'}
-          <ChevronDown aria-hidden />
-        </button>
       </div>
 
-      {open ? (
-        <ul className="attention-list" id="attention-lines">
-          {items.map((item) => {
-            const line = LINES[item.key];
-            const shown = item.interns.slice(0, 3);
-            return (
-              <li key={item.key} className={`attention-item is-${item.tone}`}>
-                <span className="attention-icon">{line.icon}</span>
-                <span className="attention-text">
-                  <strong>{line.title(item.count)}</strong>
-                  <span className="attention-names">
-                    {shown.map((intern, index) => (
-                      <span key={intern.id}>
-                        {index ? ' · ' : ''}
-                        <Link to={`/interns/${intern.id}`} title={intern.note}>
-                          {intern.name}
-                        </Link>
-                        <span className="attention-note"> ({intern.note})</span>
-                      </span>
-                    ))}
-                    {item.count > shown.length ? <span> and {item.count - shown.length} more</span> : null}
-                  </span>
+      {peek && peekItem ? (
+        <div
+          className="attention-peek"
+          id="attention-peek"
+          role="tooltip"
+          style={{ left: peek.left }}
+          onMouseEnter={() => window.clearTimeout(closeTimer.current)}
+          onMouseLeave={hideSoon}
+        >
+          <p className="attention-peek-title">{LINES[peekItem.key].title(peekItem.count)}</p>
+          <ul>
+            {peekItem.interns.slice(0, PEEK_NAMES).map((intern) => (
+              <li key={intern.id}>
+                <Link to={`/interns/${intern.id}`} onClick={() => setPeek(null)}>
+                  {intern.name}
+                </Link>
+                <span className="attention-peek-note" title={intern.note}>
+                  {intern.note}
                 </span>
-                {line.action ? (
-                  <button type="button" className="btn btn-outline btn-small" onClick={() => onAction(item.key)}>
-                    {active === item.key ? 'Show everyone' : line.action}
-                  </button>
-                ) : null}
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+          <p className="attention-peek-foot">
+            {peekItem.count > PEEK_NAMES ? `and ${peekItem.count - PEEK_NAMES} more. ` : ''}
+            {LINES[peekItem.key].action ?? 'Open a name to see their record.'}
+          </p>
+        </div>
       ) : null}
     </section>
   );

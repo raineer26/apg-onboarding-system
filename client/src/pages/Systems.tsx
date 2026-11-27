@@ -11,9 +11,9 @@ const SYSTEMS: { key: AppKey; name: string; text: string; points: [LucideIcon, s
     name: 'APG Onboard',
     text: 'Onboarding records for every intern.',
     points: [
-      [ClipboardCheck, 'Requirements, scanned and on paper'],
+      [ClipboardCheck, 'Requirements: scanned and physical copies'],
       [IdCard, 'OJT hours and APG IDs'],
-      [Link2, 'Intern links and the school directory'],
+      [Link2, 'Private intern links with a QR code'],
     ],
   },
   {

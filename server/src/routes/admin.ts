@@ -61,6 +61,15 @@ export function adminRoutes(ctx: AppContext): Router {
         changes[key] = value;
       }
       if ('companyName' in changes && !changes.companyName) throw badRequest('Enter the company name.', 'companyName');
+      // The first batch asked for scanned copies; empty asks every batch.
+      if ('scansFromBatch' in body) {
+        const raw = body.scansFromBatch;
+        const number = raw === null || raw === '' ? null : Number(raw);
+        if (number !== null && (!Number.isInteger(number) || number < 1 || number > 9999)) {
+          throw badRequest('Enter a batch number, or leave it empty to ask every batch for scanned copies.', 'scansFromBatch');
+        }
+        changes.scansFromBatch = number;
+      }
       saveSettings(db, changes);
       logActivity(db, null, currentUser(req).name, 'Changed the settings');
       res.json({ settings: getSettings(db) });

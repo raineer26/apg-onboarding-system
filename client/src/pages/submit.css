@@ -1,0 +1,255 @@
+/* The intern's link page (Submit.tsx): the page an intern opens from the private link HR sends, usually on a phone.
+   One centred column: the greeting and how long the link works, the three steps as dots on a line, then the step
+   itself with its buttons in a bar that stays at the bottom of the screen. Phones first: the step sits straight on
+   the page, one field to a row; from 640px it sits in a glass card with two fields to a row. Sizes are true to the
+   rem here (the HR pages run about 10% smaller), and anything to tap is at least 44px tall on a phone. Rules for
+   shared parts (fields, buttons, notices) start with .submit-shell so they win over styles.css, which loads later. */
+
+.submit-shell {
+  --fs-12: .75rem;
+  --fs-14: .875rem;
+  --fs-16: 1rem;
+  --fs-20: 1.25rem;
+  --fs-28: 1.75rem;
+  /* Space beside the column, and the card's inner padding (none on phones, where there is no card). */
+  --submit-gutter: 16px;
+  --submit-pad: 0px;
+  --submit-card: linear-gradient(180deg, rgba(36, 33, 25, .5), rgba(15, 14, 11, .5));
+  --submit-edge: rgba(198, 162, 84, .2);
+  --submit-line: rgba(198, 162, 84, .12);
+  --submit-radius: 12px;
+  width: min(760px, calc(100% - 2 * var(--submit-gutter)));
+  margin: 0 auto;
+  padding-bottom: 40px;
+  font-size: .9375rem;
+  line-height: 1.5;
+}
+@media (min-width: 640px) {
+  .submit-shell { --submit-gutter: 24px; --submit-pad: 28px; padding-bottom: 56px; }
+}
+
+/* --- Header and greeting --------------------------------------------------------------------------------------- */
+.submit-header { display: flex; align-items: center; min-height: 64px; padding: 12px 0; border-bottom: 1px solid transparent; border-image: linear-gradient(90deg, rgba(198, 162, 84, .55), rgba(198, 162, 84, .14) 70%, transparent) 1; }
+.submit-shell .submit-header .brand { margin-bottom: 0; }
+
+.submit-hero { margin: 28px 0 28px; animation: fade-up 520ms var(--ease-soft) backwards; }
+.submit-hero h1 { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: .01em; overflow-wrap: anywhere; }
+.submit-hero-text { margin-top: 8px; color: var(--muted); font-size: .9375rem; line-height: 1.6; }
+/* How long the link works, as a chip, and the note not to share it. */
+.submit-expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
+.submit-expiry-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 14px 6px 11px; color: var(--muted); background: rgba(198, 162, 84, .08); border: 1px solid rgba(198, 162, 84, .32); border-radius: 999px; font-size: .8125rem; line-height: 1.35; }
+.submit-expiry-chip svg { flex: none; width: 16px; height: 16px; color: var(--gold-bright); }
+.submit-expiry-chip strong { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.submit-expiry-note { display: inline-flex; align-items: center; gap: 6px; color: var(--quiet); font-size: .8125rem; }
+.submit-expiry-note svg { flex: none; width: 14px; height: 14px; }
+@media (min-width: 640px) {
+  .submit-hero { margin: 36px 0 32px; }
+  .submit-hero h1 { font-size: 1.75rem; }
+}
+.submit-loading { margin-top: 56px; color: var(--muted); text-align: center; animation: pulse 1.6s ease-in-out infinite; }
+
+/* --- The three steps: numbered dots on a line, the current one lit gold, a done one ticked green ---------------- */
+.submit-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 20px; padding: 0; list-style: none; }
+.submit-steps li { position: relative; display: flex; min-width: 0; }
+/* The line from the dot before: dots are 32px, 6px below the button's top, with 8px clear on each side. */
+.submit-steps li + li::before { content: ''; position: absolute; top: 21px; left: calc(-50% + 24px); right: calc(50% + 24px); height: 2px; background: rgba(198, 162, 84, .2); border-radius: 2px; }
+.submit-steps li.is-done + li::before { background: linear-gradient(90deg, rgba(152, 210, 168, .55), rgba(198, 162, 84, .55)); }
+.submit-steps button { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 1px; min-width: 0; min-height: 44px; padding: 6px 4px 8px; color: var(--muted); background: none; border: 0; border-radius: var(--submit-radius); text-align: center; transition: background-color 160ms ease-out; }
+.submit-steps button:hover { background: rgba(198, 162, 84, .06); }
+.submit-steps-dot { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 7px; color: var(--gold-bright); background: #0e0d0a; border: 1.5px solid rgba(198, 162, 84, .45); border-radius: 50%; font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums; transition: background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out; }
+.submit-steps-dot svg { width: 16px; height: 16px; stroke-width: 3; }
+.submit-steps .is-done .submit-steps-dot { color: var(--success); background: #0f140f; border-color: rgba(152, 210, 168, .7); }
+.submit-steps .is-current .submit-steps-dot { color: #11100c; background: linear-gradient(180deg, #e1c477, #c6a254 60%, #b08d46); border-color: transparent; box-shadow: 0 0 0 4px rgba(198, 162, 84, .16), 0 4px 14px rgba(198, 162, 84, .22); }
+.submit-steps-label { max-width: 100%; overflow: hidden; color: var(--muted); font-size: .8125rem; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.submit-steps .is-current .submit-steps-label { color: var(--ink); }
+.submit-steps-sub { color: var(--quiet); font-size: .75rem; line-height: 1.35; }
+.submit-steps .is-done .submit-steps-sub { color: var(--success); }
+.submit-steps .is-current .submit-steps-sub { color: var(--gold-bright); }
+.submit-steps-short { display: none; }
+@media (max-width: 479px) {
+  .submit-steps-long { display: none; }
+  .submit-steps-short { display: inline; }
+}
+.submit-shell .submit-banner { margin-bottom: 16px; }
+
+/* --- The step: straight on the page on a phone, a glass card from 640px ---------------------------------------- */
+.submit-shell .submit-panel { padding: 0; background: none; border: 0; border-radius: var(--radius-lg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (min-width: 640px) {
+  .submit-shell .submit-panel { padding: 28px var(--submit-pad) var(--submit-pad); background: var(--glass); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+}
+.submit-panel-head h2 { font-family: 'Orbitron', sans-serif; font-size: 1.125rem; font-weight: 600; line-height: 1.3; letter-spacing: .02em; }
+.submit-intro { margin-top: 6px; color: var(--muted); font-size: .9375rem; line-height: 1.6; }
+.submit-intro strong { color: var(--ink); font-weight: 600; }
+@media (min-width: 640px) { .submit-panel-head h2 { font-size: 1.25rem; } }
+.submit-step { display: grid; gap: 24px; margin-top: 20px; }
+.submit-step-note { margin-bottom: -4px; color: var(--quiet); font-size: .8125rem; line-height: 1.5; }
+.submit-hint { color: var(--quiet); font-size: .8125rem; line-height: 1.55; }
+.submit-shell .notice { padding: 12px 14px; border-radius: 10px; font-size: .8125rem; line-height: 1.5; }
+.submit-shell .notice svg { width: 16px; height: 16px; margin-top: 1px; }
+
+/* --- Step 1: fields in small titled groups; one to a row on a phone, two from 640px ---------------------------- */
+.submit-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.submit-group legend { float: left; display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 14px; padding: 0; color: var(--gold); font-size: .75rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.submit-group legend::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(198, 162, 84, .3), transparent); }
+.submit-group legend + * { clear: both; }
+.submit-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+/* Quarters of the row: names and contacts two to a row, the address across, Suffix and Gender a quarter each. */
+@media (min-width: 640px) {
+  .submit-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 16px; }
+  .submit-field.s-1 { grid-column: span 1; }
+  .submit-field.s-2 { grid-column: span 2; }
+  .submit-field.s-4 { grid-column: 1 / -1; }
+}
+.submit-shell .submit-field { gap: 6px; }
+.submit-shell .submit-field > label { color: var(--ink); font-size: .8125rem; font-weight: 600; line-height: 1.4; }
+.submit-shell .submit-field .optional { color: var(--quiet); font-weight: 500; }
+/* 16px text so a phone does not zoom in on the box; 48px tall to tap, 44px with a mouse. */
+.submit-shell .submit-field :is(.input, .select) { height: 48px; padding: 0 14px; background-color: rgba(0, 0, 0, .32); border-radius: 10px; font-size: 1rem; scroll-margin: 96px 0 120px; }
+.submit-shell .submit-field .select { padding-right: 38px; background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; }
+.submit-shell .submit-field :is(.input, .select)[aria-invalid="true"] { background-color: rgba(239, 170, 146, .05); }
+/* Examples in empty boxes read as examples, not as answers already given. */
+.submit-shell .submit-field .input::placeholder { color: #85827a; }
+.submit-shell .field-error { font-size: .8125rem; line-height: 1.45; }
+@media (min-width: 640px) {
+  .submit-shell .submit-field :is(.input, .select) { height: 44px; }
+}
+
+/* --- The bar with the step's buttons: it stays at the bottom of the screen until the end of the step ------------ */
+.submit-actions { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 0 calc(-1 * var(--submit-gutter)); padding: 12px var(--submit-gutter) calc(12px + env(safe-area-inset-bottom)); background: rgba(11, 10, 8, .88); border-top: 1px solid rgba(198, 162, 84, .22); box-shadow: 0 -12px 28px rgba(0, 0, 0, .4); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
+@media (min-width: 640px) {
+  .submit-actions { margin: 4px calc(-1 * var(--submit-pad)) calc(-1 * var(--submit-pad)); padding: 14px var(--submit-pad) calc(14px + env(safe-area-inset-bottom)); background: rgba(16, 15, 11, .86); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+}
+.submit-shell .submit-actions .btn { height: 44px; padding: 0 18px; border-radius: 10px; font-size: .875rem; }
+.submit-shell .submit-actions .btn svg { width: 16px; height: 16px; }
+.submit-actions-back { margin-right: auto; }
+.submit-actions-note { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; color: var(--muted); font-size: .8125rem; line-height: 1.3; }
+.submit-actions-note::before { content: ''; flex: none; width: 8px; height: 8px; background: var(--quiet); border-radius: 50%; }
+.submit-actions-note.is-todo { color: var(--amber); }
+.submit-actions-note.is-todo::before { background: var(--amber); box-shadow: 0 0 0 3px rgba(233, 176, 76, .14); }
+.submit-actions-note.is-pending { color: var(--gold-bright); }
+.submit-actions-note.is-pending::before { background: var(--gold-bright); box-shadow: 0 0 0 3px rgba(225, 196, 119, .16); }
+.submit-actions-note.is-done { color: var(--success); }
+.submit-actions-note.is-done::before { background: var(--success); box-shadow: 0 0 0 3px rgba(152, 210, 168, .14); }
+/* Back, the count and the main button: the count sits beside the main button, Back on its own on the left. */
+.submit-actions-back + .submit-actions-note { margin-right: 0; }
+@media (max-width: 639px) {
+  .submit-shell:has(.submit-actions) { padding-bottom: 0; }
+  .submit-actions-main { flex: 1 1 auto; }
+}
+/* A narrow phone has no room for the count next to Back; the steps above show it. */
+@media (max-width: 479px) { .submit-actions-note.is-count { display: none; } }
+/* Short notes stay clear of the bar. */
+body:has(.submit-actions) .toast-region { bottom: calc(92px + env(safe-area-inset-bottom)); }
+
+/* --- Step 2: one card per requirement; green once it is with HR, amber when it will come later ----------------- */
+.submit-reqs { display: grid; gap: 12px; }
+.submit-req { display: grid; gap: 14px; min-width: 0; padding: 16px; background: var(--submit-card); border: 1px solid rgba(198, 162, 84, .2); border-radius: var(--submit-radius); transition: border-color 300ms ease-out, background-color 300ms ease-out; }
+.submit-req.is-sent { border-color: rgba(152, 210, 168, .4); }
+.submit-req.is-later { border-color: rgba(233, 176, 76, .4); }
+.submit-req.is-fresh { background: linear-gradient(180deg, rgba(152, 210, 168, .08), rgba(152, 210, 168, .03)); }
+.submit-req-head { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.submit-req-icon { display: grid; place-items: center; width: 36px; height: 36px; color: var(--gold-bright); background: rgba(198, 162, 84, .08); border: 1px solid rgba(198, 162, 84, .3); border-radius: 50%; transition: background-color 300ms ease-out, border-color 300ms ease-out, color 300ms ease-out; }
+.submit-req-icon svg { width: 17px; height: 17px; }
+.submit-req.is-sent .submit-req-icon { color: #0f1a12; background: var(--success); border-color: var(--success); }
+.submit-req.is-sent .submit-req-icon svg { stroke-width: 3; }
+.submit-req.is-later .submit-req-icon { color: var(--amber); background: rgba(233, 176, 76, .1); border-color: rgba(233, 176, 76, .45); }
+.submit-req h3 { min-width: 0; font-size: .9375rem; font-weight: 600; line-height: 1.35; }
+.submit-req-body { display: grid; gap: 12px; min-width: 0; }
+@media (min-width: 480px) { .submit-req-body { padding-left: 48px; } }
+@media (max-width: 479px) {
+  .submit-req-head { grid-template-columns: 36px minmax(0, 1fr); align-items: start; }
+  .submit-req-icon { grid-row: span 2; }
+  .submit-req h3 { padding-top: 1px; }
+  .submit-req-head .submit-pill { justify-self: start; }
+}
+/* Where each one stands, in words with a dot: Not sent yet, Saving…, Sent to HR, Will send later. */
+.submit-pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; color: var(--muted); background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .1); border-radius: 999px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.submit-pill::before { content: ''; flex: none; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; }
+.submit-pill.is-sent { color: var(--success); background: rgba(152, 210, 168, .1); border-color: rgba(152, 210, 168, .35); }
+.submit-pill.is-later { color: var(--amber); background: rgba(233, 176, 76, .1); border-color: rgba(233, 176, 76, .35); }
+.submit-pill.is-busy { color: var(--gold-bright); background: rgba(198, 162, 84, .1); border-color: rgba(198, 162, 84, .4); }
+.submit-pill:is(.is-sent, .is-later, .is-busy)::before { background: currentColor; }
+.submit-pill.is-busy::before { animation: pulse 1s ease-in-out infinite; }
+/* The file HR has: its name and when it arrived. */
+.submit-req-file { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; color: var(--muted); background: rgba(152, 210, 168, .05); border: 1px solid rgba(152, 210, 168, .18); border-radius: 10px; font-size: .8125rem; line-height: 1.45; }
+.submit-req-file svg { flex: none; width: 18px; height: 18px; color: var(--success); }
+.submit-req-file > span { display: grid; min-width: 0; }
+.submit-req-file strong { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.submit-req-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.submit-shell .submit-req-actions .btn { height: 40px; padding: 0 14px; border-radius: 10px; font-size: .8125rem; }
+.submit-shell .submit-req-actions .btn svg { width: 16px; height: 16px; }
+.submit-shell .submit-req-variant .select { width: auto; min-width: 180px; height: 40px; border-radius: 10px; font-size: .875rem; }
+.submit-shell .submit-later { display: flex; width: fit-content; max-width: 100%; min-height: 32px; gap: 10px; color: var(--muted); font-size: .8125rem; font-weight: 500; line-height: 1.4; white-space: normal; }
+.submit-shell .submit-later input { width: 20px; height: 20px; }
+.submit-shell .submit-later:has(input:checked) { color: var(--amber); }
+@media (max-width: 639px) {
+  .submit-shell .submit-req-actions .btn { flex: 1 1 0; height: 44px; padding: 0 10px; }
+  .submit-req-variant { flex: 1 1 100%; }
+  .submit-shell .submit-req-variant .select { width: 100%; height: 44px; }
+  .submit-shell .submit-later { min-height: 44px; }
+}
+/* Photos of a paper document, one per page, before they go as one PDF. */
+.submit-photos { display: grid; gap: 12px; padding: 12px 14px 14px; background: rgba(198, 162, 84, .06); border: 1px solid rgba(198, 162, 84, .32); border-radius: 10px; }
+.submit-photo-thumbs { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 6px 0 0; list-style: none; }
+.submit-photo-thumbs li { position: relative; display: grid; justify-items: center; gap: 4px; color: var(--quiet); font-size: .75rem; }
+.submit-photo-thumbs img { width: 72px; height: 96px; object-fit: cover; border: 1px solid rgba(198, 162, 84, .35); border-radius: 6px; }
+.submit-photo-remove { position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: #11100c; background: var(--gold-bright); border: 2px solid #11100c; border-radius: 50%; font-size: 16px; font-weight: 700; line-height: 1; }
+/* A 44px target around the small round button. */
+.submit-photo-remove::after { content: ''; position: absolute; inset: -9px; }
+.submit-photo-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.submit-shell .submit-photo-actions .btn { height: 44px; padding: 0 16px; border-radius: 10px; font-size: .875rem; }
+@media (max-width: 479px) { .submit-photo-actions .btn-primary { flex: 1 1 auto; } }
+
+/* --- Step 3: what HR will get, in two cards, then the confirmation box ----------------------------------------- */
+.submit-review { min-width: 0; padding: 8px 16px 8px; background: var(--submit-card); border: 1px solid var(--submit-edge); border-radius: var(--submit-radius); }
+@media (min-width: 640px) { .submit-review { padding: 12px 20px 10px; } }
+.submit-review-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.submit-review-head h3 { color: var(--gold); font-size: .75rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.submit-shell .submit-review-head .btn { height: 36px; margin-right: -8px; padding: 0 10px; font-size: .8125rem; }
+@media (max-width: 639px) { .submit-shell .submit-review-head .btn { height: 44px; } }
+.submit-review-list { display: grid; margin: 0; }
+.submit-review-list > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; border-top: 1px solid var(--submit-line); }
+.submit-review-list > div:first-child { border-top: 0; }
+.submit-review-list dt { color: var(--quiet); font-size: .8125rem; line-height: 1.4; }
+.submit-review-list dd { margin: 0; color: var(--ink); font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+.submit-review-missing { color: var(--danger); font-weight: 500; }
+@media (min-width: 640px) {
+  .submit-review-list > div { grid-template-columns: 180px minmax(0, 1fr); align-items: baseline; gap: 16px; }
+}
+.submit-review-reqs { display: grid; margin: 0; padding: 0; list-style: none; }
+.submit-review-reqs li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--submit-line); }
+.submit-review-reqs li:first-child { border-top: 0; }
+.submit-review-req-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.submit-review-req-icon svg { width: 15px; height: 15px; }
+.submit-review-reqs .is-sent .submit-review-req-icon { color: #0f1a12; background: var(--success); }
+.submit-review-reqs .is-sent .submit-review-req-icon svg { stroke-width: 3; }
+.submit-review-reqs .is-later .submit-review-req-icon { color: var(--amber); background: rgba(233, 176, 76, .12); }
+.submit-review-reqs .is-missing .submit-review-req-icon { color: var(--danger); background: rgba(239, 170, 146, .12); }
+.submit-review-req-name { min-width: 0; color: var(--ink); font-size: .9375rem; line-height: 1.4; }
+.submit-review-req-state { font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.submit-review-reqs .is-sent .submit-review-req-state { color: var(--success); }
+.submit-review-reqs .is-later .submit-review-req-state { color: var(--amber); }
+.submit-review-reqs .is-missing .submit-review-req-state { color: var(--danger); }
+@media (max-width: 479px) {
+  .submit-review-reqs li { grid-template-columns: 28px minmax(0, 1fr); }
+  .submit-review-req-icon { grid-row: span 2; align-self: start; }
+}
+.submit-review .submit-hint { margin: 2px 0 8px; }
+.submit-shell .submit-confirm { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 16px; color: var(--ink); background: rgba(198, 162, 84, .06); border: 1px solid rgba(198, 162, 84, .32); border-radius: var(--submit-radius); font-size: .9375rem; font-weight: 500; line-height: 1.45; white-space: normal; transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+.submit-shell .submit-confirm:hover { border-color: rgba(198, 162, 84, .55); }
+.submit-shell .submit-confirm:has(input:checked) { background: rgba(198, 162, 84, .11); border-color: var(--gold); }
+.submit-shell .submit-confirm input { width: 22px; height: 22px; }
+
+/* --- Done, or a link that no longer works ---------------------------------------------------------------------- */
+.submit-shell .submit-panel.submit-message { display: grid; justify-items: center; gap: 10px; padding: 36px 20px 28px; text-align: center; background: var(--glass); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+@media (min-width: 640px) { .submit-shell .submit-panel.submit-message { padding: 44px 40px 36px; } }
+/* A link that does not open has no greeting above it. */
+.submit-shell .submit-header + .submit-message { margin-top: 32px; }
+.submit-message-icon { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 6px; color: var(--danger); background: rgba(239, 170, 146, .1); border-radius: 50%; box-shadow: 0 0 0 8px rgba(239, 170, 146, .05); }
+.submit-message-icon svg { width: 32px; height: 32px; }
+.submit-message.is-success .submit-message-icon { color: var(--success); background: rgba(152, 210, 168, .12); box-shadow: 0 0 0 8px rgba(152, 210, 168, .05); }
+.submit-message :is(h1, h2) { font-family: 'Orbitron', sans-serif; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
+.submit-message p { max-width: 52ch; color: var(--muted); font-size: .9375rem; line-height: 1.6; }
+.submit-message p.submit-hint { color: var(--quiet); font-size: .8125rem; }
+.submit-message-actions { margin-top: 8px; }
+.submit-shell .submit-message-actions .btn { height: 44px; padding: 0 18px; border-radius: 10px; font-size: .875rem; }

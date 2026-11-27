@@ -1,5 +1,5 @@
 import { LayoutGrid, type LucideIcon, LogOut, RefreshCw, Settings, Type } from 'lucide-react';
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   type CertificateStatus,
@@ -16,7 +16,7 @@ import {
 // meant: the ID card, its back and the print sheet.
 import certifyIcon from '../assets/certify-icon.png';
 import companyLogo from '../assets/logo-phoenix.png';
-import onboardIcon from '../assets/onboard-icon.svg';
+import onboardIcon from '../assets/onboard-icon.png';
 import { api, errorMessage } from '../api.ts';
 import type { AppKey } from '../apps.ts';
 import { BackLink } from './BackLink.tsx';
@@ -94,7 +94,7 @@ function SectionTabs({ sections }: { sections: FrameSection[] }) {
 
   if (sections.length < 2) return null;
   return (
-    <nav className="tabs" aria-label="Sections" ref={barRef}>
+    <nav className="tabs header-nav" aria-label="Pages" ref={barRef}>
       {thumb ? (
         <span className="tabs-thumb" style={{ width: thumb.width, transform: `translateX(${thumb.x}px)` }} aria-hidden />
       ) : null}
@@ -181,9 +181,25 @@ export function Brand({ app, name, sub }: { app: AppKey | 'company'; name: strin
     <span className={`brand${app === 'company' ? ' is-company' : ''}`}>
       <img src={app === 'company' ? companyLogo : APP_ICONS[app]} alt="" />
       <span>
-        <span className="brand-name">{name}</span>
+        <Wordmark name={name} />
         <span className="brand-sub">{sub}</span>
       </span>
+    </span>
+  );
+}
+
+/** An app's name in capitals, with "APG" in gold: "APG ONBOARD", "APG CERTIFY". Other names are set as they are. */
+export function Wordmark({ name }: { name: string }) {
+  const rest = name.replace(/^APG\s+/, '');
+  return (
+    <span className="brand-name">
+      {rest !== name ? (
+        <>
+          <span className="brand-apg">APG</span> {rest}
+        </>
+      ) : (
+        name
+      )}
     </span>
   );
 }
@@ -191,22 +207,29 @@ export function Brand({ app, name, sub }: { app: AppKey | 'company'; name: strin
 interface ShellProps {
   kicker?: string;
   /** A "Back" link above the title for inner pages; `fallback` is used when the page was opened directly. */
-  back?: { fallback: string; label: string };
+  back?: { fallback: string; label: string; direct?: boolean };
   title: ReactNode;
+  /** Something small on the title's line, after the title (the intern record's OJT hours). */
+  titleExtra?: ReactNode;
   description?: ReactNode;
   toolbar?: ReactNode;
   toolbarNote?: ReactNode;
   children: ReactNode;
 }
 
-/** Places in the frame where the current page puts its title, buttons and note. */
-interface FrameSlots {
-  title: HTMLElement | null;
-  toolbar: HTMLElement | null;
-  note: HTMLElement | null;
-}
+/** The place in the frame where the current page puts its title line (its title with its buttons on the right). */
+const FrameContext = createContext<{ title: HTMLElement | null } | null>(null);
 
-const FrameContext = createContext<FrameSlots | null>(null);
+/** The last page before Settings (its address with filters, and its title), for Settings' "Back to …" link. */
+let lastPage: { url: string; title: string } | null = null;
+
+/**
+ * Settings' Back link: to the page HR was on before (for example "Back to Interns" or "Back to Juan A. Dela Cruz"),
+ * or to the app's first page when Settings was opened directly.
+ */
+export function backFromSettings(fallback: string, fallbackLabel: string): { fallback: string; label: string; direct?: boolean } {
+  return lastPage ? { fallback: lastPage.url, label: `Back to ${lastPage.title}`, direct: true } : { fallback, label: fallbackLabel };
+}
 
 /**
  * The header and section menu, kept on screen while moving between pages, so only the content below changes (no
@@ -215,23 +238,32 @@ const FrameContext = createContext<FrameSlots | null>(null);
 export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode }) {
   const { user, signOut } = useSession();
   const { path } = useRouter();
-  const [slots, setSlots] = useState<FrameSlots>({ title: null, toolbar: null, note: null });
-  const slotRef = (name: keyof FrameSlots) => (element: HTMLElement | null) =>
-    setSlots((current) => (current[name] === element ? current : { ...current, [name]: element }));
-  const titleRef = useCallback(slotRef('title'), []);
-  const toolbarRef = useCallback(slotRef('toolbar'), []);
-  const noteRef = useCallback(slotRef('note'), []);
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  const onSettings = Boolean(app.settings?.match(path));
+  // Remember the page being left (not a Settings page), before the next page reads it: its address and its title.
+  const hereRef = useRef('');
+  const seenRef = useRef({ path, settings: onSettings });
+  if (seenRef.current.path !== path) {
+    const [title, appName] = document.title.split(' · ');
+    if (!seenRef.current.settings && hereRef.current) lastPage = { url: hereRef.current, title: appName ? title : 'the previous page' };
+    seenRef.current = { path, settings: onSettings };
+  }
+  useEffect(() => {
+    hereRef.current = window.location.pathname + window.location.search;
+  });
+  const frame = useMemo(() => ({ title: titleSlot }), [titleSlot]);
   return (
-    <div className="app-shell">
-      <header className="app-header">
+    <div className="app-shell has-inline-head">
+      <header className="app-header is-inline">
         <div className="header-title">
           <div className="brand-row">
             <Link to="/" className="brand" aria-label={`${app.title} home`}>
               <img src={APP_ICONS[app.key]} alt="" />
-              <span className="brand-name">{app.title}</span>
+              <Wordmark name={app.title} />
             </Link>
+            {/* The app's pages as tabs beside its name; an app with one page (both, today) shows none. */}
+            <SectionTabs sections={app.sections} />
           </div>
-          <div className="header-title-slot" ref={titleRef} />
         </div>
         {/* Top right: Help (?), Settings, Systems, and the signed-in name, whose menu has Sign out. */}
         <div className="header-links">
@@ -258,14 +290,11 @@ export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode 
             />
           </span>
         </div>
+        {/* The page's title (with a Back button on inner pages) and its buttons on the same line, across the full width. */}
+        <div className="header-page" ref={setTitleSlot} />
       </header>
-      <div className="app-toolbar">
-        <SectionTabs sections={app.sections} />
-        <div className="toolbar-actions" ref={toolbarRef} />
-        <div className="toolbar-note" ref={noteRef} />
-      </div>
       <AppInfoContext.Provider value={app}>
-        <FrameContext.Provider value={slots}>
+        <FrameContext.Provider value={frame}>
           <main>{children}</main>
         </FrameContext.Provider>
       </AppInfoContext.Provider>
@@ -278,7 +307,7 @@ export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode 
  * menu shows where you are); inner pages use it to say what they belong to. The description is for live facts such
  * as counts, not instructions.
  */
-export function Shell({ kicker, back, title, description, toolbar, toolbarNote, children }: ShellProps) {
+export function Shell({ kicker, back, title, titleExtra, description, toolbar, toolbarNote, children }: ShellProps) {
   const slots = useContext(FrameContext);
   const appTitle = useContext(AppInfoContext)?.title ?? 'APG';
   useEffect(() => {
@@ -286,19 +315,43 @@ export function Shell({ kicker, back, title, description, toolbar, toolbarNote, 
     document.title = text ? `${text} · ${appTitle}` : appTitle;
   }, [title, appTitle]);
   if (!slots) return <div className="page-content">{children}</div>;
-  const head = (
+  const heading = (
     <>
-      {back ? <BackLink fallback={back.fallback} label={back.label} /> : null}
       {kicker ? <p className="kicker">{kicker}</p> : null}
-      <h1>{title}</h1>
+      {titleExtra ? (
+        <div className="page-title-line">
+          <h1>{title}</h1>
+          {titleExtra}
+        </div>
+      ) : (
+        <h1>{title}</h1>
+      )}
       {description ? <p className="description">{description}</p> : null}
     </>
+  );
+  // Inner pages: a round "<" Back button on the left of the title (and its kicker).
+  const titled = back ? (
+    <div className="page-head-title">
+      <BackLink fallback={back.fallback} label={back.label} direct={back.direct} />
+      <div className="page-head-text">{heading}</div>
+    </div>
+  ) : (
+    <div className="page-head-text">{heading}</div>
+  );
+  const head = (
+    <div className="page-head">
+      {titled}
+      {toolbar || toolbarNote ? (
+        <div className="page-head-actions">
+          {toolbar ? <div className="toolbar-actions">{toolbar}</div> : null}
+          {toolbarNote ? <p className="toolbar-note">{toolbarNote}</p> : null}
+        </div>
+      ) : null}
+    </div>
   );
   return (
     <>
       {slots.title ? createPortal(head, slots.title) : null}
-      {slots.toolbar && toolbar ? createPortal(toolbar, slots.toolbar) : null}
-      {slots.note && toolbarNote ? createPortal(toolbarNote, slots.note) : null}
       <div className="page-content">{children}</div>
     </>
   );
@@ -312,6 +365,7 @@ const REQUIREMENT_TONE: Record<RequirementStatus, string> = {
   needs_original: 'is-warning',
   needs_scan: 'is-warning',
   missing: 'is-danger',
+  not_needed: 'is-muted',
 };
 
 export function RequirementStatusText({ status }: { status: RequirementStatus }) {
@@ -323,6 +377,9 @@ const INTERNSHIP_TONE: Record<InternshipStatus, string> = {
   upcoming: '',
   ongoing: 'is-gold',
   finished: 'is-success',
+  completed: 'is-success',
+  incomplete: 'is-warning',
+  terminated: 'is-danger',
 };
 
 export function InternshipStatusText({ status }: { status: InternshipStatus }) {

@@ -1,4 +1,4 @@
-import { type AttentionItem, REQUIREMENTS, formatDateShort, hoursProgress, todayIso } from '@apg/shared';
+import { type AttentionItem, REQUIREMENTS, earnsCertificate, formatDateShort, hoursProgress, todayIso } from '@apg/shared';
 import { type Db, all } from './db/index.ts';
 import { listSummaries } from './records.ts';
 
@@ -16,8 +16,15 @@ const shortLabel = (key: string) => REQUIREMENTS.find((item) => item.key === key
  * in them are left out.
  */
 export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
-  const interns = listSummaries(db).filter((intern) => !intern.archived);
-  const issued = new Set(all<{ intern_id: number }>(db, "SELECT intern_id FROM issued_documents WHERE doc_key = 'coc'").map((row) => row.intern_id));
+  const current = listSummaries(db).filter((intern) => !intern.archived);
+  // Interns whose internship HR marked as ended (completed, incomplete, terminated) are not chased for papers or hours.
+  const interns = current.filter((intern) => !intern.outcome);
+  const issued = new Set(
+    all<{ intern_id: number }>(
+      db,
+      "SELECT intern_id FROM issued_documents WHERE doc_key = 'coc' UNION SELECT id AS intern_id FROM interns WHERE coc_outside = 1",
+    ).map((row) => row.intern_id),
+  );
   const links = new Map(
     all<{ intern_id: number; expires_at: string; revoked_at: string | null }>(db, 'SELECT intern_id, expires_at, revoked_at FROM intern_links').map(
       (row) => [row.intern_id, row],
@@ -31,8 +38,8 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
   push(
     'certificate',
     'danger',
-    interns
-      .filter((intern) => intern.internshipStatus === 'finished' && !issued.has(intern.id))
+    current
+      .filter((intern) => earnsCertificate(intern.internshipStatus) && !issued.has(intern.id))
       .map((intern) => ({ id: intern.id, name: intern.fullName, note: intern.endDate ? `Finished ${formatDateShort(intern.endDate)}` : 'Finished' })),
   );
   push(
@@ -50,11 +57,12 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
     'scan',
     'warning',
     interns
-      .filter((intern) => intern.requirements.some((cell) => !cell.scan))
+      // scan is null where none is asked for (a batch before scanned copies started).
+      .filter((intern) => intern.requirements.some((cell) => cell.scan === false))
       .map((intern) => ({
         id: intern.id,
         name: intern.fullName,
-        note: intern.requirements.filter((cell) => !cell.scan).map((cell) => shortLabel(cell.key)).join(', '),
+        note: intern.requirements.filter((cell) => cell.scan === false).map((cell) => shortLabel(cell.key)).join(', '),
       })),
   );
   push(

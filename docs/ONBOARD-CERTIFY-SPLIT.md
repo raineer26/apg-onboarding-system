@@ -12,7 +12,7 @@ into two apps:
 
 | APG Onboard keeps | APG Certify takes |
 |---|---|
-| Interns list, intern page, ID card, requirements, OJT hours | Certificates page and the certificate editor |
+| Interns list, intern page, ID card, requirements, OJT hours, work days and suspensions | Certificates page and the certificate editor |
 | Intern links (the intern's phone page), Remind intern | Templates, signatories, signature pictures |
 | Schools directory, attention strip, search | Batch prepare / issue / ZIP download |
 | Attendance import (later: live sync), backups | Certificates for non-interns and groups |
@@ -38,7 +38,7 @@ What Keystone does **not** hold, so it stays in Onboard:
 - **Hours as a total.** Keystone has daily time-in/time-out rows; "hours rendered" is worked out from them (Onboard
   already does this: 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day).
 - **Required hours and end dates** (each school's own number), **school, course, email, mobile, address, emergency
-  contact**, the **requirements checklist and its files**, intern links, the school directory.
+  contact**, the **requirements checklist and its files**, intern links, the schools' OJT coordinators.
 - **ID card pictures.** They stay on the computer that made the card (ID Maker) and the kiosk; only the `.apbackup`
   carries them today.
 
@@ -182,9 +182,8 @@ The proposal runs on a copy of real data, loaded by hand on 2026-11-24. Nothing 
 | Requirement files for 13 interns | **Sample documents** made for the demo on 2026-11-25 (medical certificate, NBI or Police clearance, signed MOU, endorsement letter, CV), each page marked "SAMPLE", with fictional clinics, officers and coordinators and no contact details | The real scans |
 | Contact details | Empty | The intern's link |
 
-Nine tabs had a COMPLETED HOURS figure that does not match the sum of their own day rows (Ramon, Sevilla, Aureo,
-Bartolome, Garcia, Diola, Felizarte, Cabigon, De Guerto); the demo uses the figure the tab shows. HR should check
-those tabs' total formulas.
+Nine interns' tabs had a COMPLETED HOURS figure that does not match the sum of their own day rows; the demo uses the
+figure the tab shows. HR should check those tabs' total formulas (the names are in the DTR sheet, not kept here).
 
 ## 8. Open questions for HR / IT
 

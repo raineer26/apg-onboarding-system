@@ -3,6 +3,7 @@ import {
   ArrowUp,
   Check,
   Download,
+  Link2,
   Plus,
   Search,
   SlidersHorizontal,
@@ -18,6 +19,7 @@ import {
   REQUIREMENT_STATUS_LABEL,
   type RequirementCell,
   formatHoursCompact,
+  formatWorkDays,
   hoursProgress,
   monthName,
   shownEndText,
@@ -29,6 +31,7 @@ import { appUrl } from '../apps.ts';
 import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
 import { InternMeta } from '../components/InternMeta.tsx';
 import { AttentionPanel } from './AttentionPanel.tsx';
+import { BatchLinksDialog } from './BatchLinksDialog.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
 import { useToast } from '../toasts.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
@@ -44,6 +47,7 @@ const DEFAULTS = {
   req: 'any',
   school: '',
   dept: '',
+  batch: '',
   group: 'none',
   sort: 'name',
   dir: 'asc',
@@ -54,31 +58,29 @@ type Filters = typeof DEFAULTS;
 const LAYOUT_KEYS = new Set<keyof Filters>(['group', 'sort', 'dir', 'view']);
 
 const INTERNSHIP_OPTIONS: { value: string; label: string }[] = [
-  { value: 'any', label: 'Any' },
+  { value: 'any', label: 'Any status' },
   { value: 'ongoing', label: 'Ongoing' },
   { value: 'ending', label: 'Ending within 30 days' },
   { value: 'behind', label: 'Behind on hours' },
   { value: 'upcoming', label: 'Upcoming' },
   { value: 'finished', label: 'Finished' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'incomplete', label: 'Incomplete' },
+  { value: 'terminated', label: 'Terminated' },
   { value: 'not_scheduled', label: 'No dates yet' },
 ];
 
 const REQUIREMENT_OPTIONS: { value: string; label: string }[] = [
-  { value: 'any', label: 'Any' },
-  { value: 'pending', label: 'Something still missing' },
+  { value: 'any', label: 'Any requirements' },
+  { value: 'pending', label: 'Something missing' },
   { value: 'complete', label: 'All complete' },
-  { value: 'scan', label: 'Waiting for a scanned copy' },
-  { value: 'physical', label: 'Waiting for a paper copy' },
-];
-
-const SHOW_OPTIONS = [
-  { value: 'current', label: 'Current only' },
-  { value: 'archived', label: 'Archived only' },
-  { value: 'all', label: 'Current and archived' },
+  { value: 'scan', label: 'Scanned copy missing' },
+  { value: 'physical', label: 'Physical copy missing' },
 ];
 
 const GROUP_OPTIONS = [
   { value: 'none', label: 'No grouping' },
+  { value: 'batch', label: 'Batch' },
   { value: 'internship', label: 'Internship status' },
   { value: 'school', label: 'School' },
   { value: 'department', label: 'Role' },
@@ -99,8 +101,9 @@ function endingSoon(intern: InternSummary, today: string): boolean {
 }
 
 function matches(intern: InternSummary, f: Filters, today: string): boolean {
-  if (f.show === 'current' && intern.archived) return false;
-  if (f.show === 'archived' && !intern.archived) return false;
+  // A batch shows everyone in it, past interns included; otherwise Current / Past / All.
+  if (!f.batch && f.show === 'current' && intern.archived) return false;
+  if (!f.batch && f.show === 'archived' && !intern.archived) return false;
   if (f.internship === 'ending') {
     if (!endingSoon(intern, today)) return false;
   } else if (f.internship === 'behind') {
@@ -111,7 +114,7 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   const done = intern.requirementsComplete === intern.requirementsTotal;
   if (f.req === 'complete' && !done) return false;
   if (f.req === 'pending' && done) return false;
-  if (f.req === 'scan' && !intern.requirements.some((cell) => !cell.scan)) return false;
+  if (f.req === 'scan' && !intern.requirements.some((cell) => cell.scan === false)) return false;
   if (f.req === 'physical' && !intern.requirements.some((cell) => cell.physical === false)) return false;
   if (f.req.startsWith('missing:')) {
     const cell = intern.requirements.find((item) => item.key === f.req.slice(8));
@@ -119,10 +122,12 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   }
   if (f.school && intern.school !== f.school) return false;
   if (f.dept && intern.department !== f.dept) return false;
+  if (f.batch === 'none' && intern.batch !== null) return false;
+  if (f.batch && f.batch !== 'none' && String(intern.batch) !== f.batch) return false;
   const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) {
     const haystack =
-      `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department}`.toLowerCase();
+      `${intern.fullName} ${intern.sortName} ${intern.employeeId} ${intern.school} ${intern.course} ${intern.department} ${intern.batch ? `batch ${intern.batch}` : ''}`.toLowerCase();
     if (!words.every((word) => haystack.includes(word))) return false;
   }
   return true;
@@ -141,10 +146,15 @@ function ratio(value: number, max: number): number {
   return max > 0 ? value / max : 0;
 }
 
-const STATUS_ORDER: InternshipStatus[] = ['ongoing', 'upcoming', 'finished', 'not_scheduled'];
+const STATUS_ORDER: InternshipStatus[] = ['ongoing', 'upcoming', 'finished', 'completed', 'incomplete', 'terminated', 'not_scheduled'];
 
 function groupKey(intern: InternSummary, group: string): { key: string; label: string; order: string } {
   switch (group) {
+    case 'batch':
+      // Newest batch first.
+      return intern.batch
+        ? { key: `b${intern.batch}`, label: `Batch ${intern.batch}`, order: String(100000 - intern.batch).padStart(6, '0') }
+        : { key: 'b-', label: 'No batch yet', order: '999999' };
     case 'internship':
       return {
         key: intern.internshipStatus,
@@ -193,16 +203,27 @@ function RequirementsCellSummary({ intern }: { intern: InternSummary }) {
 }
 
 /**
- * One mark per requirement in the Checklist: a check when every copy needed is in, the missing copy's name ("Paper"
- * or "Scan") when one is still to come, and a cross when nothing has come in. Only what is missing is spelled out.
+ * One mark per requirement in the Checklist: a check when every copy needed is in, the missing copy's name ("Physical copy"
+ * or "Scanned copy") when one is still to come, and a cross when nothing has come in. Only what is missing is spelled out.
+ * An earlier batch is asked for the physical copy alone (scan null).
  */
 function RequirementMark({ cell }: { cell: RequirementCell }) {
   const def = REQUIREMENTS.find((item) => item.key === cell.key)!;
+  if (cell.status === 'not_needed') {
+    return (
+      <span className="req-mark is-na" title={`${def.label}: not needed for this intern.`}>
+        N/A
+        <span className="visually-hidden"> {def.label}: not needed</span>
+      </span>
+    );
+  }
   const paperMissing = cell.physical === false;
-  const title = `${def.label}: scanned copy ${cell.scan ? 'stored' : 'not yet'}${
-    cell.physical === null ? '' : `, paper copy ${cell.physical ? 'in the cabinet' : 'not yet'}`
-  }.`;
-  if (cell.scan && !paperMissing) {
+  const parts = [
+    cell.scan === null ? '' : `scanned copy ${cell.scan ? 'stored' : 'not yet'}`,
+    cell.physical === null ? '' : `physical copy ${cell.physical ? 'in the cabinet' : 'not yet'}`,
+  ].filter(Boolean);
+  const title = `${def.label}: ${parts.join(', ')}.`;
+  if (cell.scan !== false && !paperMissing) {
     return (
       <span className="req-mark is-done" title={title}>
         <Check aria-hidden />
@@ -221,7 +242,7 @@ function RequirementMark({ cell }: { cell: RequirementCell }) {
   return (
     <span className="req-mark is-partial" title={title}>
       <span className="visually-hidden">{def.label}: still missing the </span>
-      {cell.scan ? 'Paper' : 'Scan'}
+      {cell.scan ? 'Physical copy' : 'Scanned copy'}
     </span>
   );
 }
@@ -256,14 +277,14 @@ function csvCell(value: string | number): string {
 
 function exportCsv(rows: InternSummary[]) {
   const header = [
-    'Name', 'Employee ID', 'School', 'Course', 'Role', 'Start date', 'End date', 'Required hours', 'Completed hours',
+    'Name', 'Employee ID', 'Batch', 'School', 'Course', 'Role', 'Start date', 'End date', 'Work days', 'Required hours', 'Completed hours',
     'Internship', 'Requirements complete',
     ...REQUIREMENTS.map((item) => item.label),
     'Archived',
   ];
   const lines = rows.map((intern) => [
-    intern.fullName, intern.employeeId, intern.school, intern.course, intern.department, intern.startDate ?? '',
-    shownEndText(intern, (iso) => iso) ?? '', intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
+    intern.fullName, intern.employeeId, intern.batch ?? '', intern.school, intern.course, intern.department, intern.startDate ?? '',
+    shownEndText(intern, (iso) => iso) ?? '', formatWorkDays(intern.workDays), intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
     `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
     ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
     intern.archived ? 'Yes' : 'No',
@@ -286,7 +307,8 @@ export function InternList() {
   const toast = useToast();
   const [filters, update, reset] = useQueryState(DEFAULTS, 'apg:intern-list');
   const [adding, setAdding] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { result, reload } = useLoad((signal) => api<InternSummary[]>('/interns', { signal }), [], 'interns');
   const today = todayIso();
@@ -308,6 +330,20 @@ export function InternList() {
   const current = useMemo(() => interns.filter((intern) => !intern.archived), [interns]);
   const schools = useMemo(() => [...new Set(interns.map((intern) => intern.school).filter(Boolean))].sort(), [interns]);
   const departments = useMemo(() => [...new Set(interns.map((intern) => intern.department).filter(Boolean))].sort(), [interns]);
+  // Each batch with how many interns are in it, newest first, for the Which interns dropdown.
+  const batchCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const intern of interns) if (intern.batch !== null) counts.set(intern.batch, (counts.get(intern.batch) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[0] - a[0]);
+  }, [interns]);
+  const noBatch = interns.filter((intern) => intern.batch === null).length;
+  // Which interns: Current, Past, All, or one batch (everyone in it).
+  const which = filters.batch ? (filters.batch === 'none' ? 'none' : `b${filters.batch}`) : filters.show;
+  const pickWhich = (value: string) => {
+    if (value === 'none') update({ batch: 'none', show: 'all' });
+    else if (value.startsWith('b')) update({ batch: value.slice(1), show: 'all' });
+    else update({ show: value, batch: '' });
+  };
 
   const visible = useMemo(() => {
     const rows = interns.filter((intern) => matches(intern, filters, today));
@@ -341,16 +377,12 @@ export function InternList() {
     return [...map.values()].sort((a, b) => a.order.localeCompare(b.order));
   }, [paging.rows, filters.group]);
 
-  // The chips under the filters: one per filter that is not at its default, each with its own clear button.
+  // Chips for the filters kept under More (the others show in their own dropdowns beside the search).
   const chips: { key: keyof Filters; label: string }[] = [];
-  if (filters.q) chips.push({ key: 'q', label: `"${filters.q}"` });
-  if (filters.show !== 'current') chips.push({ key: 'show', label: SHOW_OPTIONS.find((o) => o.value === filters.show)!.label });
-  if (filters.internship !== 'any') chips.push({ key: 'internship', label: INTERNSHIP_OPTIONS.find((o) => o.value === filters.internship)?.label ?? '' });
-  if (filters.req !== 'any') chips.push({ key: 'req', label: REQUIREMENT_OPTIONS.find((o) => o.value === filters.req)?.label ?? '' });
   if (filters.school) chips.push({ key: 'school', label: filters.school });
   if (filters.dept) chips.push({ key: 'dept', label: filters.dept });
-  const filtered = chips.length > 0;
-  const filterCount = chips.filter((chip) => chip.key !== 'q').length;
+  const filtered = (['q', 'show', 'internship', 'req', 'batch', 'school', 'dept'] as const).some((key) => filters[key] !== DEFAULTS[key]);
+  const moreCount = chips.length;
   const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 5;
 
   const quick = (changes: Partial<Filters>) => update({ ...DEFAULTS, view: filters.view, group: filters.group, ...changes });
@@ -370,11 +402,6 @@ export function InternList() {
   return (
     <Shell
       title="Interns"
-      description={
-        result.state === 'ready'
-          ? `${current.length} current intern${current.length === 1 ? '' : 's'}${interns.length > current.length ? ` · ${interns.length - current.length} archived` : ''}`
-          : undefined
-      }
       toolbar={
         <>
           <button
@@ -388,6 +415,11 @@ export function InternList() {
           >
             <Download aria-hidden />
             Export
+          </button>
+          {/* A private link for each intern on the list at once (pick a batch first): see BatchLinksDialog. */}
+          <button type="button" className="btn btn-outline" disabled={!visible.some((intern) => !intern.archived)} onClick={() => setLinking(true)}>
+            <Link2 aria-hidden />
+            Intern links
           </button>
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
@@ -416,7 +448,7 @@ export function InternList() {
           }}
         />
       ) : null}
-      <section className={`filter-bar${filtersOpen ? ' is-open' : ''}`} aria-label="Search and filters">
+      <section className={`filter-bar${moreOpen ? ' is-open' : ''}`} aria-label="Search and filters">
         <div className="filter-row">
           <label className="search">
             <span className="visually-hidden">Search interns</span>
@@ -433,20 +465,42 @@ export function InternList() {
               /
             </kbd>
           </label>
+          {/* Always shown: which interns (or a batch), their status and their requirements. */}
+          <label className={`filter-select is-inline${which !== 'current' ? ' is-set' : ''}`}>
+            <span className="visually-hidden">Which interns</span>
+            <select className="select" value={which} onChange={(event) => pickWhich(event.target.value)}>
+              <option value="current">Current interns · {current.length}</option>
+              <option value="archived">Past interns · {interns.length - current.length}</option>
+              <option value="all">All interns · {interns.length}</option>
+              {batchCounts.length ? (
+                <optgroup label="By batch">
+                  {batchCounts.map(([batch, count]) => (
+                    <option key={batch} value={`b${batch}`}>
+                      Batch {batch} · {count}
+                    </option>
+                  ))}
+                  {noBatch ? <option value="none">No batch yet · {noBatch}</option> : null}
+                </optgroup>
+              ) : null}
+            </select>
+          </label>
+          <FilterSelect inline label="Internship status" value={filters.internship} onChange={(value) => update({ internship: value })} options={INTERNSHIP_OPTIONS} />
+          <FilterSelect inline label="Requirements" value={filters.req} onChange={(value) => update({ req: value })} options={REQUIREMENT_OPTIONS} />
           <button
             type="button"
-            className={`btn btn-outline filter-toggle${filterCount ? ' has-filters' : ''}`}
-            aria-expanded={filtersOpen}
-            aria-controls="list-filters"
-            onClick={() => setFiltersOpen((open) => !open)}
+            className={`btn btn-outline filter-toggle${moreCount ? ' has-filters' : ''}`}
+            aria-expanded={moreOpen}
+            aria-controls="list-more-filters"
+            title="School, role and grouping"
+            onClick={() => setMoreOpen((open) => !open)}
           >
             <SlidersHorizontal aria-hidden />
-            Filters{filterCount ? ` · ${filterCount}` : ''}
+            More{moreCount ? ` · ${moreCount}` : ''}
           </button>
           <Segmented
             className="view-switch"
             label="View"
-            value={filters.view}
+            value={filters.view === 'checklist' ? 'checklist' : 'list'}
             onChange={(value) => update({ view: value })}
             options={[
               { value: 'list', label: 'List' },
@@ -454,10 +508,8 @@ export function InternList() {
             ]}
           />
         </div>
-        {filtersOpen ? (
-          <div className="filter-panel" id="list-filters">
-            <FilterSelect label="Internship" value={filters.internship} onChange={(value) => update({ internship: value })} options={INTERNSHIP_OPTIONS} />
-            <FilterSelect label="Requirements" value={filters.req} onChange={(value) => update({ req: value })} options={REQUIREMENT_OPTIONS} />
+        {moreOpen ? (
+          <div className="filter-panel" id="list-more-filters">
             <FilterSelect
               label="School"
               value={filters.school}
@@ -470,14 +522,13 @@ export function InternList() {
               onChange={(value) => update({ dept: value })}
               options={[{ value: '', label: 'Any role' }, ...departments.map((dept) => ({ value: dept, label: dept }))]}
             />
-            <FilterSelect label="Records" value={filters.show} onChange={(value) => update({ show: value })} options={SHOW_OPTIONS} />
             <FilterSelect label="Group by" value={filters.group} onChange={(value) => update({ group: value })} options={GROUP_OPTIONS} />
           </div>
         ) : null}
         {filtered || filters.group !== 'none' ? (
           <div className="filter-summary" aria-live="polite">
             <span className="tabular">
-              {result.state === 'ready' ? `Showing ${visible.length} of ${filters.show === 'current' ? current.length : interns.length}` : 'Loading…'}
+              {result.state === 'ready' ? `Showing ${visible.length} of ${filters.show === 'current' && !filters.batch ? current.length : interns.length}` : 'Loading…'}
             </span>
             {chips.map((chip) => (
               <button key={chip.key} type="button" className="chip" onClick={() => update({ [chip.key]: DEFAULTS[chip.key] })}>
@@ -506,8 +557,8 @@ export function InternList() {
                 <Check aria-hidden />
               </span>
               all in
-              <span className="req-mark is-partial">Paper</span>
-              <span className="req-mark is-partial">Scan</span>
+              <span className="req-mark is-partial">Physical copy</span>
+              <span className="req-mark is-partial">Scanned copy</span>
               the copy still missing
               <span className="req-mark is-none">
                 <X aria-hidden />
@@ -616,6 +667,19 @@ export function InternList() {
         </div>
       ) : null}
 
+      {linking ? (
+        <BatchLinksDialog
+          interns={visible}
+          scope={
+            (['q', 'internship', 'req', 'school', 'dept'] as const).some((key) => filters[key] !== DEFAULTS[key])
+              ? 'the interns shown on the list'
+              : which.startsWith('b')
+                ? `Batch ${which.slice(1)}`
+                : { current: 'current interns', archived: 'past interns', all: 'all interns', none: 'interns with no batch yet' }[which] ?? 'the interns shown on the list'
+          }
+          onClose={() => setLinking(false)}
+        />
+      ) : null}
       {adding ? (
         <ProfileDialog
           onClose={() => setAdding(false)}
@@ -629,20 +693,23 @@ export function InternList() {
   );
 }
 
+/** A dropdown filter; `inline` ones sit beside the search with their label read out but not shown. */
 function FilterSelect({
   label,
   value,
   onChange,
   options,
+  inline = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
+  inline?: boolean;
 }) {
   return (
-    <label className={`filter-select${value && value !== options[0]?.value ? ' is-set' : ''}`}>
-      <span className="filter-select-label">{label}</span>
+    <label className={`filter-select${inline ? ' is-inline' : ''}${value && value !== options[0]?.value ? ' is-set' : ''}`}>
+      <span className={inline ? 'visually-hidden' : 'filter-select-label'}>{label}</span>
       <select className="select" value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>

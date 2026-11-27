@@ -1,7 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import {
+  type BatchInfo,
   EMPTY_PROFILE,
   GENDER_OPTIONS,
+  OUTCOME_OPTIONS,
   type InternProfile,
   type InternRecord,
   PROFILE_FIELD_LABELS,
@@ -12,6 +14,7 @@ import {
 import { ApiError, api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { LockedField } from '../components/LockedField.tsx';
+import { WorkDaysPicker } from '../components/WorkDaysPicker.tsx';
 import { useToast } from '../toasts.tsx';
 
 type FormValues = Record<ProfileField, string>;
@@ -28,7 +31,7 @@ function toForm(profile: InternProfile): FormValues {
 interface FieldSpec {
   key: ProfileField;
   span?: 1 | 2 | 3;
-  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'gender';
+  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'gender' | 'batch' | 'workdays' | 'outcome' | 'textarea';
   required?: boolean;
   autoComplete?: string;
   hint?: string;
@@ -53,18 +56,27 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
   {
     title: 'School',
     fields: [
-      { key: 'school', span: 3, autoComplete: 'off', hint: 'Suggestions come from the school directory, so the coordinator shows on the record.' },
+      { key: 'school', span: 3, autoComplete: 'off', hint: "Pick a suggested school so its OJT coordinator shows on the intern's record." },
       { key: 'course', span: 3 },
     ],
   },
   {
     title: 'Internship at APG',
     fields: [
+      { key: 'batch', type: 'batch', hint: 'The intake group, e.g. 10 for Batch 10.' },
       { key: 'employeeId', autoComplete: 'off', hint: 'Same as in the attendance system, e.g. APG-2026-108.' },
       { key: 'department', hint: 'As in the attendance system, e.g. IT / Marketing Associate.' },
       { key: 'requiredHours', type: 'number' },
       { key: 'startDate', type: 'date' },
       { key: 'endDate', type: 'date' },
+      { key: 'workDays', type: 'workdays', span: 3, hint: 'The pace and the estimated end date count only these days.' },
+    ],
+  },
+  {
+    title: 'How it ended',
+    fields: [
+      { key: 'outcome', type: 'outcome', hint: 'Set when the internship ends. It shows instead of Finished.' },
+      { key: 'remarks', type: 'textarea', span: 2, hint: 'Anything HR should remember, e.g. stayed on as a volunteer.' },
     ],
   },
 ];
@@ -83,6 +95,7 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const formId = 'profile-form';
   const [schoolNames, setSchoolNames] = useState<string[]>([]);
+  const [batches, setBatches] = useState<BatchInfo[]>([]);
 
   // Names from the school directory, offered as the school is typed.
   useEffect(() => {
@@ -92,6 +105,18 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
       .catch(() => {});
     return () => controller.abort();
   }, []);
+
+  // The batches so far, offered as the batch is typed; a new intern starts in the newest one.
+  useEffect(() => {
+    const controller = new AbortController();
+    api<BatchInfo[]>('/batches', { signal: controller.signal })
+      .then((list) => {
+        setBatches(list);
+        if (!record && list.length) setValues((current) => (current.batch ? current : { ...current, batch: String(list[0].number) }));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [record]);
 
   // Put the cursor on the field that has the problem.
   useEffect(() => {
@@ -107,7 +132,7 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
     const body: Record<string, unknown> = {};
     for (const key of Object.keys(values) as ProfileField[]) {
       const value = values[key].trim();
-      body[key] = key === 'startDate' || key === 'endDate' ? value || null : value;
+      body[key] = key === 'startDate' || key === 'endDate' || key === 'batch' ? value || null : value;
     }
     try {
       const saved = record
@@ -164,13 +189,57 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
                     />
                   );
                 }
+                if (field.type === 'workdays') {
+                  return (
+                    <div key={field.key} className="field span-3">
+                      <span className="field-label" id={`${id}-label`}>
+                        {PROFILE_FIELD_LABELS[field.key]}
+                      </span>
+                      <WorkDaysPicker
+                        id={id}
+                        value={values[field.key]}
+                        onChange={(value) => setValues((current) => ({ ...current, [field.key]: value }))}
+                      />
+                      {invalid ? (
+                        <span id="profile-error" className="field-error" role="alert">
+                          {error.message}
+                        </span>
+                      ) : (
+                        <span className="field-hint">{field.hint}</span>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <div key={field.key} className={`field${field.span === 2 ? ' span-2' : field.span === 3 ? ' span-3' : ''}`}>
                     <label htmlFor={id}>
                       {PROFILE_FIELD_LABELS[field.key]}
                       {field.required ? <span className="required-mark"> (needed)</span> : null}
                     </label>
-                    {field.type === 'gender' ? (
+                    {field.type === 'outcome' ? (
+                      <select
+                        id={id}
+                        className="select"
+                        value={values.outcome}
+                        aria-invalid={invalid}
+                        onChange={(event) => setValues((current) => ({ ...current, outcome: event.target.value }))}
+                      >
+                        {OUTCOME_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'textarea' ? (
+                      <textarea
+                        id={id}
+                        className="textarea"
+                        rows={2}
+                        value={values[field.key]}
+                        aria-invalid={invalid}
+                        onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                      />
+                    ) : field.type === 'gender' ? (
                       <select
                         id={id}
                         className="select"
@@ -187,12 +256,18 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
                       <input
                         id={id}
                         className="input"
-                        type={field.type ?? 'text'}
-                        inputMode={field.type === 'number' ? 'decimal' : undefined}
-                        min={field.type === 'number' ? 0 : undefined}
-                        step={field.type === 'number' ? 'any' : undefined}
-                        autoComplete={field.autoComplete}
-                        list={field.key === 'school' && schoolNames.length ? 'profile-school-names' : undefined}
+                        type={field.type === 'batch' ? 'number' : (field.type ?? 'text')}
+                        inputMode={field.type === 'number' ? 'decimal' : field.type === 'batch' ? 'numeric' : undefined}
+                        min={field.type === 'number' ? 0 : field.type === 'batch' ? 1 : undefined}
+                        step={field.type === 'number' ? 'any' : field.type === 'batch' ? 1 : undefined}
+                        autoComplete={field.type === 'batch' ? 'off' : field.autoComplete}
+                        list={
+                          field.key === 'school' && schoolNames.length
+                            ? 'profile-school-names'
+                            : field.type === 'batch' && batches.length
+                              ? 'profile-batch-numbers'
+                              : undefined
+                        }
                         value={values[field.key]}
                         aria-invalid={invalid}
                         aria-describedby={invalid ? 'profile-error' : undefined}
@@ -215,6 +290,11 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
         <datalist id="profile-school-names">
           {schoolNames.map((name) => (
             <option key={name} value={name} />
+          ))}
+        </datalist>
+        <datalist id="profile-batch-numbers">
+          {batches.map((batch) => (
+            <option key={batch.number} value={batch.number}>{`Batch ${batch.number}`}</option>
           ))}
         </datalist>
         {error && !error.field ? (

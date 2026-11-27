@@ -12,8 +12,11 @@ import { attendanceRoutes } from './routes/attendance.ts';
 import { authRoutes } from './routes/auth.ts';
 import { bridgeRoutes, resolveBridgeKey } from './routes/bridge.ts';
 import { certifyRoutes } from './routes/certify.ts';
+import { batchRoutes } from './routes/batches.ts';
 import { internRoutes } from './routes/interns.ts';
 import { schoolRoutes } from './routes/schools.ts';
+import { suspensionRoutes } from './routes/suspensions.ts';
+import { sheetImportRoutes } from './routes/sheetImport.ts';
 import { submitRoutes } from './routes/submit.ts';
 import { systemRoutes } from './routes/system.ts';
 import { FileStore } from './storage.ts';
@@ -69,10 +72,13 @@ export function createApp(ctx: AppContext): express.Express {
   // Everything below needs a signed-in HR account.
   api.use(requireHr(ctx.db));
   api.use(internRoutes(ctx));
+  api.use(batchRoutes(ctx));
+  api.use(suspensionRoutes(ctx));
   api.use(certifyRoutes(ctx));
   api.use(adminRoutes(ctx));
   api.use(schoolRoutes(ctx));
   api.use(attendanceRoutes(ctx));
+  api.use(sheetImportRoutes(ctx));
   api.use(systemRoutes(ctx));
   api.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });

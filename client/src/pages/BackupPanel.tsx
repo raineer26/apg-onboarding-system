@@ -10,7 +10,7 @@ const KEEP_CHOICES = [7, 14, 30, 60];
 
 /** Admins only: download everything as one ZIP, and keep a daily copy in a folder (ideally a synced or shared drive). */
 export function BackupPanel({
-  holds = 'records, checklists, scans and Certificates of Completion',
+  holds = 'records, checklists, scanned copies and Certificates of Completion',
 }: {
   /** What a backup of this app holds, for the help tip. */
   holds?: string;

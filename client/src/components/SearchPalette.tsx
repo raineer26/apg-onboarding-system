@@ -30,12 +30,12 @@ const PAGES: Result[] = [
   { key: 'p-interns', group: 'Pages', icon: <Users aria-hidden />, title: 'Interns', sub: 'The list of interns', to: '/', haystack: 'interns list home' },
   // Certificates are in APG Certify (opens there).
   { key: 'p-certs', group: 'Pages', icon: <Award aria-hidden />, title: 'Certificates', sub: 'Opens APG Certify', to: appUrl('certify', '/'), haystack: 'certificates awards completion custom certify signatories' },
-  { key: 'p-schools', group: 'Pages', icon: <GraduationCap aria-hidden />, title: 'Schools', sub: 'OJT coordinators and contacts', to: '/schools', haystack: 'schools directory coordinator ojt contact university college' },
   { key: 'p-settings', group: 'Pages', icon: <Settings aria-hidden />, title: 'Settings', sub: 'Accounts, intern links, backups', to: '/settings', haystack: 'settings accounts backups password link' },
   { key: 'p-activity', group: 'Pages', icon: <History aria-hidden />, title: 'Activity log', sub: 'Who changed what', to: '/activity', haystack: 'activity log history changes' },
 ];
 
-/** APG Onboard's search: interns (name, employee ID, school, course), schools and coordinators, and pages. */
+/** APG Onboard's search: interns (name, employee ID, school, course), schools and coordinators (each opens the interns
+ * from that school), and pages. */
 export const ONBOARD_SEARCH: SearchSource = {
   pages: PAGES,
   placeholder: 'Search an intern, employee ID, school or page…',
@@ -65,8 +65,8 @@ export const ONBOARD_SEARCH: SearchSource = {
           group: 'Schools',
           icon: <GraduationCap aria-hidden />,
           title: school.name,
-          sub: [school.coordinator, school.email, school.phone].filter(Boolean).join(' · ') || (school.id === null ? 'Not in the directory yet' : 'School'),
-          to: `/schools?q=${encodeURIComponent(school.name)}`,
+          sub: ['Interns from this school', school.coordinator].filter(Boolean).join(' · '),
+          to: `/?school=${encodeURIComponent(school.name)}`,
           haystack: `school ${school.name} ${school.coordinator} ${school.email} ${school.phone}`.toLowerCase(),
         })),
       },

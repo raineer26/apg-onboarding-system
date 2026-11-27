@@ -6,6 +6,7 @@ import {
   EMPLOYEE_ID_PATTERN,
   EMPTY_PROFILE,
   type InternLinkInfo,
+  type InternOutcome,
   type InternProfile,
   type InternRecord,
   type InternSummary,
@@ -17,13 +18,21 @@ import {
   type RequirementCell,
   type RequirementKey,
   type RequirementState,
+  type Suspension,
+  dayList,
   formatFullName,
   formatSortName,
   internshipStatus,
   isIsoDate,
   normalizeEmployeeId,
+  WORK_DAYS,
+  requirementDone,
   requirementStatus,
+  scansNeededFor,
+  tidyWorkDays,
+  todayIso,
 } from '@apg/shared';
+import { ensureBatch } from './batches.ts';
 import { type Db, all, nowIso, one, run } from './db/index.ts';
 import { badRequest, notFound, str } from './http.ts';
 import { type FileRow, toFileInfo } from './storage.ts';
@@ -52,7 +61,19 @@ const COLUMNS: Record<ProfileField, string> = {
   startDate: 'start_date',
   endDate: 'end_date',
   gender: 'gender',
+  batch: 'batch',
+  workDays: 'work_days',
+  outcome: 'outcome',
+  remarks: 'remarks',
 };
+
+const OUTCOMES: readonly InternOutcome[] = ['completed', 'incomplete', 'terminated'];
+
+/** How a profile value is stored: work days as "mon,tue,wed"; everything else as it is. */
+function columnValue(value: InternProfile[ProfileField] | null | undefined): string | number | null {
+  if (Array.isArray(value)) return value.join(',');
+  return value ?? null;
+}
 
 const MAX_LENGTH: Partial<Record<ProfileField, number>> = {
   firstName: 80,
@@ -69,6 +90,7 @@ const MAX_LENGTH: Partial<Record<ProfileField, number>> = {
   employeeId: 20,
   department: 100,
   supervisor: 120,
+  remarks: 1000,
 };
 
 export interface InternRow {
@@ -92,6 +114,12 @@ export interface InternRow {
   start_date: string | null;
   end_date: string | null;
   gender: string;
+  batch: number | null;
+  work_days: string;
+  outcome: string;
+  remarks: string;
+  coc_outside: number;
+  coc_outside_on: string | null;
   archived_at: string | null;
   id_card_file_id: number | null;
   submitted_at: string | null;
@@ -107,6 +135,10 @@ export function rowToProfile(row: InternRow): InternProfile {
   profile.requiredHours = Number(row.required_hours) || 0;
   profile.completedHours = Number(row.completed_hours) || 0;
   profile.gender = row.gender === 'male' || row.gender === 'female' ? row.gender : '';
+  profile.batch = row.batch === null || row.batch === undefined ? null : Number(row.batch);
+  profile.workDays = tidyWorkDays(String(row.work_days ?? '').split(','));
+  profile.outcome = OUTCOMES.find((value) => value === row.outcome) ?? '';
+  profile.remarks = row.remarks ?? '';
   return profile;
 }
 
@@ -144,6 +176,25 @@ export function parseProfile(body: unknown, allowed: readonly ProfileField[]): P
     } else if (field === 'gender') {
       if (value !== '' && value !== 'male' && value !== 'female' && value !== null) throw badRequest('Choose He or She.', field);
       result.gender = (value || '') as InternProfile['gender'];
+    } else if (field === 'batch') {
+      if (value === '' || value === null || value === undefined) result.batch = null;
+      else {
+        const number = typeof value === 'number' ? value : Number(String(value).trim());
+        if (!Number.isInteger(number) || number < 1 || number > 9999) throw badRequest('Enter the batch as a number, like 10.', field);
+        result.batch = number;
+      }
+    } else if (field === 'workDays') {
+      const days = Array.isArray(value) ? value.map(String) : String(value ?? '').split(',');
+      const known = days.map((day) => day.trim().toLowerCase()).filter(Boolean);
+      if (!known.length || known.some((day) => !(WORK_DAYS as readonly string[]).includes(day))) throw badRequest('Choose the days the intern reports.', field);
+      result.workDays = tidyWorkDays(known);
+    } else if (field === 'outcome') {
+      if (value !== '' && value !== null && value !== undefined && !OUTCOMES.includes(value as InternOutcome)) {
+        throw badRequest('Choose Completed, Incomplete or Terminated.', field);
+      }
+      result.outcome = (value || '') as InternOutcome;
+    } else if (field === 'remarks') {
+      result.remarks = str(value, MAX_LENGTH.remarks ?? 1000);
     }
     else {
       const text = str(value, MAX_LENGTH[field] ?? 200);
@@ -180,7 +231,8 @@ export function insertIntern(db: Db, profile: InternProfile): number {
   const fields = Object.keys(COLUMNS) as ProfileField[];
   const columns = fields.map((field) => COLUMNS[field]);
   const params: Record<string, string | number | null> = { now };
-  for (const field of fields) params[field] = profile[field];
+  for (const field of fields) params[field] = columnValue(profile[field]);
+  ensureBatch(db, profile.batch);
   return run(
     db,
     `INSERT INTO interns (${columns.join(', ')}, created_at, updated_at)
@@ -193,7 +245,8 @@ export function updateIntern(db: Db, id: number, changes: Partial<InternProfile>
   const fields = Object.keys(changes) as ProfileField[];
   if (fields.length === 0) return;
   const params: Record<string, string | number | null> = { id, now: nowIso() };
-  for (const field of fields) params[field] = changes[field] ?? null;
+  for (const field of fields) params[field] = columnValue(changes[field]);
+  ensureBatch(db, changes.batch);
   run(
     db,
     `UPDATE interns SET ${fields.map((field) => `${COLUMNS[field]} = :${field}`).join(', ')}, updated_at = :now
@@ -224,6 +277,8 @@ interface RequirementRow {
   variant: string | null;
   file_id: number | null;
   later: number;
+  received_on: string | null;
+  not_needed: number;
 }
 
 interface IssuedRow {
@@ -234,7 +289,8 @@ interface IssuedRow {
   issued_at: string;
 }
 
-function buildRequirements(rows: RequirementRow[], files: Map<number, FileRow>): RequirementState[] {
+/** `scanNeeded` false: an intern in a batch before scanned copies started, asked for the physical copy alone. */
+function buildRequirements(rows: RequirementRow[], files: Map<number, FileRow>, scanNeeded = true): RequirementState[] {
   return REQUIREMENTS.map((def) => {
     const row = rows.find((item) => item.requirement_key === def.key);
     const fileRow = row?.file_id ? files.get(row.file_id) : undefined;
@@ -242,6 +298,8 @@ function buildRequirements(rows: RequirementRow[], files: Map<number, FileRow>):
       submitted: row?.submitted === 1,
       originalReceived: def.needsOriginal ? row?.original_received === 1 : false,
       hasFile: Boolean(fileRow),
+      notNeeded: row?.not_needed === 1,
+      scanNeeded,
     };
     return {
       key: def.key,
@@ -251,6 +309,8 @@ function buildRequirements(rows: RequirementRow[], files: Map<number, FileRow>):
       file: fileRow ? toFileInfo(fileRow) : null,
       status: requirementStatus(def, progress),
       later: !fileRow && row?.later === 1,
+      receivedOn: def.needsOriginal && progress.originalReceived ? (row?.received_on ?? null) : null,
+      notNeeded: progress.notNeeded,
     };
   });
 }
@@ -286,14 +346,17 @@ export function loadRecord(db: Db, id: number): InternRecord {
   const files = new Map(
     all<FileRow>(db, 'SELECT * FROM files WHERE intern_id = :id', { id }).map((file) => [file.id, file]),
   );
+  const scansNeeded = scansNeededFor(profile.batch, getSettings(db).scansFromBatch);
   const requirements = buildRequirements(
     all<RequirementRow>(db, 'SELECT * FROM intern_requirements WHERE intern_id = :id', { id }),
     files,
+    scansNeeded,
   );
   const issued = all<IssuedRow>(db, 'SELECT * FROM issued_documents WHERE intern_id = :id', { id });
   const documents: IssuedDocument[] = ISSUED_DOCUMENTS.map(({ key }) => {
     const doc = issued.find((item) => item.doc_key === key);
     const file = doc ? files.get(doc.file_id) : undefined;
+    if (!file && key === 'coc' && row.coc_outside === 1) return { key, file: null, source: 'outside', issuedOn: row.coc_outside_on ?? null };
     return { key, file: file ? toFileInfo(file) : null, source: file ? doc!.source : null };
   });
   return {
@@ -310,7 +373,27 @@ export function loadRecord(db: Db, id: number): InternRecord {
     school: schoolOf(db, profile.school),
     idCard: row.id_card_file_id && files.get(row.id_card_file_id) ? toFileInfo(files.get(row.id_card_file_id)!) : null,
     submittedAt: row.submitted_at ?? null,
+    scansNeeded,
+    suspensions: all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE intern_id = :id ORDER BY starts_on DESC, id DESC', { id }).map(toSuspension),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Suspensions (rare: certain weekdays for a while, after lates)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface SuspensionRow {
+  id: number;
+  intern_id: number;
+  days: string;
+  starts_on: string;
+  ends_on: string | null;
+  reason: string;
+  created_at: string;
+}
+
+export function toSuspension(row: SuspensionRow): Suspension {
+  return { id: row.id, days: dayList(row.days.split(',')), startsOn: row.starts_on, endsOn: row.ends_on, reason: row.reason };
 }
 
 /** The school directory entry for a school name (capital letters and extra spaces ignored). */
@@ -325,13 +408,16 @@ export function schoolOf(db: Db, schoolName: string): InternRecord['school'] {
   return row ? { ...row } : null;
 }
 
-function requirementCells(requirements: RequirementState[]): RequirementCell[] {
+function requirementCells(requirements: RequirementState[], scansNeeded: boolean): RequirementCell[] {
   return requirements.map((item) => {
     const def = REQUIREMENTS.find((entry) => entry.key === item.key)!;
+    // Not needed for this intern: nothing to collect, so neither copy is asked for.
+    if (item.notNeeded) return { key: item.key, status: item.status, scan: scansNeeded ? true : null, physical: null };
     return {
       key: item.key,
       status: item.status,
-      scan: item.submitted && Boolean(item.file),
+      // An earlier batch handed in physical copies only: no scanned copy is asked for.
+      scan: scansNeeded ? item.submitted && Boolean(item.file) : null,
       physical: def.needsOriginal ? item.originalReceived : null,
     };
   });
@@ -346,6 +432,18 @@ export function listSummaries(db: Db): InternSummary[] {
       'SELECT f.* FROM files f JOIN intern_requirements r ON r.file_id = f.id',
     ).map((file) => [file.id, file]),
   );
+  const scansFromBatch = getSettings(db).scansFromBatch;
+  // Suspensions running now or still to come, soonest first.
+  const suspensionsOf = new Map<number, Suspension[]>();
+  for (const row of all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE ends_on IS NULL OR ends_on >= :today ORDER BY starts_on, id', { today: todayIso() })) {
+    suspensionsOf.set(row.intern_id, [...(suspensionsOf.get(row.intern_id) ?? []), toSuspension(row)]);
+  }
+  // Each open intern link's last moment (made, not turned off, not past it).
+  const openLinks = new Map(
+    all<{ intern_id: number; expires_at: string }>(db, 'SELECT intern_id, expires_at FROM intern_links WHERE revoked_at IS NULL AND expires_at > :now', {
+      now: nowIso(),
+    }).map((row) => [row.intern_id, row.expires_at]),
+  );
   const byIntern = new Map<number, RequirementRow[]>();
   for (const row of requirementRows) {
     const list = byIntern.get(row.intern_id) ?? [];
@@ -355,7 +453,8 @@ export function listSummaries(db: Db): InternSummary[] {
   return interns
     .map((row) => {
       const profile = rowToProfile(row);
-      const requirements = buildRequirements(byIntern.get(row.id) ?? [], files);
+      const scansNeeded = scansNeededFor(profile.batch, scansFromBatch);
+      const requirements = buildRequirements(byIntern.get(row.id) ?? [], files, scansNeeded);
       return {
         id: row.id,
         fullName: formatFullName(profile),
@@ -369,13 +468,18 @@ export function listSummaries(db: Db): InternSummary[] {
         endDate: profile.endDate,
         requiredHours: profile.requiredHours,
         completedHours: profile.completedHours,
-        requirementsComplete: requirements.filter((item) => item.status === 'complete').length,
+        requirementsComplete: requirements.filter((item) => requirementDone(item.status)).length,
         requirementsTotal: requirements.length,
-        pendingRequirements: requirements.filter((item) => item.status !== 'complete').map((item) => item.key),
-        requirements: requirementCells(requirements),
+        pendingRequirements: requirements.filter((item) => !requirementDone(item.status)).map((item) => item.key),
+        requirements: requirementCells(requirements, scansNeeded),
         internshipStatus: internshipStatus(profile),
         archived: Boolean(row.archived_at),
         updatedAt: row.updated_at,
+        batch: profile.batch,
+        workDays: profile.workDays,
+        outcome: profile.outcome,
+        suspensions: suspensionsOf.get(row.id) ?? [],
+        linkOpenUntil: openLinks.get(row.id) ?? null,
       };
     })
     .sort((a, b) => a.sortName.localeCompare(b.sortName));
@@ -453,6 +557,7 @@ export function getSettings(db: Db): AppSettings {
   const settings: AppSettings = { ...DEFAULT_SETTINGS };
   for (const row of all<{ key: string; value: string }>(db, 'SELECT key, value FROM settings')) {
     if (row.key === 'companyName' || row.key === 'companyAddress' || row.key === 'linkBaseUrl') settings[row.key] = row.value;
+    else if (row.key === 'scansFromBatch') settings.scansFromBatch = /^\d{1,4}$/.test(row.value) && Number(row.value) > 0 ? Number(row.value) : null;
   }
   return settings;
 }

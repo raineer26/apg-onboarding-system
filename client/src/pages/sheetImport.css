@@ -1,0 +1,52 @@
+/* Settings → Backups and data: importing HR's intern sheet (.xlsx). */
+
+.sheet-import .muted { color: var(--quiet); }
+.sheet-done { margin-bottom: 12px; }
+.sheet-path { color: var(--ink); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .7rem; word-break: break-all; }
+
+.sheet-batches { max-width: 620px; }
+.sheet-num { text-align: right; }
+.data-table th.sheet-num { text-align: right; }
+.sheet-batches td.is-warning { color: var(--amber); font-weight: 600; }
+.sheet-note { margin: 8px 0 0; }
+
+.sheet-sections { display: grid; gap: 8px; margin-top: 14px; }
+.sheet-section { border: 1px solid rgba(198, 162, 84, .16); border-radius: var(--radius-md); background: rgba(0, 0, 0, .12); }
+.sheet-section.is-warning { border-color: rgba(233, 176, 76, .35); }
+.sheet-section > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: var(--ink); font-size: var(--fs-12); font-weight: 600; list-style: none; cursor: pointer; }
+.sheet-section > summary::-webkit-details-marker { display: none; }
+.sheet-section > summary:hover { color: var(--gold-bright); }
+.sheet-section > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--radius-md); }
+.sheet-section.is-warning > summary { color: var(--amber); }
+.sheet-section-chevron { flex: none; width: 14px; height: 14px; color: var(--gold); transition: transform 160ms var(--ease-soft); }
+.sheet-section[open] > summary .sheet-section-chevron { transform: rotate(90deg); }
+.sheet-section-count { min-width: 22px; padding: 1px 7px; color: var(--muted); background: rgba(255, 255, 255, .05); border-radius: 999px; font-size: .7rem; text-align: center; }
+.sheet-section-body { max-height: 360px; overflow: auto; padding: 0 12px 10px; }
+.sheet-section-body > .field-hint { display: block; margin: 8px 0 0; }
+
+.sheet-rows { margin: 0; padding: 0; list-style: none; }
+.sheet-rows > li { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid rgba(198, 162, 84, .1); font-size: var(--fs-12); }
+.sheet-rows > li:first-child { border-top: 0; }
+.sheet-rows.is-compact > li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 6px 0; }
+.sheet-row-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.sheet-row-name strong { color: var(--ink); font-weight: 600; }
+.sheet-row-name a { color: var(--gold-bright); font-weight: 600; text-decoration: none; }
+.sheet-row-name a:hover { text-decoration: underline; }
+.sheet-row-where { color: var(--quiet); font-size: .7rem; }
+.sheet-row-id { color: var(--muted); font-size: .7rem; }
+.sheet-row-detail { color: var(--muted); line-height: 1.45; }
+.sheet-problems { margin: 0; padding-left: 16px; color: var(--amber); line-height: 1.45; }
+.sheet-problems.is-quiet { color: var(--quiet); }
+
+.sheet-row-remarks { color: var(--ink); line-height: 1.45; }
+.sheet-colour { margin-top: -4px; margin-bottom: 10px; }
+
+.sheet-how { display: block; color: var(--quiet); font-size: .7rem; }
+.sheet-how.is-similar, .sheet-how.is-alias { color: var(--gold-bright); }
+.sheet-how.is-course { color: var(--amber); }
+
+.sheet-save-note { margin-right: auto; color: var(--muted); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-section-chevron { transition: none; }
+}

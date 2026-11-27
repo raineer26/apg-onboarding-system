@@ -10,9 +10,12 @@ import { PDFDocument } from 'pdf-lib';
 import {
   type AttendanceImportReport,
   type AttentionItem,
+  type BatchInfo,
   type InternRecord,
+  type InternSummary,
   type SchoolEntry,
   type SubmissionView,
+  addDaysIso,
   todayIso,
 } from '@apg/shared';
 import { createApp, createContext } from '../src/app.ts';
@@ -183,6 +186,175 @@ describe('intern records and the checklist', () => {
     const file = await agent.get(`/api/files/${item.file!.id}`);
     expect(file.status).toBe(200);
     expect(file.headers['content-type']).toContain('application/pdf');
+  });
+
+  it('keeps batches, work days, outcomes, remarks and the day a physical copy came in', async () => {
+    // A record of its own, removed at the end, so the other tests keep theirs as they were.
+    const created = await agent.post('/api/interns').send({ firstName: 'Bea', lastName: 'Cruz', requiredHours: 300, startDate: '2026-06-01' });
+    const id = (created.body as InternRecord).id;
+    const reqItem = (record: InternRecord, key: string) => record.requirements.find((item) => item.key === key)!;
+
+    expect((await agent.patch(`/api/interns/${id}`).send({ batch: 10 })).status).toBe(200);
+    let res = await agent.patch(`/api/interns/${id}`).send({ workDays: ['sat', 'sun', 'mon', 'tue', 'wed'], remarks: 'Stayed on as a volunteer' });
+    expect(res.status).toBe(200);
+    expect((res.body as InternRecord).profile).toMatchObject({ batch: 10, workDays: ['mon', 'tue', 'wed', 'sat', 'sun'], remarks: 'Stayed on as a volunteer' });
+    expect((await agent.patch(`/api/interns/${id}`).send({ workDays: [] })).status).toBe(400);
+    expect((await agent.patch(`/api/interns/${id}`).send({ batch: 'ten' })).status).toBe(400);
+
+    const saved = await agent.put('/api/batches/10').send({ startsOn: '2026-10-26', notes: 'October intake' });
+    expect(saved.status).toBe(200);
+    expect((saved.body as BatchInfo[]).find((batch) => batch.number === 10)).toMatchObject({ startsOn: '2026-10-26', notes: 'October intake', interns: 1, current: 1 });
+
+    // The physical copy's day: today when ticked, then the day HR types; none once unticked.
+    res = await agent.patch(`/api/interns/${id}/requirements/clearance`).send({ originalReceived: true });
+    expect(reqItem(res.body, 'clearance').receivedOn).toBe(todayIso());
+    res = await agent.patch(`/api/interns/${id}/requirements/clearance`).send({ receivedOn: '2026-10-05' });
+    expect(reqItem(res.body, 'clearance').receivedOn).toBe('2026-10-05');
+    expect((await agent.patch(`/api/interns/${id}/requirements/clearance`).send({ receivedOn: '05/10/2026' })).status).toBe(400);
+
+    // Not needed (the HR sheet's N/A) counts as done and is not asked for.
+    res = await agent.patch(`/api/interns/${id}/requirements/endorsement_letter`).send({ notNeeded: true });
+    expect(reqItem(res.body, 'endorsement_letter').status).toBe('not_needed');
+    const row = ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === id)!;
+    expect(row.pendingRequirements).not.toContain('endorsement_letter');
+    expect(row).toMatchObject({ batch: 10, workDays: ['mon', 'tue', 'wed', 'sat', 'sun'], outcome: '' });
+
+    // An outcome shows instead of the worked-out status. Completed earns a certificate until one is recorded.
+    res = await agent.patch(`/api/interns/${id}`).send({ outcome: 'completed' });
+    expect((res.body as InternRecord).internshipStatus).toBe('completed');
+    const flagged = (items: AttentionItem[]) => items.find((item) => item.key === 'certificate')?.interns.some((intern) => intern.id === id) ?? false;
+    expect(flagged((await agent.get('/api/attention')).body)).toBe(true);
+    res = await agent.put(`/api/interns/${id}/documents/coc/outside`).send({ issuedOn: '2026-03-25' });
+    expect((res.body as InternRecord).documents.find((doc) => doc.key === 'coc')).toMatchObject({ source: 'outside', issuedOn: '2026-03-25', file: null });
+    expect(flagged((await agent.get('/api/attention')).body)).toBe(false);
+
+    // A terminated intern is not chased for papers or hours.
+    res = await agent.patch(`/api/interns/${id}`).send({ outcome: 'terminated' });
+    expect((res.body as InternRecord).internshipStatus).toBe('terminated');
+    const attention = (await agent.get('/api/attention')).body as AttentionItem[];
+    expect(attention.some((item) => item.interns.some((intern) => intern.id === id))).toBe(false);
+    const actions = ((await agent.get(`/api/interns/${id}/activity`)).body as { action: string }[]).map((entry) => entry.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'Put the intern in Batch 10',
+        'Marked the internship as Terminated',
+        'Marked the Recommendation or Endorsement Letter as not needed',
+        'Set the day the physical copy of the NBI or Police Clearance came in to Oct 5, 2026',
+      ]),
+    );
+
+    expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
+  });
+
+  it('makes intern links for a whole batch at once, keeping links that are still open', async () => {
+    const make = async (firstName: string) => ((await agent.post('/api/interns').send({ firstName, lastName: 'Lim' })).body as InternRecord).id;
+    const [ana, ben, cy] = [await make('Ana'), await make('Ben'), await make('Cy')];
+    // Ben already has an open link; it must keep working.
+    const bens = ((await agent.post(`/api/interns/${ben}/link`).send({ days: 14 })).body as InternRecord).link!.token;
+
+    let res = await agent.post('/api/links/batch').send({ internIds: [ana, ben], days: 30 });
+    expect(res.status).toBe(200);
+    const body = res.body as { made: number[]; records: InternRecord[] };
+    expect(body.made).toEqual([ana]);
+    expect(body.records.map((record) => record.id)).toEqual([ana, ben]);
+    expect(body.records[0].link).toMatchObject({ revoked: false, expired: false });
+    expect(body.records[1].link!.token).toBe(bens);
+    // Each link is the intern's own.
+    expect(body.records[0].link!.token).not.toBe(bens);
+    expect(((await request(app).get(`/api/submit/${body.records[0].link!.token}`)).body as SubmissionView).firstName).toBe('Ana');
+
+    // An archived intern stops the whole batch, so nothing is half done; bad days, empty and repeated lists are refused.
+    expect((await agent.patch(`/api/interns/${cy}`).send({ archived: true })).status).toBe(200);
+    res = await agent.post('/api/links/batch').send({ internIds: [cy], days: 14 });
+    expect(res.status).toBe(400);
+    expect(((await agent.get(`/api/interns/${cy}`)).body as InternRecord).link).toBeNull();
+    expect((await agent.post('/api/links/batch').send({ internIds: [ana], days: 999 })).status).toBe(400);
+    expect((await agent.post('/api/links/batch').send({ internIds: [] })).status).toBe(400);
+    expect((await agent.post('/api/links/batch').send({ internIds: [ana, ana] })).status).toBe(400);
+    expect((await agent.post('/api/links/batch').send({ internIds: [999999] })).status).toBe(404);
+
+    const actions = ((await agent.get(`/api/interns/${ana}/activity`)).body as { action: string }[]).map((entry) => entry.action);
+    expect(actions.some((action) => action.startsWith('Made a new intern link, open until'))).toBe(true);
+    for (const id of [ana, ben, cy]) expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
+  });
+
+  it('suspends an intern on certain weekdays for a while, and lifts it', async () => {
+    const id = ((await agent.post('/api/interns').send({ firstName: 'Rio', lastName: 'Dizon', requiredHours: 300 })).body as InternRecord).id;
+    const today = todayIso();
+    const lastWeek = addDaysIso(today, -7);
+    const nextWeek = addDaysIso(today, 7);
+
+    let res = await agent.post(`/api/interns/${id}/suspensions`).send({ days: ['tue'], startsOn: lastWeek, endsOn: nextWeek, reason: '3 lates' });
+    expect(res.status).toBe(201);
+    expect((res.body as InternRecord).suspensions).toMatchObject([{ days: ['tue'], startsOn: lastWeek, endsOn: nextWeek, reason: '3 lates' }]);
+    const running = (res.body as InternRecord).suspensions[0].id;
+    const row = async () => ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === id)!;
+    expect((await row()).suspensions.map((item) => item.id)).toEqual([running]);
+
+    // Weekdays only, at least one; a first day; a last day after it (or none, until lifted).
+    for (const bad of [
+      { days: [], startsOn: today },
+      { days: ['sat'], startsOn: today },
+      { days: ['tue'], startsOn: 'next week' },
+      { days: ['tue'], startsOn: today, endsOn: lastWeek },
+    ]) {
+      expect((await agent.post(`/api/interns/${id}/suspensions`).send(bad)).status).toBe(400);
+    }
+
+    // One that has not started is removed when lifted.
+    res = await agent.post(`/api/interns/${id}/suspensions`).send({ days: ['fri', 'tue'], startsOn: addDaysIso(today, 3) });
+    const upcoming = (res.body as InternRecord).suspensions.find((item) => item.id !== running)!;
+    expect(upcoming).toMatchObject({ days: ['tue', 'fri'], endsOn: null, reason: '' });
+    res = await agent.post(`/api/interns/${id}/suspensions/${upcoming.id}/lift`);
+    expect((res.body as InternRecord).suspensions.map((item) => item.id)).toEqual([running]);
+
+    // One that is running ends yesterday, stays on the record, and leaves the list.
+    res = await agent.post(`/api/interns/${id}/suspensions/${running}/lift`);
+    expect((res.body as InternRecord).suspensions[0].endsOn).toBe(addDaysIso(today, -1));
+    expect((await row()).suspensions).toEqual([]);
+    expect((await agent.post(`/api/interns/${id}/suspensions/${running}/lift`)).status).toBe(400);
+    expect((await agent.post(`/api/interns/${id}/suspensions/999999/lift`)).status).toBe(404);
+
+    const actions = ((await agent.get(`/api/interns/${id}/activity`)).body as { action: string }[]).map((entry) => entry.action);
+    expect(actions.some((action) => action.startsWith('Suspended the intern: Every Tuesday, ') && action.endsWith('(3 lates)'))).toBe(true);
+    expect(actions.some((action) => action.startsWith('Removed a suspension before it started: Every Tuesday and Friday'))).toBe(true);
+    expect(actions.some((action) => action.startsWith('Lifted the suspension: Every Tuesday, '))).toBe(true);
+
+    expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
+  });
+
+  it('asks batches before scanned copies started for physical copies only', async () => {
+    const created = await agent.post('/api/interns').send({ firstName: 'Lia', lastName: 'Ramos', requiredHours: 300, startDate: '2025-03-03' });
+    const id = (created.body as InternRecord).id;
+    expect((await agent.patch(`/api/interns/${id}`).send({ batch: 4 })).status).toBe(200);
+    expect((await agent.patch(`/api/interns/${id}/requirements/clearance`).send({ originalReceived: true })).status).toBe(200);
+    const clearance = (record: InternRecord) => record.requirements.find((item) => item.key === 'clearance')!;
+    const scanFlagged = async () =>
+      ((await agent.get('/api/attention')).body as AttentionItem[]).find((item) => item.key === 'scan')?.interns.some((intern) => intern.id === id) ?? false;
+
+    // Every batch is asked for scans until a first batch is set.
+    let record = (await agent.get(`/api/interns/${id}`)).body as InternRecord;
+    expect(record.scansNeeded).toBe(true);
+    expect(clearance(record).status).toBe('needs_scan');
+    expect(await scanFlagged()).toBe(true);
+
+    expect((await agent.put('/api/settings').send({ scansFromBatch: 'ten' })).status).toBe(400);
+    expect((await agent.put('/api/settings').send({ scansFromBatch: 10 })).body.settings.scansFromBatch).toBe(10);
+    record = (await agent.get(`/api/interns/${id}`)).body as InternRecord;
+    expect(record.scansNeeded).toBe(false);
+    expect(clearance(record).status).toBe('complete');
+    const row = ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === id)!;
+    expect(row.requirements.find((cell) => cell.key === 'clearance')).toMatchObject({ status: 'complete', scan: null, physical: true });
+    expect(row.requirementsComplete).toBe(1);
+    expect(await scanFlagged()).toBe(false);
+
+    // Batch 10 and later still need both copies.
+    record = (await agent.patch(`/api/interns/${id}`).send({ batch: 10 })).body as InternRecord;
+    expect(record.scansNeeded).toBe(true);
+    expect(clearance(record).status).toBe('needs_scan');
+
+    expect((await agent.put('/api/settings').send({ scansFromBatch: null })).body.settings.scansFromBatch).toBe(null);
+    expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
   });
 
   it('rejects files that are not what the item accepts', async () => {

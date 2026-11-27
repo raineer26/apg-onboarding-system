@@ -6,10 +6,11 @@ import { appUrl } from '../apps.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
-import { LargerTextSetting, LoadFailed, Shell, formatTimestamp, useLoad } from '../components/ui.tsx';
+import { backFromSettings, formatTimestamp, LargerTextSetting, LoadFailed, Shell, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 import { AttendanceImportPanel } from './AttendanceImportPanel.tsx';
+import { SheetImportPanel } from './SheetImportPanel.tsx';
 import { BackupPanel } from './BackupPanel.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -246,7 +247,7 @@ export function SettingsPage() {
   const lanAddresses = settingsLoad.result.state === 'ready' ? settingsLoad.result.data.lanAddresses : [];
 
   // What is saved, to show "Save changes" only where something was changed.
-  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.linkBaseUrl]);
+  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.linkBaseUrl, settings.scansFromBatch]);
   const [saved, setSaved] = useState<AppSettings | null>(null);
   useEffect(() => {
     if (settingsLoad.result.state === 'ready') setSaved(settingsLoad.result.data.settings);
@@ -256,6 +257,7 @@ export function SettingsPage() {
   const dirty = Boolean(isAdmin && values && saved && comparable(values) !== comparable(saved));
   const detailsChanged = changed((settings) => settings.companyName);
   const linkChanged = changed((settings) => settings.linkBaseUrl);
+  const scansChanged = changed((settings) => settings.scansFromBatch);
   const saveBar = (show: boolean) =>
     show ? (
       <div className="panel-save">
@@ -269,6 +271,7 @@ export function SettingsPage() {
 
   return (
     <Shell
+      back={backFromSettings('/', 'Back to Interns')}
       title="Settings"
       toolbar={
         dirty ? (
@@ -418,6 +421,40 @@ export function SettingsPage() {
                 <SettingsInput name="companyName" values={values} error={error} onChange={update} />
                 {saveBar(detailsChanged)}
               </section>
+              <section className="panel" aria-labelledby="requirement-settings">
+                <div className="panel-head">
+                  <h2 id="requirement-settings">Requirements</h2>
+                </div>
+                <div className="field">
+                  <label htmlFor="setting-scansFromBatch">{SETTINGS_LABELS.scansFromBatch}</label>
+                  <input
+                    id="setting-scansFromBatch"
+                    form="settings-form"
+                    className="input input-batch tabular"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    placeholder="Every batch"
+                    value={values.scansFromBatch ?? ''}
+                    aria-invalid={error?.field === 'scansFromBatch'}
+                    onChange={(event) =>
+                      setValues((current) => (current ? { ...current, scansFromBatch: event.target.value ? Number(event.target.value) : null } : current))
+                    }
+                  />
+                  {error?.field === 'scansFromBatch' ? (
+                    <span className="field-error" role="alert">
+                      {error.message}
+                    </span>
+                  ) : (
+                    <span className="field-hint">
+                      Earlier batches handed in physical copies only, so their checklists ask for the physical copy alone. Leave
+                      empty to ask every batch for scanned copies.
+                    </span>
+                  )}
+                </div>
+                {saveBar(scansChanged)}
+              </section>
               <p className="settings-group-label">IT setup</p>
             <section className="panel" aria-labelledby="link-settings">
               <div className="panel-head">
@@ -460,6 +497,7 @@ export function SettingsPage() {
           <p className="settings-group-label">Backups and data</p>
           <BackupPanel />
           <AttendanceImportPanel />
+          <SheetImportPanel />
         </section>
       ) : null}
 

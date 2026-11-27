@@ -1,0 +1,28 @@
+/* Intern links for a whole batch: who gets one, then each intern's message to copy, and QR slips to print. */
+
+.batch-links-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
+.batch-links-pick { display: flex; gap: 2px; }
+.batch-links-summary { margin-bottom: 10px; color: var(--ink); font-size: var(--fs-14); }
+.batch-links-warning { margin-bottom: 10px; }
+.batch-links-list { display: grid; gap: 4px; max-height: min(48vh, 420px); margin: 0; padding: 0 2px 0 0; overflow-y: auto; list-style: none; }
+.batch-links-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 10px; background: rgba(0, 0, 0, .18); border: 1px solid rgba(198, 162, 84, .12); border-radius: var(--radius-md); }
+.batch-links-list.is-choosing > li { padding: 0; }
+.batch-links-choice { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; }
+.batch-links-choice input { flex: none; width: 16px; height: 16px; accent-color: var(--gold); }
+.batch-links-choice.is-disabled { cursor: not-allowed; opacity: .6; }
+.batch-links-who { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-12); }
+.batch-links-who strong { font-weight: 600; }
+.batch-links-who span { color: var(--quiet); }
+.batch-links-days { max-width: 220px; margin-top: 14px; }
+
+/* The QR slips exist only while printing: one page of cut-out slips, three to a row. */
+.qr-slips { display: none; }
+@media print {
+  body > *:not(.qr-slips) { display: none !important; }
+  html, body { background: #fff !important; }
+  .qr-slips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; color: #000; font-family: 'Poppins', sans-serif; }
+  .qr-slip { display: grid; justify-items: center; gap: 6px; padding: 14px 10px 12px; text-align: center; border: 1px dashed #999; break-inside: avoid; }
+  .qr-slip-name { font-size: 11pt; font-weight: 600; }
+  .qr-slip-text { font-size: 8pt; line-height: 1.35; }
+  .qr-slip-until { color: #444; font-size: 7.5pt; }
+}

@@ -133,7 +133,7 @@ export const ACCEPT_DESCRIPTION: Record<FileKind, string> = {
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
-export type RequirementStatus = 'complete' | 'needs_original' | 'needs_scan' | 'missing';
+export type RequirementStatus = 'complete' | 'needs_original' | 'needs_scan' | 'missing' | 'not_needed';
 
 /**
  * Each item has two parts:
@@ -144,6 +144,18 @@ export interface RequirementProgress {
   submitted: boolean;
   originalReceived: boolean;
   hasFile: boolean;
+  /** HR marked it as not needed for this intern (counts as done). */
+  notNeeded?: boolean;
+  /** False for an intern in a batch before scanned copies started: the physical copy alone completes the item. */
+  scanNeeded?: boolean;
+}
+
+/**
+ * Scanned copies started with a batch (Settings, "Scanned copies start with Batch"); interns in earlier batches handed
+ * in physical copies only. An intern with no batch yet, or no batch set in Settings, is asked for both.
+ */
+export function scansNeededFor(batch: number | null, scansFromBatch: number | null): boolean {
+  return scansFromBatch === null || batch === null || batch >= scansFromBatch;
 }
 
 export function scanDone(state: RequirementProgress): boolean {
@@ -159,8 +171,16 @@ export function physicalDone(def: RequirementDefinition, state: RequirementProgr
  * - needs_scan: some of it is in, but the scanned copy is not stored yet
  * - needs_original: the scan is stored, but the physical copy is not in the cabinet yet
  * - complete: everything the item needs is in
+ * - not_needed: HR marked it as not needed for this intern (counts as done)
+ *
+ * Where no scanned copy is asked for (an earlier batch), the physical copy alone makes it complete.
  */
 export function requirementStatus(def: RequirementDefinition, state: RequirementProgress): RequirementStatus {
+  if (state.notNeeded) return 'not_needed';
+  if (state.scanNeeded === false) {
+    if (physicalDone(def, state)) return 'complete';
+    return state.submitted || state.hasFile ? 'needs_original' : 'missing';
+  }
   const scan = scanDone(state);
   const physical = physicalDone(def, state);
   if (scan && physical) return 'complete';
@@ -174,4 +194,10 @@ export const REQUIREMENT_STATUS_LABEL: Record<RequirementStatus, string> = {
   needs_original: 'Physical copy pending',
   needs_scan: 'Scanned copy pending',
   missing: 'Not submitted',
+  not_needed: 'Not needed',
 };
+
+/** Complete, or not needed for this intern: nothing more to collect. */
+export function requirementDone(status: RequirementStatus): boolean {
+  return status === 'complete' || status === 'not_needed';
+}

@@ -1,0 +1,11 @@
+/* Needs attention: the small card a count shows on hover or focus. */
+
+.attention-peek { position: absolute; top: calc(100% + 6px); z-index: 45; width: 360px; max-width: calc(100% - 12px); padding: 11px 14px 9px; background: var(--surface-raised); border: 1px solid var(--line-bright); border-radius: var(--radius-md); box-shadow: 0 14px 34px rgba(0, 0, 0, .55); animation: fade-up 140ms var(--ease-soft); }
+.attention-peek-title { margin: 0 0 6px; color: var(--ink); font-size: var(--fs-12); font-weight: 600; }
+.attention-peek ul { margin: 0; padding: 0; list-style: none; }
+.attention-peek li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid rgba(198, 162, 84, .1); font-size: var(--fs-12); }
+.attention-peek li:first-child { border-top: 0; }
+.attention-peek a { min-width: 0; overflow: hidden; color: var(--ink); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.attention-peek a:hover, .attention-peek a:focus-visible { color: var(--gold-bright); }
+.attention-peek-note { flex: 0 1 auto; max-width: 55%; overflow: hidden; color: var(--quiet); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.attention-peek-foot { margin: 6px 0 0; padding-top: 6px; color: var(--quiet); font-size: .7rem; border-top: 1px solid rgba(198, 162, 84, .1); }

@@ -1,4 +1,5 @@
 import { formatDateShort, isIsoDate, todayIso } from './format.ts';
+import { DEFAULT_WORK_DAYS, type WorkDay, workDayOf } from './workdays.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -29,13 +30,18 @@ function utc(iso: string): number {
   return Date.UTC(y, m - 1, d);
 }
 
-/** Monday-to-Friday days from `from` to `to`, both included. 0 when `to` is before `from`. */
-export function weekdaysBetween(from: string, to: string): number {
+/** The intern's work days, Monday to Friday when none are given. */
+function daysOf(days: readonly WorkDay[] | undefined): readonly WorkDay[] {
+  return days && days.length ? days : DEFAULT_WORK_DAYS;
+}
+
+/** Work days (Monday to Friday unless given) from `from` to `to`, both included. 0 when `to` is before `from`. */
+export function weekdaysBetween(from: string, to: string, workDays?: readonly WorkDay[]): number {
   if (!isIsoDate(from) || !isIsoDate(to)) return 0;
+  const days = daysOf(workDays);
   let count = 0;
   for (let t = utc(from); t <= utc(to); t += DAY_MS) {
-    const day = new Date(t).getUTCDay();
-    if (day !== 0 && day !== 6) count += 1;
+    if (days.includes(workDayOf(new Date(t).getUTCDay()))) count += 1;
   }
   return count;
 }
@@ -69,13 +75,12 @@ export interface HoursProgress {
 
 const addDays = (iso: string, days: number) => new Date(utc(iso) + days * DAY_MS).toISOString().slice(0, 10);
 
-/** The date on which `count` more weekdays will have passed, counting `from` itself if it is a weekday. */
-function afterWeekdays(from: string, count: number): string {
+/** The date on which `count` more work days will have passed, counting `from` itself if it is a work day. */
+function afterWeekdays(from: string, count: number, workDays: readonly WorkDay[]): string {
   let date = from;
   let left = count;
   for (;;) {
-    const day = new Date(utc(date)).getUTCDay();
-    if (day !== 0 && day !== 6) {
+    if (workDays.includes(workDayOf(new Date(utc(date)).getUTCDay()))) {
       left -= 1;
       if (left <= 0) return date;
     }
@@ -84,9 +89,10 @@ function afterWeekdays(from: string, count: number): string {
 }
 
 export function hoursProgress(
-  profile: { completedHours: number; requiredHours: number; startDate: string | null; endDate: string | null },
+  profile: { completedHours: number; requiredHours: number; startDate: string | null; endDate: string | null; workDays?: readonly WorkDay[] },
   today: string = todayIso(),
 ): HoursProgress {
+  const days = daysOf(profile.workDays);
   const rendered = Math.max(0, profile.completedHours || 0);
   const required = Math.max(0, profile.requiredHours || 0);
   const remaining = Math.max(0, required - rendered);
@@ -94,7 +100,7 @@ export function hoursProgress(
   const done = required > 0 && remaining === 0;
   const endDate = profile.endDate && isIsoDate(profile.endDate) ? profile.endDate : null;
   const startDate = profile.startDate && isIsoDate(profile.startDate) ? profile.startDate : null;
-  const weekdaysLeft = endDate && today <= endDate ? weekdaysBetween(startDate && today < startDate ? startDate : today, endDate) : null;
+  const weekdaysLeft = endDate && today <= endDate ? weekdaysBetween(startDate && today < startDate ? startDate : today, endDate, days) : null;
   const perWeekdayNeeded = !done && required && weekdaysLeft ? remaining / weekdaysLeft : null;
   let calendarPercent: number | null = null;
   if (startDate && endDate && utc(endDate) > utc(startDate)) {
@@ -106,10 +112,10 @@ export function hoursProgress(
   let pacePerWeekday: number | null = null;
   let projectedEnd: string | null = null;
   if (startDate && required && !done) {
-    const elapsed = today > startDate ? weekdaysBetween(startDate, addDays(today, -1)) : 0;
+    const elapsed = today > startDate ? weekdaysBetween(startDate, addDays(today, -1), days) : 0;
     pacePerWeekday = elapsed >= 3 && rendered > 0 ? Math.min(8, rendered / elapsed) : 8;
     const daysNeeded = Math.max(1, Math.ceil(remaining / pacePerWeekday));
-    projectedEnd = afterWeekdays(today < startDate ? startDate : today, daysNeeded);
+    projectedEnd = afterWeekdays(today < startDate ? startDate : today, daysNeeded, days);
   }
   const shownEnd = endDate ?? projectedEnd;
   return {

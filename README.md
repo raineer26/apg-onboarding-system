@@ -3,12 +3,12 @@
 Two small web apps for APG HR, used side by side and signed in to with the same HR account:
 
 - **APG Onboard** (port 4310): each intern's onboarding record, instead of Drive folders and Sheets: profile,
-  requirements, OJT hours, ID card, intern links and the school directory.
+  requirements, OJT hours, ID card and intern links.
 - **APG Certify** (port 4320): certificates: Certificates of Completion, awards and custom certificates, with their
   templates, signatories and signature pictures.
 
 They are separate systems, each at its own address and showing only its own icon and name at the top left
-(Onboard's person with a check, `client/src/assets/onboard-icon.svg`; Certify's company-issued certificate,
+(Onboard's company-issued magnifier with a person and a check, `client/src/assets/onboard-icon.png`; Certify's company-issued certificate,
 `client/src/assets/certify-icon.png`). HR signs in once, on a sign-in page that carries the company's mark, and then
 picks a system on **Choose a system** (`/systems` in either app). The grid icon (**Systems**) at the top right of every page goes back
 to that choice without signing out, and buttons such as **Open in Certify** link the two directly. A link to a page
@@ -22,10 +22,15 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   in the attendance system), required and completed OJT hours, and start and end dates. The profile also
   supplies the details printed on the Certificate of Completion.
 - **Requirements checklist**: Medical Certificate, NBI or Police Clearance, MOU, Recommendation or Endorsement Letter, and
-  CV or Résumé, each a card with a **Scan** and a **Paper** box:
-  - **Scan**: ticked when the scanned copy is in. The stored file is an eye icon: hover for its name, size and date,
+  CV or Résumé, each a card with a **Scanned copy** and a **Physical copy** box:
+  - **Scanned copy**: ticked when the scanned copy is in. The stored file is an eye icon: hover for its name, size and date,
     press to preview it; replace and remove appear when the card is hovered. Drop a file on a card to upload it.
-  - **Paper**: ticked when the paper copy is in the intern's file in the HR cabinet (the CV too).
+  - **Physical copy**: ticked when the signed original is in the intern's file in the HR cabinet (the CV too).
+  - **Earlier batches, physical copies only**: scanned copies started with Batch 10 (Settings → Requirements →
+    "Scanned copies start with Batch"). Interns in earlier batches handed in physical copies only, so their cards have
+    the Physical copy box alone and an item is complete once it is ticked; they are not counted under "missing scanned
+    copies". A scan uploaded for one of them anyway stays on the card. Batch 10, later batches and interns with no
+    batch yet need both copies. Leaving the setting empty asks every batch for scanned copies.
 
   Each card's icon, top edge and status line are green when complete, amber when one copy is missing, and coral when
   nothing has come in; a line of five segments above the cards shows the whole checklist at a glance.
@@ -33,34 +38,67 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   files on the checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to
   check before uploading.
 - **Intern list**:
-  - A one-line **Needs attention** strip, most urgent first: finished interns without a certificate, paper copies to
-    collect, missing scans, intern links about to stop, interns behind on hours, and internships ending within 30
-    days. Each count filters the list (press it again to show everyone); **Show names** opens the full lines with the
-    interns' names and stays open or closed as left.
-  - Search (press `/`), plus filters for internship status, requirements (including "missing a specific item"),
-    school, role and archived.
-  - Each row shows the intern's name with their employee ID and role underneath. The school is on the intern's record
+  - A **Needs attention** strip, most urgent first, with every count shown (they wrap onto a second line only on a
+    narrow screen):
+    finished interns without a certificate, physical copies to collect, missing scanned copies, intern links about to stop,
+    interns behind on hours, and internships ending within 30 days. An amber edge, a slow pulse and the number of
+    interns flagged make it easy to notice. Each count filters the list (press it again to show everyone); hovering a
+    count shows a small card with up to five names and why (for example which physical copies they owe).
+  - Search (press `/`) and, beside it and always shown, three dropdowns: **which interns** (Current interns, Past
+    interns, All interns, or one batch, newest first, each with a count; a batch shows everyone in it, past interns
+    included, with their status), **internship status** and **requirements**. A small **More** button opens school,
+    role and Group by. Changed filters show "Showing N of M" and **Clear all** under the row.
+  - Each row shows the intern's name with their employee ID, role and the days they can come in ("Mon–Fri",
+    from the HR sheet's Schedule column) underneath. The school is on the intern's record
     (and the list can still be searched, filtered and grouped by it). The Internship column shows the status only; the
     start and end dates are on the intern's record.
-  - Grouping, sortable columns, and a **Checklist** view with one mark per requirement: a check when every copy is
-    in, the name of the copy still missing ("Paper" or "Scan"), or a cross when nothing has come in. Interns with
-    everything in fold into one line at the bottom ("13 interns have everything in. Show them").
+  - Grouping (by **batch**, newest first, or by status, school, role, start month or progress), sortable columns, and
+    a **Checklist** view with one mark per requirement: a check when every copy is in, the name of the copy still
+    missing ("Physical copy" or "Scanned copy"), "N/A" when it is not needed, or a cross when nothing has come in.
+    Interns with everything in fold into one line at the bottom ("13 interns have everything in. Show them").
   - Long lists come in pages: 10 to a page, or 25 or 50 ("Show" under the list, remembered on that computer). The
-    same goes for Schools, HR accounts, an intern's History, and the Activity log (25 to a page there).
-  - Export of what's on screen to a spreadsheet (CSV).
+    same goes for HR accounts, an intern's History, and the Activity log (25 to a page there).
+  - Export of what's on screen to a spreadsheet (CSV), with batch and work days.
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
+- **Suspensions** (rare: an intern who comes in late two or three times may not come in on certain weekdays for a
+  while). On the intern's record, **More → Suspend**: tick the weekdays (e.g. Tue), the first day, the last day (or
+  leave it empty until lifted) and a reason if wanted (e.g. "3 lates"). While it runs, or before it starts, a red
+  **Suspended** line sits above the record's tabs with **Lift**, and the Interns list shows a red **Suspended Tue** tag
+  on the intern's row. It ends by itself after the last day; lifting one that has started ends it yesterday (the days
+  served stay on record), and lifting one that has not started removes it. Each is kept in the intern's History. It
+  does not change the estimated end date: that follows the hours rendered, so days missed show there anyway.
 - **Intern record**: the intern's **APG ID**. The front is the picture of their printed ID from the attendance system
   (or, until there is one, a drawn card in the same design). Click it to turn it over: the back, styled like the
   printed card's back, holds the contact details (mobile, email, address, emergency contact, school OJT
-  coordinator, He/She on certificates). Beside it, a strip with the school and course, OJT hours (completed of required) and the internship dates and
-  status, then three tabs: **Requirements** (a progress line and one card per requirement, plus a drop tile for
-  several files), **OJT hours** and **Documents**. The OJT hours tab adds what the strip does not show: a ring with the
-  progress as a percentage beside the hours remaining, and a **Pace** card (On track or Behind schedule, and the hours a
-  weekday needed to finish by the end date, or the intern's pace and estimated finish when there is no end date). Once
-  the hours are complete, the Pace card becomes **Next step**, with **Open in Certify**. **Update hours** sits on the
+  coordinator, He/She on certificates). The school and course are under the intern's name at the top; a small
+  **hours chip** at the top right, before Intern link, shows hours rendered of required with a thin bar (it opens OJT
+  details). Then three tabs:
+  **Requirements** (a progress line and one card per requirement, plus a drop tile for several files), **OJT details**
+  and **Documents**. OJT details starts with the internship in one line (dates and status, batch, work days), then a ring with the progress as a percentage beside the hours remaining, and a **Pace** card (On track or
+  Behind schedule, and the hours a work day needed to finish by the end date, or the intern's pace and estimated finish
+  when there is no end date). Once the hours are complete, the Pace card becomes **Next step**, with **Open in
+  Certify**; once HR marks how the internship ended (Completed, Incomplete, Terminated), there is no Pace card. **Update hours** sits on the
   same line as the tabs; HR types the hours rendered in hours and minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+- **Interns by batch** (since 2026-11-27, from HR's intern sheet; see [docs/INTERN-BATCHES.md](docs/INTERN-BATCHES.md)):
+  every intern APG has had is recorded, each in their **batch** (HR's intake groups: Batch 2, 3 … 10). An intern's
+  profile also has their **work days** (Mon–Fri, or e.g. Sat–Wed; the pace and the estimated end date count only
+  these), **remarks**, and **how the internship ended**: Completed, Incomplete or Terminated, shown
+  as the status instead of "Finished" (green, amber, red). Ended interns are archived but stay reachable (Past interns,
+  the Batch filter, search) and are not chased in Needs attention. On each requirement card the **Physical copy**
+  keeps the day it came in (set when ticked, changeable), and a requirement can be marked **Not needed** for an intern
+  (the sheet's N/A; counts as done). A Certificate of Completion given before APG Onboard can be recorded as **Already
+  given** (with its day) on the Documents tab. APG Onboard's own database is now the record; the Google Sheet is no
+  longer used.
+- **Import from the HR intern sheet** (Settings → Backups and data, admins): the one-time move of HR's Google Sheet
+  (File → Download → Microsoft Excel). The preview shows, per batch, who is new, who is already here (matched by APG
+  ID) and what gets filled in; then **Import** makes a backup and saves it all at once. It reads every batch tab, the
+  row colours of the sheet's legend (Completed, Incomplete, Terminated); other tabs, such as the cleaners' roster, are
+  not read (cleaning is not kept in Onboard), and a value it cannot read
+  is kept word for word in the intern's remarks. For interns already here it fills only what is empty (including the
+  day a ticked physical copy came in) and notes in their remarks only where the sheet truly disagrees (for example a
+  school written another way); name spellings are not noted. Running it again never duplicates.
 - **End dates are estimates until fixed:** an intern's end date depends on how they report, so when HR has not set one,
-  Onboard estimates it from the intern's own pace (hours so far over the weekdays since they started) and shows it as
+  Onboard estimates it from the intern's own pace (hours so far over the work days since they started) and shows it as
   "Dec 3, 2026 (est.)" on the intern page, the print sheet and in Certify. The estimate moves as their hours
   come in, and "ending soon" uses it too. A finished intern's end date is the day they reached their required hours.
 - **ID picture by hand:** an intern page's More menu can change or remove the picture of the printed ID (JPG, PNG or
@@ -73,24 +111,29 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   left alone.
   Hours count 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day. Payroll and bank details in the backup are
   never read or kept.
-- **School directory** (the **Schools** tab): one card per school, two side by side on a laptop. Each card has the
-  school's name and number of interns with **Edit** at the top, then the OJT coordinator's name, email, phone, office
-  address and notes (or **Add the coordinator** when there are none yet), then the school's interns as small links to
-  their records (the first six, then "+N more"). Interns are linked by the school name on their profile (capital letters and extra spaces don't
-  matter), and the coordinator shows on the intern's record and print sheet. Schools that interns list but that have no
-  details yet are flagged "Not in the directory yet". Renaming a school updates its interns' profiles, and so does changing the name while
-  adding details to a flagged school: its interns move to the new name, or join that school if the name is already in
-  the directory (details typed there fill in its blank ones).
-- **Search everything**: press Ctrl+K to jump to an intern (by name, employee ID, school or course), a school or
-  coordinator, or a page.
+- **Schools** (no page of their own since 2026-11-26): each intern's school and course are on their record. The
+  school's OJT coordinator (name, email, phone, office address and notes) shows on the back of the intern's ID card and
+  on the print sheet, and is added or changed there (**Add details** / **Edit**). Interns whose profiles name the same
+  school (capital letters and extra spaces don't matter) share its coordinator. Renaming a school there updates its
+  interns' profiles too: they move to the new name, or join that school if the name is already known (details typed
+  there fill in its blank ones). The profile form suggests known schools as the name is typed. To see a school's
+  interns, filter or group the Interns list by school, or find the school with Ctrl+K.
+- **Search everything**: press Ctrl+K to jump to an intern (by name, employee ID, school or course), a page, or a
+  school or coordinator (which lists that school's interns).
 - **Top right of every page**, in both apps: **?** (Help), a gear for **Settings** (lit while Settings or the Activity
   log is open; Settings is no longer a tab), a grid for **Systems**, and the signed-in name, whose menu has **Sign out**.
-  Onboard's tabs are **Interns** and **Schools**. Certify has no tabs: its home is the certificate maker, and its
-  Settings page has a Back link.
+  Neither app has section tabs: Onboard's home is the Interns list and Certify's is the certificate maker. Every page
+  has its buttons on the title's line. Inner pages (an intern's record, a certificate, Settings and the Activity log) have a
+  round **‹** Back button on the left of the title; hovering it says where it goes. Settings' goes to the page HR came
+  from (for example "Back to Interns" or "Back to Juan A. Dela Cruz"), with its filters.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
   with the link, and shows a QR code the intern can scan (also saved as an image for printing).
-- **Easy to use**: a "New here?" tip under the **?** (Help) on first visit, which opens the five "How it works" steps (Help shows
-  them any time), "?" tips that explain statuses, a **Larger text** switch in Settings (in each app; kept per
+- **Guided tour** (both apps): the page dims, one part at a time is highlighted, and a short card says what it is for,
+  with **Back**, **Next** and **Skip tour** (Escape also leaves; the arrow keys go back and forward). Onboard has a tour of
+  the Interns page and of an intern's record; Certify of the Certificates page and of the editor. On a first visit a
+  "New here?" tip under the **?** offers the tour; afterwards the **?** menu has "Take the tour of this page" and "How
+  it works". Steps for things not on the page (such as the Previous / Next bar of a single certificate) are left out.
+- **Easy to use**: the five "How it works" steps under the **?** (Help) any time, "?" tips that explain statuses, a **Larger text** switch in Settings (in each app; kept per
   computer), a Back link on inner pages, Undo after removing a file, and a warning with "Stay signed in" before the
   12-hour sign-in ends.
 - **Quiet motion**: progress fills in when a page opens (the OJT hours ring counts up from empty, the hours bars and
@@ -105,8 +148,13 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   Certify, including group certificates they are a member of (read from Certify; each opens there).
 - **Fits the screen**: laid out for a 1920×1080 laptop at 150%, with larger text and more room on bigger or 100%-scaled
   screens. Columns stack on tablets, and tables turn into cards on phones.
-- **Intern links**: HR can send an intern a private link (the **Intern link** button on their record). The intern opens a
-  phone-friendly page in three steps:
+- **Intern links**: HR can send an intern a private link (the **Intern link** button on their record). There is no
+  general sign-up link: each link opens one intern's own record only. For a whole batch at once, pick the batch in the
+  Interns list's "which interns" dropdown and press **Intern links**: tick who gets one (links still open are kept, as
+  a new one would stop them; archived interns cannot be ticked), choose how long new links work, then **Make links**.
+  Each intern gets their own link (in their History), with a **Copy message** button per intern (no "copy all": each
+  message goes to that intern only) and **Print QR slips** (one page, three slips to a row: name, QR code, until when).
+  The intern opens a phone-friendly page in three steps:
   1. **Your details**: name, gender (required; sets He or She on the certificate), mobile, email, home address,
      emergency contact, school and course. Every field is checked as they type and again on the server: names in
      letters only, an 11-digit Philippine mobile number (typed any common way, saved as 0917 123 4567), a real email,
@@ -120,6 +168,10 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   3. **Review and submit**: everything at a glance, a confirmation box, then **Submit to HR**. A confirmation screen
      shows when it was received. HR sees "submitted on …" in the Intern link dialog and in the record's history; if
      the intern changes something afterwards, the page asks them to submit again.
+
+  The page is one centred column (phone first): a short greeting with the link's expiry date as a chip, a compact
+  1-2-3 step bar, fields in titled groups (two per row at most on a laptop, one on a phone), requirement cards marked
+  **Sent to HR**, **Will send later** or **Not sent yet**, and a sticky bar with Back and the next step.
 
   A link reaches only that intern's record, never shows any stored file, expires on a set date, and HR can turn it off
   at any time.
@@ -294,7 +346,7 @@ The system is built around that:
   after 12 hours.
 - Files are never served as public links. Each one is checked by its real content (PDF, JPG, PNG, Word) before it is
   stored under a random name.
-- Intern links can only add information and upload scans. They never send files back.
+- Intern links can only add information and upload scanned copies. They never send files back.
 - Sign-in attempts and intern-link requests are rate-limited, and writes from other websites are blocked.
 - Deleting an intern record deletes all of its files. Archiving hides the record but keeps it.
 

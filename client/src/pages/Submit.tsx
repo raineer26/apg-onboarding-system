@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, CircleCheck, Clock, FileText, Info, Pencil, Send, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, CircleCheck, Clock, FileText, Info, LockKeyhole, Pencil, Send, Upload } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
@@ -18,6 +18,7 @@ import {
 import { ApiError, api, errorMessage } from '../api.ts';
 import { Brand, formatTimestamp } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
+import './submit.css';
 
 type Step = 'details' | 'requirements' | 'review' | 'done';
 type Values = Record<InternEditableField, string>;
@@ -32,8 +33,8 @@ interface FieldSpec {
   inputMode?: 'text' | 'email' | 'tel';
   placeholder?: string;
   hint?: string;
-  /** Width on a wide screen, in sixths of the row: 2 (a third), 3 (a half), 4 (two thirds) or 6 (the whole row). */
-  span: 2 | 3 | 4 | 6;
+  /** Width from a tablet up, in quarters of the row: 1 (a quarter), 2 (a half) or 4 (the whole row). Phones: one per row. */
+  span: 1 | 2 | 4;
   /** How the value is tidied when leaving the box. */
   tidy?: (value: string) => string;
 }
@@ -54,22 +55,22 @@ const GROUPS: { title: string; fields: FieldSpec[] }[] = [
     title: 'Contact',
     fields: [
       { key: 'phone', type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '0917 123 4567', tidy: (value) => normalizeMobile(value) ?? value.trim(), span: 2 },
-      { key: 'email', type: 'email', inputMode: 'email', autoComplete: 'email', placeholder: 'juan.delacruz@gmail.com', tidy: (value) => value.trim().toLowerCase(), span: 4 },
-      { key: 'address', autoComplete: 'street-address', placeholder: 'House no., street, barangay, city', span: 6 },
+      { key: 'email', type: 'email', inputMode: 'email', autoComplete: 'email', placeholder: 'juan.delacruz@gmail.com', tidy: (value) => value.trim().toLowerCase(), span: 2 },
+      { key: 'address', autoComplete: 'street-address', placeholder: 'House no., street, barangay, city', span: 4 },
     ],
   },
   {
     title: 'In case of emergency',
     fields: [
-      { key: 'emergencyContactName', autoComplete: 'off', placeholder: 'e.g. your parent or guardian', tidy: person, span: 4 },
+      { key: 'emergencyContactName', autoComplete: 'off', placeholder: 'e.g. your parent or guardian', tidy: person, span: 2 },
       { key: 'emergencyContactPhone', type: 'tel', inputMode: 'tel', autoComplete: 'off', placeholder: '0917 123 4567', tidy: (value) => normalizeMobile(value) ?? value.trim(), span: 2 },
     ],
   },
   {
     title: 'School',
     fields: [
-      { key: 'school', autoComplete: 'organization', placeholder: 'Full name of your school', tidy: title, span: 3 },
-      { key: 'course', autoComplete: 'off', placeholder: 'e.g. BS Information Technology', tidy: title, span: 3 },
+      { key: 'school', autoComplete: 'organization', placeholder: 'Full name of your school', tidy: title, span: 2 },
+      { key: 'course', autoComplete: 'off', placeholder: 'e.g. BS Information Technology', tidy: title, span: 2 },
     ],
   },
 ];
@@ -151,7 +152,7 @@ function DetailsStep({
     const id = `submit-${spec.key}`;
     const message = visibleError(spec.key);
     return (
-      <div key={spec.key} className={`field f-${spec.span}`}>
+      <div key={spec.key} className={`field submit-field s-${spec.span}`}>
         <label htmlFor={id}>
           {PROFILE_FIELD_LABELS[spec.key]}
           {OPTIONAL.has(spec.key) ? <span className="optional"> (optional)</span> : null}
@@ -185,7 +186,7 @@ function DetailsStep({
           <div className="submit-grid">
             {group.fields.map(input)}
             {index === 0 ? (
-              <div className="field f-2">
+              <div className="field submit-field s-1">
                 <label htmlFor="submit-suffix">
                   {PROFILE_FIELD_LABELS.suffix}
                   <span className="optional"> (optional)</span>
@@ -208,7 +209,7 @@ function DetailsStep({
               </div>
             ) : null}
             {index === 0 ? (
-              <div className="field f-2">
+              <div className="field submit-field s-1">
                 <label htmlFor="submit-gender">{PROFILE_FIELD_LABELS.gender}</label>
                 <select
                   id="submit-gender"
@@ -249,8 +250,10 @@ function DetailsStep({
       ) : null}
 
       <div className="submit-actions">
-        <span className="submit-actions-note">{dirty ? 'Not saved yet' : errorCount ? `${errorCount} to fill in` : 'Saved'}</span>
-        <button type="submit" className="btn btn-primary" disabled={saving}>
+        <span className={`submit-actions-note tabular ${dirty ? 'is-pending' : errorCount ? 'is-todo' : 'is-done'}`}>
+          {dirty ? 'Not saved yet' : errorCount ? `${errorCount} ${errorCount === 1 ? 'field' : 'fields'} to fill in` : 'Saved'}
+        </span>
+        <button type="submit" className="btn btn-primary submit-actions-main" disabled={saving}>
           {saving ? 'Saving…' : dirty || errorCount ? 'Save and continue' : 'Continue'}
           <ArrowRight aria-hidden />
         </button>
@@ -339,128 +342,133 @@ function RequirementUpload({
   return (
     <div className={`submit-req${sent ? ' is-sent' : item.later ? ' is-later' : ''}${justSent ? ' is-fresh' : ''}`}>
       <div className="submit-req-head">
+        <span className="submit-req-icon" aria-hidden>
+          {sent ? <Check /> : item.later ? <Clock /> : <FileText />}
+        </span>
         <h3>{def.label}</h3>
         {busy ? (
-          <span className="status is-gold">Saving…</span>
+          <span className="submit-pill is-busy">Saving…</span>
         ) : sent ? (
-          <span className="status is-success">Sent to HR</span>
+          <span className="submit-pill is-sent">Sent to HR</span>
         ) : item.later ? (
-          <span className="status is-warning">Will send later</span>
+          <span className="submit-pill is-later">Will send later</span>
         ) : (
-          <span className="status is-danger">Not sent yet</span>
+          <span className="submit-pill">Not sent yet</span>
         )}
       </div>
-      {sent ? (
-        <p className="submit-req-file">
-          <FileText aria-hidden />
-          <span>
-            <strong>{item.fileName}</strong>
-            <span>{item.uploadedAt ? `Received ${formatTimestamp(item.uploadedAt)}` : 'Received'}</span>
-          </span>
-        </p>
-      ) : (
-        <p className="hint">
-          {def.hint} {ACCEPT_DESCRIPTION[def.accepts]}, up to 15 MB.
-        </p>
-      )}
-      <div className="submit-req-actions">
-        {def.variants ? (
-          <label>
-            <span className="visually-hidden">Which clearance</span>
-            <select className="select" value={variant} onChange={(event) => setVariant(event.target.value)} disabled={busy}>
-              {def.variants.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <button type="button" className="btn btn-outline" onClick={() => inputRef.current?.click()} disabled={busy}>
-          <Upload aria-hidden />
-          {sent ? 'Replace file' : 'Upload file'}
-        </button>
-        <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy}>
-          <Camera aria-hidden />
-          {pages.length ? 'Add a page' : 'Take photos'}
-        </button>
-        <input
-          ref={cameraRef}
-          type="file"
-          hidden
-          accept="image/*"
-          capture="environment"
-          multiple
-          onChange={(event) => {
-            const files = [...(event.target.files ?? [])];
-            event.target.value = '';
-            if (files.length) void addPhotos(files);
-          }}
-        />
-        <input
-          ref={inputRef}
-          type="file"
-          hidden
-          accept={ACCEPT_ATTRIBUTE[def.accepts]}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) upload(file);
-          }}
-        />
-      </div>
-      {sent ? null : (
-        <label className="check later-check">
-          <input type="checkbox" checked={item.later} disabled={busy} onChange={(event) => void setLater(event.target.checked)} />
-          <span>Not ready yet? I'll send this later</span>
-        </label>
-      )}
-      {pages.length ? (
-        <div className="photo-pages">
-          <p className="hint">
-            {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready. Take a photo of each page, then send them together.
+      <div className="submit-req-body">
+        {sent ? (
+          <p className="submit-req-file">
+            <FileText aria-hidden />
+            <span>
+              <strong>{item.fileName}</strong>
+              <span>{item.uploadedAt ? `Received ${formatTimestamp(item.uploadedAt)}` : 'Received'}</span>
+            </span>
           </p>
-          <ol className="photo-thumbs">
-            {pages.map((page, index) => (
-              <li key={page.url}>
-                <img src={page.url} alt={`Page ${index + 1}`} />
-                <button
-                  type="button"
-                  className="photo-remove"
-                  aria-label={`Remove page ${index + 1}`}
-                  onClick={() =>
-                    setPages((current) => {
-                      URL.revokeObjectURL(current[index].url);
-                      return current.filter((_, i) => i !== index);
-                    })
-                  }
-                  disabled={busy}
-                >
-                  ×
-                </button>
-                <span>Page {index + 1}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="photo-actions">
-            <button type="button" className="btn btn-text" onClick={clearPages} disabled={busy}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                const form = new FormData();
-                pages.forEach((page, index) => form.append('photos', page.blob, `page-${index + 1}.jpg`));
-                void send(form, 'photos', `${def.label} sent to HR as one PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
-              }}
-              disabled={busy}
-            >
-              {busy ? 'Sending…' : 'Send as one PDF'}
-            </button>
-          </div>
+        ) : (
+          <p className="submit-hint">
+            {def.hint} {ACCEPT_DESCRIPTION[def.accepts]}, up to 15 MB.
+          </p>
+        )}
+        <div className="submit-req-actions">
+          {def.variants ? (
+            <label className="submit-req-variant">
+              <span className="visually-hidden">Which clearance</span>
+              <select className="select" value={variant} onChange={(event) => setVariant(event.target.value)} disabled={busy}>
+                {def.variants.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button type="button" className="btn btn-outline" onClick={() => inputRef.current?.click()} disabled={busy}>
+            <Upload aria-hidden />
+            {sent ? 'Replace file' : 'Upload file'}
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy}>
+            <Camera aria-hidden />
+            {pages.length ? 'Add a page' : 'Take photos'}
+          </button>
+          <input
+            ref={cameraRef}
+            type="file"
+            hidden
+            accept="image/*"
+            capture="environment"
+            multiple
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = '';
+              if (files.length) void addPhotos(files);
+            }}
+          />
+          <input
+            ref={inputRef}
+            type="file"
+            hidden
+            accept={ACCEPT_ATTRIBUTE[def.accepts]}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) upload(file);
+            }}
+          />
         </div>
-      ) : null}
+        {sent ? null : (
+          <label className="check submit-later">
+            <input type="checkbox" checked={item.later} disabled={busy} onChange={(event) => void setLater(event.target.checked)} />
+            <span>Not ready yet? I'll send this later</span>
+          </label>
+        )}
+        {pages.length ? (
+          <div className="submit-photos">
+            <p className="submit-hint">
+              {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready. Take a photo of each page, then send them together.
+            </p>
+            <ol className="submit-photo-thumbs">
+              {pages.map((page, index) => (
+                <li key={page.url}>
+                  <img src={page.url} alt={`Page ${index + 1}`} />
+                  <button
+                    type="button"
+                    className="submit-photo-remove"
+                    aria-label={`Remove page ${index + 1}`}
+                    onClick={() =>
+                      setPages((current) => {
+                        URL.revokeObjectURL(current[index].url);
+                        return current.filter((_, i) => i !== index);
+                      })
+                    }
+                    disabled={busy}
+                  >
+                    ×
+                  </button>
+                  <span>Page {index + 1}</span>
+                </li>
+              ))}
+            </ol>
+            <div className="submit-photo-actions">
+              <button type="button" className="btn btn-text" onClick={clearPages} disabled={busy}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const form = new FormData();
+                  pages.forEach((page, index) => form.append('photos', page.blob, `page-${index + 1}.jpg`));
+                  void send(form, 'photos', `${def.label} sent to HR as one PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+                }}
+                disabled={busy}
+              >
+                {busy ? 'Sending…' : 'Send as one PDF'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -524,52 +532,52 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
 
   return (
     <div className="submit-step">
-      <div className="review-grid">
-      <section className="review-block" aria-labelledby="review-details">
-        <div className="review-head">
+      <section className="submit-review" aria-labelledby="review-details">
+        <div className="submit-review-head">
           <h3 id="review-details">Your details</h3>
           <button type="button" className="btn btn-text btn-small" onClick={() => onEdit('details')}>
             <Pencil aria-hidden />
             Edit
           </button>
         </div>
-        <dl className="review-list">
+        <dl className="submit-review-list">
           {rows.map(([label, value]) => (
             <div key={label}>
               <dt>{label}</dt>
-              <dd>{value || <span className="review-missing">Missing</span>}</dd>
+              <dd>{value || <span className="submit-review-missing">Missing</span>}</dd>
             </div>
           ))}
         </dl>
       </section>
 
-      <section className="review-block" aria-labelledby="review-requirements">
-        <div className="review-head">
+      <section className="submit-review" aria-labelledby="review-requirements">
+        <div className="submit-review-head">
           <h3 id="review-requirements">Requirements</h3>
           <button type="button" className="btn btn-text btn-small" onClick={() => onEdit('requirements')}>
             <Pencil aria-hidden />
             Change
           </button>
         </div>
-        <ul className="review-reqs">
+        <ul className="submit-review-reqs">
           {REQUIREMENTS.map((def) => {
             const item = view.requirements.find((entry) => entry.key === def.key)!;
             return (
               <li key={def.key} className={item.fileName ? 'is-sent' : item.later ? 'is-later' : 'is-missing'}>
-                {item.fileName ? <Check aria-hidden /> : item.later ? <Clock aria-hidden /> : <CircleAlert aria-hidden />}
-                <span>{def.label}</span>
-                <span className="review-req-state">{item.fileName ? 'Sent' : item.later ? 'Will send later' : 'Not answered'}</span>
+                <span className="submit-review-req-icon" aria-hidden>
+                  {item.fileName ? <Check /> : item.later ? <Clock /> : <CircleAlert />}
+                </span>
+                <span className="submit-review-req-name">{def.label}</span>
+                <span className="submit-review-req-state">{item.fileName ? 'Sent' : item.later ? 'Will send later' : 'Not answered'}</span>
               </li>
             );
           })}
         </ul>
         {later.length ? (
-          <p className="hint">
+          <p className="submit-hint">
             Send the {later.length === 1 ? 'one' : `${later.length}`} marked "later" with this same link when ready, until {formatDateLong(view.expiresAt.slice(0, 10))}.
           </p>
         ) : null}
       </section>
-      </div>
 
       {!detailsOk ? (
         <div className="notice is-error" role="alert">
@@ -585,7 +593,7 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
           </span>
         </div>
       ) : (
-        <label className="check confirm-check">
+        <label className="check submit-confirm">
           <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
           <span>My details are correct and the files are mine.</span>
         </label>
@@ -596,11 +604,11 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
         </p>
       ) : null}
       <div className="submit-actions">
-        <button type="button" className="btn btn-outline" onClick={() => onEdit('requirements')}>
+        <button type="button" className="btn btn-outline submit-actions-back" onClick={() => onEdit('requirements')}>
           <ArrowLeft aria-hidden />
           Back
         </button>
-        <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={busy || !ready}>
+        <button type="button" className="btn btn-primary submit-actions-main" onClick={() => void submit()} disabled={busy || !ready}>
           <Send aria-hidden />
           {busy ? 'Submitting…' : view.submittedAt ? 'Submit again' : 'Submit to HR'}
         </button>
@@ -611,12 +619,14 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
 
 // --- The page --------------------------------------------------------------------------------------------------
 
-const STEPS: { key: Exclude<Step, 'done'>; label: string }[] = [
-  { key: 'details', label: 'Your details' },
-  { key: 'requirements', label: 'Requirements' },
-  { key: 'review', label: 'Review and submit' },
+/** The three steps. `short` replaces `label` on narrow phones, where the three full names do not fit side by side. */
+const STEPS: { key: Exclude<Step, 'done'>; label: string; short: string }[] = [
+  { key: 'details', label: 'Your details', short: 'Details' },
+  { key: 'requirements', label: 'Requirements', short: 'Requirements' },
+  { key: 'review', label: 'Review and submit', short: 'Review' },
 ];
 
+/** Three numbered dots on a line, each with its name and where it stands; tap one to go to that step. */
 function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo: (step: Step) => void }) {
   const detailsOk = Object.keys(checkInternDetails(view.profile)).length === 0;
   const sent = view.requirements.filter((item) => item.fileName).length;
@@ -632,19 +642,20 @@ function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo:
     review: view.submittedAt ? (view.changedSinceSubmit ? 'Changed since' : 'Submitted') : 'Last step',
   };
   return (
-    <ol className="stepper">
+    <ol className="submit-steps">
       {STEPS.map((item, index) => {
         const current = step === item.key || (step === 'done' && item.key === 'review');
         return (
           <li key={item.key} className={`${current ? 'is-current' : ''}${done[item.key] ? ' is-done' : ''}`}>
             <button type="button" onClick={() => onGo(item.key)} aria-current={current ? 'step' : undefined}>
-              <span className="stepper-dot" aria-hidden>
+              <span className="submit-steps-dot" aria-hidden>
                 {done[item.key] ? <Check /> : index + 1}
               </span>
-              <span className="stepper-text">
-                <span className="stepper-label">{item.label}</span>
-                <span className="stepper-sub">{sub[item.key]}</span>
+              <span className="submit-steps-label">
+                <span className="submit-steps-long">{item.label}</span>
+                <span className="submit-steps-short">{item.short}</span>
               </span>
+              <span className="submit-steps-sub tabular">{sub[item.key]}</span>
             </button>
           </li>
         );
@@ -656,8 +667,10 @@ function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo:
 function Panel({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <section className="panel submit-panel" aria-labelledby="submit-step-title">
-      <h2 id="submit-step-title">{title}</h2>
-      {intro ? <p className="submit-intro">{intro}</p> : null}
+      <div className="submit-panel-head">
+        <h2 id="submit-step-title">{title}</h2>
+        {intro ? <p className="submit-intro">{intro}</p> : null}
+      </div>
       {children}
     </section>
   );
@@ -697,7 +710,9 @@ export function SubmitPage({ token }: { token: string }) {
       <div className="submit-shell">
         {header}
         <div className="panel submit-panel submit-message">
-          <CircleAlert aria-hidden />
+          <span className="submit-message-icon" aria-hidden>
+            <CircleAlert />
+          </span>
           <h1>{failure.status === 410 ? 'This link no longer works' : "Couldn't open this page"}</h1>
           <p>{failure.message}</p>
         </div>
@@ -715,15 +730,24 @@ export function SubmitPage({ token }: { token: string }) {
 
   const sent = view.requirements.filter((item) => item.fileName).length;
   const laterCount = view.requirements.filter((item) => !item.fileName && item.later).length;
+  const allAnswered = sent + laterCount === view.requirements.length;
   return (
     <div className="submit-shell">
       {header}
       <div className="submit-hero">
-        <p className="kicker">{view.companyName}</p>
         <h1>Hi {view.firstName},</h1>
-        <p>
-          Send your details and requirements to APG HR here. Your private link works until <strong>{formatDateLong(view.expiresAt.slice(0, 10))}</strong>; please
-          don't share it.
+        <p className="submit-hero-text">Send your details and requirements to APG HR here.</p>
+        <p className="submit-expiry">
+          <span className="submit-expiry-chip">
+            <Clock aria-hidden />
+            <span>
+              Your private link works until <strong>{formatDateLong(view.expiresAt.slice(0, 10))}</strong>
+            </span>
+          </span>
+          <span className="submit-expiry-note">
+            <LockKeyhole aria-hidden />
+            Please don't share it.
+          </span>
         </p>
       </div>
 
@@ -755,7 +779,7 @@ export function SubmitPage({ token }: { token: string }) {
           title="Requirements"
           intro={
             <>
-              Upload a clear scan, or take photos of each page. <strong>Each file is sent to HR as soon as it finishes uploading</strong>; you'll see "Sent to HR". Not ready yet? Tick "I'll send this later" and send it with this link when you have it.
+              Upload a clear scanned copy, or take photos of each page. <strong>Each file is sent to HR as soon as it finishes uploading</strong>; you'll see "Sent to HR". Not ready yet? Tick "I'll send this later" and send it with this link when you have it.
             </>
           }
         >
@@ -767,17 +791,17 @@ export function SubmitPage({ token }: { token: string }) {
             </div>
             <div className="notice">
               <Info />
-              <span>Please also hand the paper copies of these documents to HR at the office.</span>
+              <span>Please also hand the physical copies of these documents to HR at the office.</span>
             </div>
             <div className="submit-actions">
-              <button type="button" className="btn btn-outline" onClick={() => go('details')}>
+              <button type="button" className="btn btn-outline submit-actions-back" onClick={() => go('details')}>
                 <ArrowLeft aria-hidden />
                 Back
               </button>
-              <span className="submit-actions-note tabular">
-                {sent} sent{laterCount ? ` · ${laterCount} later` : ''}
+              <span className={`submit-actions-note is-count tabular${allAnswered ? ' is-done' : ''}`}>
+                {sent} of {view.requirements.length} sent{laterCount ? ` · ${laterCount} later` : ''}
               </span>
-              <button type="button" className="btn btn-primary" onClick={() => go('review')}>
+              <button type="button" className="btn btn-primary submit-actions-main" onClick={() => go('review')}>
                 Review and submit
                 <ArrowRight aria-hidden />
               </button>
@@ -802,7 +826,9 @@ export function SubmitPage({ token }: { token: string }) {
 
       {step === 'done' ? (
         <section className="panel submit-panel submit-message is-success" aria-live="polite">
-          <CircleCheck aria-hidden />
+          <span className="submit-message-icon" aria-hidden>
+            <CircleCheck />
+          </span>
           <h2>Submitted to APG HR</h2>
           <p>
             Received {view.submittedAt ? formatTimestamp(view.submittedAt) : ''}.{' '}
@@ -810,7 +836,7 @@ export function SubmitPage({ token }: { token: string }) {
               ? 'All your requirements were sent.'
               : `${sent} of ${view.requirements.length} requirements were sent; send the ${view.requirements.length - sent} marked "later" with this link when you have them.`}
           </p>
-          <p className="hint">Remember to bring the paper copies of your documents to the HR office. You can come back to this link to change anything until {formatDateLong(view.expiresAt.slice(0, 10))}.</p>
+          <p className="submit-hint">Remember to bring the physical copies of your documents to the HR office. You can come back to this link to change anything until {formatDateLong(view.expiresAt.slice(0, 10))}.</p>
           <div className="submit-message-actions">
             <button type="button" className="btn btn-outline" onClick={() => go(sent === view.requirements.length ? 'details' : 'requirements')}>
               {sent === view.requirements.length ? 'Change my details' : 'Send the other files'}

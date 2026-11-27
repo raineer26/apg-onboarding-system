@@ -9,6 +9,9 @@ import {
   isRequirementKey,
   formatDateShort,
   formatHoursMinutes,
+  INTERNSHIP_STATUS_LABEL,
+  isIsoDate,
+  todayIso,
 } from '@apg/shared';
 import {
   deleteIntern,
@@ -34,6 +37,7 @@ import {
   createLink,
   ensureRequirementRow,
   getInternRow,
+  getLink,
   insertIntern,
   listActivity,
   listSummaries,
@@ -100,7 +104,8 @@ export function internRoutes(ctx: AppContext): Router {
       const changes = parseProfile(req.body, ALL_FIELDS);
       checkDates({ ...before, ...changes });
       checkEmployeeId(db, changes.employeeId, id);
-      const changed = (Object.keys(changes) as ProfileField[]).filter((field) => changes[field] !== before[field]);
+      // Work days are a list, so compare by value.
+      const changed = (Object.keys(changes) as ProfileField[]).filter((field) => JSON.stringify(changes[field]) !== JSON.stringify(before[field]));
       if (changed.length > 0) {
         updateIntern(db, id, changes);
         const names = changed.map((field) => (field === 'gender' ? 'gender' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
@@ -110,7 +115,15 @@ export function internRoutes(ctx: AppContext): Router {
           user.name,
           changed.length === 1 && changed[0] === 'completedHours'
             ? `Set hours rendered to ${formatHoursMinutes(changes.completedHours ?? 0)} (was ${formatHoursMinutes(before.completedHours)})`
-            : `Updated the ${listWords(names.length > 4 ? [...names.slice(0, 4), `${names.length - 4} more`] : names)}`,
+            : changed.length === 1 && changed[0] === 'outcome'
+              ? changes.outcome
+                ? `Marked the internship as ${INTERNSHIP_STATUS_LABEL[changes.outcome]}`
+                : 'Cleared how the internship ended'
+              : changed.length === 1 && changed[0] === 'batch'
+                ? changes.batch
+                  ? `Put the intern in Batch ${changes.batch}`
+                  : 'Took the intern out of their batch'
+                : `Updated the ${listWords(names.length > 4 ? [...names.slice(0, 4), `${names.length - 4} more`] : names)}`,
         );
       }
       const archived = (req.body as { archived?: unknown }).archived;
@@ -161,21 +174,43 @@ export function internRoutes(ctx: AppContext): Router {
       getInternRow(db, id);
       const key = requirementKeyParam(req.params.key);
       const def = getRequirement(key)!;
-      const body = req.body as { submitted?: unknown; originalReceived?: unknown; variant?: unknown };
+      const body = req.body as { submitted?: unknown; originalReceived?: unknown; variant?: unknown; receivedOn?: unknown; notNeeded?: unknown };
       const row = ensureRequirementRow(db, id, key);
       const notes: string[] = [];
       let submitted = row.submitted === 1;
       let originalReceived = row.original_received === 1;
       let variant = row.variant;
+      let receivedOn = row.received_on;
+      let notNeeded = row.not_needed === 1;
       if (typeof body.submitted === 'boolean' && body.submitted !== submitted) {
         submitted = body.submitted;
-        // Worded after the Scan and Paper boxes HR ticks.
-        notes.push(`${submitted ? 'Ticked' : 'Unticked'} Scan on ${def.label}`);
+        // Worded after the Scanned copy and Physical copy boxes HR ticks.
+        notes.push(`${submitted ? 'Ticked' : 'Unticked'} Scanned copy on ${def.label}`);
       }
       if (typeof body.originalReceived === 'boolean' && body.originalReceived !== originalReceived) {
-        if (!def.needsOriginal) throw badRequest('This item has no paper original to receive.');
+        if (!def.needsOriginal) throw badRequest('This item needs no physical copy.');
         originalReceived = body.originalReceived;
-        notes.push(`${originalReceived ? 'Ticked' : 'Unticked'} Paper on ${def.label}`);
+        notes.push(`${originalReceived ? 'Ticked' : 'Unticked'} Physical copy on ${def.label}`);
+        // The day it came in: today when ticked (HR can change it), none once unticked.
+        receivedOn = originalReceived ? (receivedOn ?? todayIso()) : null;
+      }
+      if (body.receivedOn !== undefined) {
+        const next = body.receivedOn === null || body.receivedOn === '' ? null : body.receivedOn;
+        if (next !== null && !isIsoDate(next)) throw badRequest('Enter a valid date.', 'receivedOn');
+        if (next !== null && !def.needsOriginal) throw badRequest('This item needs no physical copy.');
+        if (next !== receivedOn) {
+          receivedOn = next as string | null;
+          if (receivedOn && !originalReceived) originalReceived = true;
+          notes.push(
+            receivedOn
+              ? `Set the day the physical copy of the ${def.label} came in to ${formatDateShort(receivedOn)}`
+              : `Cleared the day the physical copy of the ${def.label} came in`,
+          );
+        }
+      }
+      if (typeof body.notNeeded === 'boolean' && body.notNeeded !== notNeeded) {
+        notNeeded = body.notNeeded;
+        notes.push(notNeeded ? `Marked the ${def.label} as not needed` : `Marked the ${def.label} as needed again`);
       }
       if (body.variant !== undefined) {
         const next = body.variant === null || body.variant === '' ? null : String(body.variant);
@@ -190,14 +225,50 @@ export function internRoutes(ctx: AppContext): Router {
       }
       run(
         db,
-        `UPDATE intern_requirements SET submitted = :s, original_received = :o, variant = :v, updated_at = :now
-          WHERE intern_id = :id AND requirement_key = :key`,
-        { s: submitted ? 1 : 0, o: originalReceived ? 1 : 0, v: variant, now: nowIso(), id, key },
+        `UPDATE intern_requirements SET submitted = :s, original_received = :o, variant = :v, received_on = :r, not_needed = :nn,
+          updated_at = :now WHERE intern_id = :id AND requirement_key = :key`,
+        { s: submitted ? 1 : 0, o: originalReceived ? 1 : 0, v: variant, r: receivedOn, nn: notNeeded ? 1 : 0, now: nowIso(), id, key },
       );
       if (notes.length) {
         touchIntern(db, id);
         for (const note of notes) logActivity(db, id, user.name, note);
       }
+      res.json(loadRecord(db, id));
+    }),
+  );
+
+  // --- A Certificate of Completion given before APG Onboard: recorded without its PDF -------------------------------
+
+  router.put(
+    '/interns/:id/documents/coc/outside',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      getInternRow(db, id);
+      const raw = (req.body as { issuedOn?: unknown } | undefined)?.issuedOn;
+      const issuedOn = raw === undefined || raw === null || raw === '' ? null : raw;
+      if (issuedOn !== null && !isIsoDate(issuedOn)) throw badRequest('Enter a valid date.', 'issuedOn');
+      run(db, 'UPDATE interns SET coc_outside = 1, coc_outside_on = :on, updated_at = :now WHERE id = :id', { on: issuedOn, now: nowIso(), id });
+      logActivity(
+        db,
+        id,
+        user.name,
+        issuedOn
+          ? `Recorded the Certificate of Completion as given on ${formatDateShort(issuedOn as string)}, outside the system`
+          : 'Recorded the Certificate of Completion as given outside the system',
+      );
+      res.json(loadRecord(db, id));
+    }),
+  );
+
+  router.delete(
+    '/interns/:id/documents/coc/outside',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      getInternRow(db, id);
+      run(db, 'UPDATE interns SET coc_outside = 0, coc_outside_on = NULL, updated_at = :now WHERE id = :id', { now: nowIso(), id });
+      logActivity(db, id, user.name, 'Cleared the record of a Certificate of Completion given outside the system');
       res.json(loadRecord(db, id));
     }),
   );
@@ -305,6 +376,37 @@ export function internRoutes(ctx: AppContext): Router {
       const link = createLink(db, id, requested);
       logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(link.expiresAt.slice(0, 10))}`);
       res.json(loadRecord(db, id));
+    }),
+  );
+
+  // Links for several interns at once (a whole batch): each gets their own private link, as above. A link that is
+  // still open is kept, since a new one would stop the link the intern already has. All or nothing.
+  router.post(
+    '/links/batch',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const body = (req.body ?? {}) as { internIds?: unknown; days?: unknown };
+      const ids = Array.isArray(body.internIds) ? body.internIds.map(Number) : [];
+      if (!ids.length || ids.some((id) => !Number.isInteger(id) || id < 1)) throw badRequest('Choose the interns to make links for.');
+      if (ids.length > 200) throw badRequest('Make links for at most 200 interns at a time.');
+      if (new Set(ids).size !== ids.length) throw badRequest('Each intern once.');
+      const requested = Number(body.days ?? LINK_DEFAULT_DAYS);
+      if (!Number.isInteger(requested) || requested < 1 || requested > LINK_MAX_DAYS) {
+        throw badRequest(`Choose between 1 and ${LINK_MAX_DAYS} days.`, 'days');
+      }
+      const made: number[] = [];
+      transaction(db, () => {
+        for (const id of ids) {
+          const row = getInternRow(db, id);
+          if (row.archived_at) throw badRequest(`${row.first_name} ${row.last_name} is archived. Restore the record before making a link.`);
+          const link = getLink(db, id);
+          if (link && !link.revoked && !link.expired) continue;
+          const fresh = createLink(db, id, requested);
+          made.push(id);
+          logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(fresh.expiresAt.slice(0, 10))}`);
+        }
+      });
+      res.json({ made, records: ids.map((id) => loadRecord(db, id)) });
     }),
   );
 

@@ -16,7 +16,7 @@ export function linkBase(settingsBase: string | undefined): string {
   return (settingsBase || window.location.origin).replace(/\/+$/, '');
 }
 
-function isLocalOnly(base: string): boolean {
+export function isLocalOnly(base: string): boolean {
   try {
     const host = new URL(base).hostname;
     return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -25,7 +25,11 @@ function isLocalOnly(base: string): boolean {
   }
 }
 
-async function copyText(text: string, fallbackInput: HTMLInputElement | HTMLTextAreaElement | null): Promise<boolean> {
+/**
+ * Copies text. Over plain http on the office network the browser's clipboard is not available, so the older way is
+ * used: the text is selected in a box (the one given, or a hidden one made for the moment) and copied.
+ */
+export async function copyText(text: string, fallbackInput: HTMLInputElement | HTMLTextAreaElement | null): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -34,13 +38,27 @@ async function copyText(text: string, fallbackInput: HTMLInputElement | HTMLText
   } catch {
     // fall through to the older way
   }
-  if (!fallbackInput) return false;
-  fallbackInput.focus();
-  fallbackInput.select();
+  const box = fallbackInput ?? document.createElement('textarea');
+  if (!fallbackInput) {
+    box.value = text;
+    box.setAttribute('readonly', '');
+    box.style.position = 'fixed';
+    box.style.opacity = '0';
+    // Inside the open dialog, so its focus trap does not pull focus back out of the box.
+    (document.querySelector('.dialog') ?? document.body).appendChild(box);
+  }
+  const before = document.activeElement as HTMLElement | null;
+  box.focus();
+  box.select();
   try {
     return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    if (!fallbackInput) {
+      box.remove();
+      before?.focus();
+    }
   }
 }
 
@@ -157,7 +175,7 @@ export function LinkDialog({
   return (
     <Dialog
       title="Intern link"
-      description={`A private page where ${record.profile.firstName} can fill in their details and upload scans of their requirements. It cannot show any stored file.`}
+      description={`A private page where ${record.profile.firstName} can fill in their details and upload scanned copies of their requirements. It cannot show any stored file.`}
       onClose={onClose}
       size="wide"
       footer={

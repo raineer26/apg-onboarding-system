@@ -1,9 +1,18 @@
 import { Award, Gauge, Hourglass } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { type InternRecord, formatDateShort, formatHoursMinutes, hoursFromParts, hoursProgress } from '@apg/shared';
+import {
+  type InternRecord,
+  formatDateShort,
+  formatHoursMinutes,
+  formatWorkDays,
+  hoursFromParts,
+  hoursProgress,
+  shownEndText,
+} from '@apg/shared';
 import { appUrl } from '../apps.ts';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
+import { InternshipStatusText } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
 
 /** Hours typed as hours and minutes, saved as hours. Opens in place, so there is no need to open the whole profile. */
@@ -156,10 +165,50 @@ function ProgressRing({ percent, done }: { percent: number | null; done: boolean
 }
 
 /**
- * The OJT hours tab. Hours rendered and required, their bar and the internship dates are already in the strip above the
- * tabs, so this adds what the strip does not show: how much is left, as a ring, and the pace. Update hours sits on the
- * tab row; while it is open, the form shows here.
+ * The OJT details tab: the internship (dates and status, batch, work days), then how many hours are
+ * left, as a ring, and the pace. Hours rendered of required also sit beside the intern's name. Update hours sits on
+ * the tab row; while it is open, the form shows here.
  */
+/** The internship in one line: dates, status, batch and work days. */
+function OjtFacts({ record }: { record: InternRecord }) {
+  const p = record.profile;
+  const empty = (text: string) => <span className="is-empty">{text}</span>;
+  // An estimated end ("Dec 23, 2026 (est.)") shows "est." quieter than the date.
+  const end = shownEndText(p);
+  const estimated = end?.endsWith(' (est.)') ?? false;
+  return (
+    <dl className="ojt-facts">
+      <div className="ojt-fact is-dates">
+        <dt>Internship</dt>
+        <dd className="tabular">
+          {p.startDate || p.endDate ? (
+            <>
+              {p.startDate ? formatDateShort(p.startDate) : 'No start date'} – {estimated ? end!.slice(0, -7) : (end ?? 'no end date')}
+              {estimated ? <span className="ojt-est">est.</span> : null}
+            </>
+          ) : (
+            empty('No dates yet')
+          )}
+        </dd>
+      </div>
+      <div className="ojt-fact">
+        <dt>Status</dt>
+        <dd>
+          <InternshipStatusText status={record.internshipStatus} />
+        </dd>
+      </div>
+      <div className="ojt-fact">
+        <dt>Batch</dt>
+        <dd>{p.batch ? `Batch ${p.batch}` : empty('Not set')}</dd>
+      </div>
+      <div className="ojt-fact">
+        <dt>Work days</dt>
+        <dd>{formatWorkDays(p.workDays)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 export function HoursPanel({
   record,
   onRecord,
@@ -175,20 +224,22 @@ export function HoursPanel({
   const behind =
     !progress.done && progress.percent !== null && progress.calendarPercent !== null && progress.percent + 5 < progress.calendarPercent;
   const required = progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : null;
+  // An internship HR marked as ended (completed, incomplete, terminated) has no pace to keep.
+  const ended = Boolean(record.profile.outcome);
 
   // The pace card's big figure: the hours a weekday needed to finish by a set end date, or else the pace so far.
   const weekday =
     progress.perWeekdayNeeded !== null && progress.endDate
-      ? { value: progress.perWeekdayNeeded, label: `a weekday needed to finish by ${formatDateShort(progress.endDate)}` }
+      ? { value: progress.perWeekdayNeeded, label: `a work day needed to finish by ${formatDateShort(progress.endDate)}` }
       : progress.pacePerWeekday !== null
-        ? { value: progress.pacePerWeekday, label: 'a weekday, their pace so far' }
+        ? { value: progress.pacePerWeekday, label: 'a work day, their pace so far' }
         : null;
 
   let note: ReactNode = null;
   if (!progress.required) note = 'Set the required hours in the profile to see the progress and the pace.';
   else if (progress.done) note = null;
   else if (progress.perWeekdayNeeded !== null && progress.weekdaysLeft !== null)
-    note = `${progress.weekdaysLeft} ${progress.weekdaysLeft === 1 ? 'weekday' : 'weekdays'} left until the end date.`;
+    note = `${progress.weekdaysLeft} ${progress.weekdaysLeft === 1 ? 'work day' : 'work days'} left until the end date.`;
   else if (progress.endDate) note = `The end date has passed with ${formatHoursMinutes(progress.remaining)} still to go.`;
   else if (progress.projectedEnd)
     // No fixed end date: the estimate follows how the intern actually reports.
@@ -203,11 +254,12 @@ export function HoursPanel({
   return (
     <section className="panel hours-panel" aria-labelledby="hours-heading">
       <h2 id="hours-heading" className="visually-hidden">
-        OJT hours
+        OJT details
       </h2>
+      <OjtFacts record={record} />
       {editing ? <UpdateHours record={record} onRecord={onRecord} onDone={onEditDone} /> : null}
 
-      <div className="hours-overview">
+      <div className={`hours-overview${ended && !progress.done ? ' is-single' : ''}`}>
         <div className="hours-card hours-ring-card">
           <ProgressRing percent={progress.percent} done={progress.done} />
           <div className="hours-figure">
@@ -240,7 +292,7 @@ export function HoursPanel({
               </a>
             </div>
           </div>
-        ) : (
+        ) : ended ? null : (
           <div className={`hours-card hours-pace-card${behind ? ' is-behind' : ''}`}>
             <div className="hours-card-head">
               <span className="hours-card-title">
@@ -249,8 +301,8 @@ export function HoursPanel({
                   Pace
                 </span>
                 <HelpTip label="About the pace">
-                  The pace is the hours rendered so far over the weekdays since the start date. With an end date set, it shows
-                  the hours a weekday still needed, and On track or Behind schedule compares the hours with how much of the
+                  The pace is the hours rendered so far over the work days since the start date (Monday to Friday unless the profile says otherwise). With an end date set, it shows
+                  the hours a work day still needed, and On track or Behind schedule compares the hours with how much of the
                   internship has passed. Hours are typed in by HR with Update hours.
                 </HelpTip>
               </span>

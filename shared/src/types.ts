@@ -1,5 +1,7 @@
 import type { RequirementKey, RequirementStatus } from './requirements.ts';
 import { todayIso } from './format.ts';
+import { DEFAULT_WORK_DAYS, type WorkDay } from './workdays.ts';
+import type { Suspension } from './suspensions.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Intern profile
@@ -28,7 +30,25 @@ export interface InternProfile {
   endDate: string | null;
   /** Only used for certificate wording ("He is a …" / "She is a …"). */
   gender: '' | 'male' | 'female';
+  /** HR's intake group, e.g. 10 for "Batch 10"; null until the intern is put in one. */
+  batch: number | null;
+  /** The days the intern reports. The pace and the estimated end date count only these. */
+  workDays: WorkDay[];
+  /** How the internship ended, set by HR; shown instead of "Finished". Empty while it is going on. */
+  outcome: InternOutcome;
+  /** HR's notes about the intern (the HR sheet's "Notes/Remarks"). */
+  remarks: string;
 }
+
+/** How an internship ended, as HR records it. */
+export type InternOutcome = '' | 'completed' | 'incomplete' | 'terminated';
+
+export const OUTCOME_OPTIONS: readonly { value: InternOutcome; label: string }[] = [
+  { value: '', label: 'Not ended yet' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'incomplete', label: 'Incomplete' },
+  { value: 'terminated', label: 'Terminated' },
+];
 
 export type ProfileField = keyof InternProfile;
 
@@ -86,6 +106,10 @@ export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   startDate: 'Start date',
   endDate: 'End date',
   gender: 'Gender',
+  batch: 'Batch',
+  workDays: 'Work days',
+  outcome: 'Outcome',
+  remarks: 'Remarks',
 };
 
 export const EMPTY_PROFILE: InternProfile = {
@@ -108,18 +132,24 @@ export const EMPTY_PROFILE: InternProfile = {
   startDate: null,
   endDate: null,
   gender: '',
+  batch: null,
+  workDays: [...DEFAULT_WORK_DAYS],
+  outcome: '',
+  remarks: '',
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Internship status (worked out from the dates and hours; never stored)
+// Internship status (worked out from the dates and hours, or the outcome HR set)
 // ---------------------------------------------------------------------------------------------------------------
 
-export type InternshipStatus = 'not_scheduled' | 'upcoming' | 'ongoing' | 'finished';
+/** `finished` is worked out from the hours and dates; `completed`, `incomplete` and `terminated` are HR's outcome. */
+export type InternshipStatus = 'not_scheduled' | 'upcoming' | 'ongoing' | 'finished' | 'completed' | 'incomplete' | 'terminated';
 
 export function internshipStatus(
-  profile: Pick<InternProfile, 'startDate' | 'endDate' | 'requiredHours' | 'completedHours'>,
+  profile: Pick<InternProfile, 'startDate' | 'endDate' | 'requiredHours' | 'completedHours'> & { outcome?: InternOutcome },
   today: string = todayIso(),
 ): InternshipStatus {
+  if (profile.outcome) return profile.outcome;
   if (profile.requiredHours > 0 && profile.completedHours >= profile.requiredHours) return 'finished';
   if (!profile.startDate) return 'not_scheduled';
   if (today < profile.startDate) return 'upcoming';
@@ -132,7 +162,15 @@ export const INTERNSHIP_STATUS_LABEL: Record<InternshipStatus, string> = {
   upcoming: 'Upcoming',
   ongoing: 'Ongoing',
   finished: 'Finished',
+  completed: 'Completed',
+  incomplete: 'Incomplete',
+  terminated: 'Terminated',
 };
+
+/** Finished by the hours and dates, or Completed by HR: due a Certificate of Completion. */
+export function earnsCertificate(status: InternshipStatus): boolean {
+  return status === 'finished' || status === 'completed';
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // API shapes
@@ -159,6 +197,10 @@ export interface RequirementState {
   status: RequirementStatus;
   /** The intern said on their link page that they will send this later (cleared once a file comes in). */
   later: boolean;
+  /** The day the physical copy came in: set when it is ticked, and HR can change it. */
+  receivedOn: string | null;
+  /** HR marked this requirement as not needed for this intern (the HR sheet's "N/A"). */
+  notNeeded: boolean;
 }
 
 export type IssuedDocumentKey = 'work_plan' | 'coc';
@@ -179,7 +221,10 @@ export function isIssuedDocumentKey(key: string): key is IssuedDocumentKey {
 export interface IssuedDocument {
   key: IssuedDocumentKey;
   file: FileInfo | null;
-  source: 'uploaded' | 'generated' | null;
+  /** `outside`: a Certificate of Completion given before APG Onboard, recorded without its PDF. */
+  source: 'uploaded' | 'generated' | 'outside' | null;
+  /** For `outside`: the day it was given, when known. */
+  issuedOn?: string | null;
 }
 
 export interface InternLinkInfo {
@@ -195,8 +240,8 @@ export interface InternLinkInfo {
 export interface RequirementCell {
   key: RequirementKey;
   status: RequirementStatus;
-  /** Scanned copy received and stored. */
-  scan: boolean;
+  /** Scanned copy received and stored; null when none is asked for (a batch before scanned copies started). */
+  scan: boolean | null;
   /** Physical copy received; null when the item does not need one. */
   physical: boolean | null;
 }
@@ -221,6 +266,22 @@ export interface InternSummary {
   internshipStatus: InternshipStatus;
   archived: boolean;
   updatedAt: string;
+  batch: number | null;
+  workDays: WorkDay[];
+  outcome: InternOutcome;
+  /** Suspensions running now or still to come (rare), soonest first. */
+  suspensions: Suspension[];
+  /** When the intern's link stops working, while it is open (made, not turned off, not past its last day); else null. */
+  linkOpenUntil: string | null;
+}
+
+/** A batch with how many interns are in it (all, and those not archived). */
+export interface BatchInfo {
+  number: number;
+  startsOn: string | null;
+  notes: string;
+  interns: number;
+  current: number;
 }
 
 export interface InternRecord {
@@ -240,6 +301,10 @@ export interface InternRecord {
   idCard: FileInfo | null;
   /** When the intern pressed "Submit to HR" on their link page, or null. */
   submittedAt: string | null;
+  /** False for an intern in a batch before scanned copies started (Settings): only physical copies are asked for. */
+  scansNeeded: boolean;
+  /** Every suspension the intern has had, newest first (past ones too). */
+  suspensions: Suspension[];
 }
 
 /** One person from an attendance system backup, and what importing them would do here. */
@@ -535,6 +600,8 @@ export interface AppSettings {
   companyAddress: string;
   /** Base address put in front of intern submission links, e.g. http://192.168.1.20:4310 */
   linkBaseUrl: string;
+  /** The first batch asked for scanned copies; earlier batches handed in physical copies only. Null: every batch. */
+  scansFromBatch: number | null;
 }
 
 const APG_NAME = 'Alpha Premier Group of Companies OPC';
@@ -545,12 +612,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   companyName: APG_NAME,
   companyAddress: APG_ADDRESS,
   linkBaseUrl: '',
+  scansFromBatch: null,
 };
 
 export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
   companyName: 'Company name',
   companyAddress: 'Office address',
   linkBaseUrl: 'Link address',
+  scansFromBatch: 'Scanned copies start with Batch',
 };
 
 /** APG Certify's settings: what certificates print besides the person's own details. */

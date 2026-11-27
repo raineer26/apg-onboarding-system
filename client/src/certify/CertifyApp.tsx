@@ -7,6 +7,7 @@ import { SearchPalette, type SearchSource } from '../components/SearchPalette.ts
 import { NotFound, type Routed, SignedInApp } from '../components/SignedInApp.tsx';
 import type { AppInfo } from '../components/ui.tsx';
 import { matchPath } from '../router.tsx';
+import { certifyTour } from '../tours.ts';
 import { CertificateEditor, CompletionRedirect } from './CertificateEditor.tsx';
 import { CertificatesPage } from './Certificates.tsx';
 import { CertifySettingsPage } from './CertifySettings.tsx';
@@ -69,7 +70,13 @@ const CERTIFY: AppInfo = {
   tools: (
     <>
       <SearchPalette source={CERTIFY_SEARCH} />
-      <HelpButton steps={CERTIFY_STEPS} description="Four steps from a design to an issued certificate." newcomerHint={false} />
+      <HelpButton
+        steps={CERTIFY_STEPS}
+        description="Four steps from a design to an issued certificate."
+        tourFor={certifyTour}
+        storageKey="apg:certify-guide-dismissed"
+        appName="APG Certify"
+      />
     </>
   ),
   key: 'certify',
