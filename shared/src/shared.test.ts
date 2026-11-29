@@ -437,6 +437,8 @@ describe('batches, work days and outcomes', () => {
     expect(formatWorkDays(['mon', 'tue', 'wed', 'sat', 'sun'])).toBe('Sat–Wed');
     expect(formatWorkDays(['mon', 'wed', 'fri'])).toBe('Mon, Wed, Fri');
     expect(formatWorkDays(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).toBe('Every day');
+    // No days recorded (a past intern's tab had no Schedule): nothing, rather than a guess.
+    expect(formatWorkDays([])).toBe('');
   });
 
   it('counts only the intern\'s own work days for the pace and the estimate', () => {

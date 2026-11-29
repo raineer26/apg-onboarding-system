@@ -32,9 +32,13 @@ export function dayList(days: readonly string[]): WorkDay[] {
   return WORK_DAYS.filter((day) => wanted.has(day));
 }
 
-/** "Mon–Fri", "Sat–Wed" (a run that goes past Sunday), "Every day", or "Mon, Wed, Fri" when the days are not one run. */
+/**
+ * "Mon–Fri", "Sat–Wed" (a run that goes past Sunday), "Every day", or "Mon, Wed, Fri" when the days are not one run.
+ * Empty when no days are recorded (past interns whose HR sheet tab had no Schedule).
+ */
 export function formatWorkDays(days: readonly WorkDay[]): string {
-  const list = tidyWorkDays(days);
+  const list = dayList(days);
+  if (!list.length) return '';
   if (list.length === 7) return 'Every day';
   const has = (index: number) => list.includes(WORK_DAYS[((index % 7) + 7) % 7]);
   const starts = WORK_DAYS.map((_, index) => index).filter((index) => has(index) && !has(index - 1));

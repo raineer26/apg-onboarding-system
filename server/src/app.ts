@@ -13,6 +13,7 @@ import { authRoutes } from './routes/auth.ts';
 import { bridgeRoutes, resolveBridgeKey } from './routes/bridge.ts';
 import { certifyRoutes } from './routes/certify.ts';
 import { batchRoutes } from './routes/batches.ts';
+import { exportRoutes } from './routes/export.ts';
 import { internRoutes } from './routes/interns.ts';
 import { schoolRoutes } from './routes/schools.ts';
 import { suspensionRoutes } from './routes/suspensions.ts';
@@ -74,6 +75,7 @@ export function createApp(ctx: AppContext): express.Express {
   api.use(internRoutes(ctx));
   api.use(batchRoutes(ctx));
   api.use(suspensionRoutes(ctx));
+  api.use(exportRoutes(ctx));
   api.use(certifyRoutes(ctx));
   api.use(adminRoutes(ctx));
   api.use(schoolRoutes(ctx));

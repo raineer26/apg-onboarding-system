@@ -5,6 +5,7 @@ import type { Overview } from '@apg/shared';
 import { getCertificateRow, listCertificates, summaryFor, undoDelete } from '../certificates.ts';
 import type { CertifyContext } from '../context.ts';
 import { backupFileName, backupStatus, checkBackupFolder, runFolderBackup, saveBackupSettings, writeBackup } from '../backup.ts';
+import { OutputClosed } from '../zip.ts';
 import { badRequest, currentUser, handle, idParam, notFound, requireAdmin, str } from '../http.ts';
 import { logActivity } from '../records.ts';
 
@@ -117,7 +118,14 @@ export function systemRoutes(ctx: CertifyContext): Router {
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${backupFileName()}"`);
       res.setHeader('Cache-Control', 'private, no-store');
-      await writeBackup(ctx, res, user.name);
+      try {
+        await writeBackup(ctx, res, user.name);
+      } catch (error) {
+        // Cancelled in the browser: the copy of the database is already cleaned up, so only note it.
+        if (!(error instanceof OutputClosed)) throw error;
+        logActivity(db, null, user.name, 'Started downloading a backup, then cancelled it');
+        return;
+      }
       res.end();
       logActivity(db, null, user.name, 'Downloaded a backup');
     }),

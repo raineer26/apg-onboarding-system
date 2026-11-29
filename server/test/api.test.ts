@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -19,7 +19,10 @@ import {
   todayIso,
 } from '@apg/shared';
 import { createApp, createContext } from '../src/app.ts';
-import { ZipWriter } from '../src/zip.ts';
+import { OutputClosed, ZipWriter } from '../src/zip.ts';
+import { writeBackup } from '../src/backup.ts';
+import { readZip } from '../src/attendanceImport.ts';
+import { readWorkbook } from '../src/sheetImport.ts';
 import { hashPassword } from '../src/auth.ts';
 import { DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD } from '../src/demo.ts';
 import { loadConfig } from '../src/config.ts';
@@ -116,6 +119,19 @@ describe('HR accounts', () => {
       const res = await agent.get('/api/health');
       if (res.status !== 200) throw new Error(`request ${i} got ${res.status}`);
     }
+  });
+
+  it('limits wrong passwords per browser, also for sign-ins passed through Certify', async () => {
+    const wrong = { email: 'hr@example.test', password: 'not-the-password' };
+    const through = (address: string, bridgeKey = ctx.bridgeKey) =>
+      request(app).post('/api/auth/login').set('X-APG-Bridge-Key', bridgeKey).set('X-APG-Client-Address', address);
+    for (let i = 0; i < 10; i += 1) expect((await through('10.0.0.5').send(wrong)).status).toBe(401);
+    expect((await through('10.0.0.5').send(wrong)).status).toBe(429);
+    // Someone else signing in through Certify is not locked out, nor is anyone signing in to Onboard directly.
+    expect((await through('10.0.0.6').send({ email: 'hr@example.test', password: 'correct-horse-1' })).status).toBe(200);
+    expect((await request(app).post('/api/auth/login').send({ email: 'hr@example.test', password: 'correct-horse-1' })).status).toBe(200);
+    // Without the app key the address is ignored, so it cannot be changed to get around the limit.
+    expect((await through('10.0.0.5', 'not-the-key-0123456789').send(wrong)).status).toBe(401);
   });
 
   it('tells the screens when the sign-in ends, and can restart its clock', async () => {
@@ -246,6 +262,107 @@ describe('intern records and the checklist', () => {
     expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
   });
 
+  it('saves only what changed in Edit profile, and does not overwrite a change made meanwhile', async () => {
+    const created = (await agent.post('/api/interns').send({ firstName: 'Mia', lastName: 'Tan', phone: '0917 123 4567', requiredHours: 300, completedHours: 120 }))
+      .body as InternRecord;
+    const id = created.id;
+    const opened = created.profile;
+
+    // While HR has the form open, someone else updates the hours. HR then changes only the school: the new hours stay.
+    expect((await agent.patch(`/api/interns/${id}`).send({ completedHours: 128 })).status).toBe(200);
+    let res = await agent.patch(`/api/interns/${id}`).send({ school: 'Polytechnic University of the Philippines', expected: { school: opened.school } });
+    expect(res.status).toBe(200);
+    expect((res.body as InternRecord).profile).toMatchObject({ school: 'Polytechnic University of the Philippines', completedHours: 128 });
+
+    // Someone else changes the mobile number; HR's form, opened before that, changes it too: nothing is saved.
+    expect((await agent.patch(`/api/interns/${id}`).send({ phone: '0918 222 3333' })).status).toBe(200);
+    res = await agent.patch(`/api/interns/${id}`).send({ phone: '0919 444 5555', course: 'BS Information Technology', expected: { phone: opened.phone, course: '' } });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('mobile number');
+    expect(((await agent.get(`/api/interns/${id}`)).body as InternRecord).profile).toMatchObject({ phone: '0918 222 3333', course: '' });
+
+    expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
+  });
+
+  it('exports interns to Excel, one tab per batch or the interns shown', async () => {
+    const make = async (firstName: string, batch: number | null, extra: Record<string, unknown> = {}) =>
+      ((await agent.post('/api/interns').send({ firstName, lastName: 'Reyes', batch, requiredHours: 300, ...extra })).body as InternRecord).id;
+    const ids = [
+      await make('Ivy', 4, { startDate: '2026-06-01', endDate: '2026-08-14' }),
+      await make('Jun', 3),
+      await make('Kim', 4, { startDate: '2026-11-02' }),
+      await make('Lea', null),
+    ];
+    // The file as bytes, not parsed as text.
+    const binary = (res: unknown, done: (err: Error | null, body: Buffer) => void) => {
+      const stream = res as NodeJS.ReadableStream;
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      stream.on('end', () => done(null, Buffer.concat(chunks)));
+    };
+    const exported = async (body: object) => {
+      const res = await agent.post('/api/export/interns').send(body).buffer(true).parse(binary);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('spreadsheetml.sheet');
+      expect(res.headers['content-disposition']).toContain('.xlsx');
+      return readWorkbook(res.body as Buffer).tabs;
+    };
+    const text = (cell: unknown) => (cell === null || cell === undefined ? '' : String(cell));
+    const excelDay = (iso: string) => (Date.parse(`${iso}T00:00:00Z`) - Date.parse('1899-12-30T00:00:00Z')) / 86_400_000;
+
+    // Batches: one tab each, oldest first, then interns with no batch; no Batch column inside a batch's tab.
+    let tabs = await exported({ batches: [4, null, 3] });
+    expect(tabs.map((tab) => tab.name)).toEqual(['Batch 3', 'Batch 4', 'No batch']);
+    const batch4 = tabs[1];
+    const header = batch4.rows[0].cells.map(text);
+    expect(header.slice(0, 3)).toEqual(['Name', 'Employee ID', 'School']);
+    expect(header).not.toContain('Batch');
+    expect(header).toEqual(expect.arrayContaining(['Start date', 'End date', 'Work days', 'Medical Certificate', 'Archived']));
+    const names = batch4.rows.slice(1).map((row) => text(row.cells[0]));
+    expect(names).toEqual(['Ivy Reyes', 'Kim Reyes']);
+    // Dates are real dates (Excel day numbers), so they sort and filter as dates.
+    const ivy = batch4.rows[1].cells;
+    expect(ivy[header.indexOf('Start date')]).toBe(excelDay('2026-06-01'));
+    expect(ivy[header.indexOf('End date')]).toBe(excelDay('2026-08-14'));
+    expect(text(ivy[header.indexOf('Work days')])).toBe('Mon–Fri');
+    expect(tabs[2].rows.slice(1).some((row) => text(row.cells[0]) === 'Lea Reyes')).toBe(true);
+    // The HR sheet's other columns: the certificate given and the remarks (blank when there are none).
+    expect(header).toEqual(expect.arrayContaining(['Certificate of Completion', 'Remarks']));
+    expect(text(ivy[header.indexOf('Certificate of Completion')])).toBe('');
+    // A current intern with nothing in: "Not submitted", and the count.
+    expect(text(ivy[header.indexOf('Medical Certificate')])).toBe('Not submitted');
+    expect(text(ivy[header.indexOf('Requirements complete')])).toBe('0 of 5');
+
+    // A past intern whose sheet tab had no Schedule and no requirement columns: those stay blank, not guessed.
+    ctx.db.prepare("UPDATE interns SET work_days = '' WHERE id = ?").run(ids[1]);
+    expect((await agent.patch(`/api/interns/${ids[1]}`).send({ remarks: 'Volunteer' })).status).toBe(200);
+    expect((await agent.put(`/api/interns/${ids[1]}/documents/coc/outside`).send({ issuedOn: '2025-03-25' })).status).toBe(200);
+    expect((await agent.patch(`/api/interns/${ids[1]}`).send({ archived: true })).status).toBe(200);
+    expect(((await agent.get(`/api/interns/${ids[1]}`)).body as InternRecord).profile.workDays).toEqual([]);
+    tabs = await exported({ batches: [3] });
+    const pastHeader = tabs[0].rows[0].cells.map(text);
+    const jun = tabs[0].rows[1].cells;
+    expect(text(jun[0])).toBe('Jun Reyes');
+    for (const column of ['Work days', 'Requirements complete', 'Medical Certificate', 'CV or Résumé']) expect(text(jun[pastHeader.indexOf(column)])).toBe('');
+    expect(text(jun[pastHeader.indexOf('Archived')])).toBe('Yes');
+    expect(text(jun[pastHeader.indexOf('Certificate of Completion')])).toBe('Given');
+    expect(text(jun[pastHeader.indexOf('Remarks')])).toBe('Volunteer');
+
+    // The interns shown on the list: one tab, in the order given, with the Batch column.
+    tabs = await exported({ internIds: [ids[2], ids[1]] });
+    expect(tabs.map((tab) => tab.name)).toEqual(['Interns']);
+    expect(tabs[0].rows[0].cells.map(text).slice(0, 3)).toEqual(['Name', 'Employee ID', 'Batch']);
+    expect(tabs[0].rows.slice(1).map((row) => [text(row.cells[0]), row.cells[2]])).toEqual([
+      ['Kim Reyes', 4],
+      ['Jun Reyes', 3],
+    ]);
+
+    expect((await agent.post('/api/export/interns').send({ batches: [] })).status).toBe(400);
+    expect((await agent.post('/api/export/interns').send({ batches: [999] })).status).toBe(400);
+    expect((await agent.post('/api/export/interns').send({})).status).toBe(400);
+    for (const id of ids) expect((await agent.delete(`/api/interns/${id}`)).status).toBe(204);
+  });
+
   it('makes intern links for a whole batch at once, keeping links that are still open', async () => {
     const make = async (firstName: string) => ((await agent.post('/api/interns').send({ firstName, lastName: 'Lim' })).body as InternRecord).id;
     const [ana, ben, cy] = [await make('Ana'), await make('Ben'), await make('Cy')];
@@ -364,10 +481,24 @@ describe('intern records and the checklist', () => {
     expect(res.status).toBe(400);
   });
 
-  it('deletes the old scan from disk when a new one replaces it', async () => {
+  it('keeps a replaced scan in the trash so Undo can swap it back, then deletes it for good', async () => {
     await agent.put(`/api/interns/${intern.id}/requirements/mou/file`).attach('file', PDF, 'mou-1.pdf');
     const before = uploads().length;
-    await agent.put(`/api/interns/${intern.id}/requirements/mou/file`).attach('file', PNG, 'mou-2.png');
+    const replaced = await agent.put(`/api/interns/${intern.id}/requirements/mou/file`).attach('file', PNG, 'mou-2.png');
+    expect(replaced.body.undoId).toBeGreaterThan(0);
+    expect(uploads().length).toBe(before + 1); // the first scan waits in the trash
+    const mou = (record: InternRecord) => record.requirements.find((item) => item.key === 'mou')!.file;
+    expect(mou(replaced.body as InternRecord)!.originalName).toBe('mou-2.png');
+
+    // Undo puts the first scan back; the second one goes to the trash in turn.
+    const undone = await agent.post(`/api/undo/${replaced.body.undoId}`);
+    expect(undone.status).toBe(200);
+    expect(mou(undone.body.record as InternRecord)!.originalName).toBe('mou-1.pdf');
+    const actions = ((await agent.get(`/api/interns/${intern.id}/activity`)).body as { action: string }[]).map((entry) => entry.action);
+    expect(actions).toEqual(expect.arrayContaining(['Replaced the file for Memorandum of Understanding (MOU): mou-2.png', 'Undid replacing the file for Memorandum of Understanding (MOU)']));
+
+    // After the undo window, whatever waits in the trash is deleted from disk.
+    purgeTrash(ctx, Date.now() + 31 * 60_000);
     expect(uploads().length).toBe(before);
   });
 
@@ -583,6 +714,16 @@ describe('intern records and the checklist', () => {
     purgeTrash(ctx, Date.now() + 31 * 60_000);
     expect(uploads()).toHaveLength(0);
     expect((await agent.get(`/api/interns/${intern.id}`)).status).toBe(404);
+  });
+
+  it('never gives a deleted intern\'s number to someone new, so Certify cannot mix them up', async () => {
+    const newest = (await agent.post('/api/interns').send({ firstName: 'Newest', lastName: 'Intern' })).body as InternRecord;
+    const highest = Math.max(...((await agent.get('/api/interns')).body as InternSummary[]).map((one) => one.id));
+    expect(newest.id).toBe(highest);
+    expect((await agent.delete(`/api/interns/${newest.id}`)).status).toBe(204);
+    const next = (await agent.post('/api/interns').send({ firstName: 'Next', lastName: 'Intern' })).body as InternRecord;
+    expect(next.id).toBe(newest.id + 1);
+    expect((await agent.delete(`/api/interns/${next.id}`)).status).toBe(204);
   });
 });
 
@@ -827,6 +968,44 @@ describe('admins, staff, the activity log and backups', () => {
     const entries = zip.readUInt16LE(end + 10);
     expect(entries).toBe(2 + uploads().length); // READ ME, app.db, and the uploads
     expect(zip.includes(Buffer.from('app.db'))).toBe(true);
+
+    // Restoring it as the READ ME says gives a working system with the same interns and files.
+    const parts = readZip(zip);
+    expect(parts.get('READ ME.txt')!().toString('utf8')).toContain('app.db-wal');
+    const restored = fs.mkdtempSync(path.join(os.tmpdir(), 'apg-restored-'));
+    try {
+      fs.writeFileSync(path.join(restored, 'app.db'), parts.get('app.db')!());
+      fs.mkdirSync(path.join(restored, 'uploads'));
+      for (const [name, read] of parts) {
+        if (name.startsWith('uploads/')) fs.writeFileSync(path.join(restored, name), read());
+      }
+      const copy = await createContext(loadConfig({ APG_DATA_DIR: restored }));
+      try {
+        const copyAgent = request.agent(createApp(copy));
+        expect((await copyAgent.post('/api/auth/login').send({ email: 'hr@example.test', password: 'correct-horse-1' })).status).toBe(200);
+        const before = (await agent.get('/api/interns')).body as InternSummary[];
+        const after = (await copyAgent.get('/api/interns')).body as InternSummary[];
+        expect(after.map((intern) => intern.id)).toEqual(before.map((intern) => intern.id));
+        expect(fs.readdirSync(path.join(restored, 'uploads')).sort()).toEqual(uploads().sort());
+      } finally {
+        copy.db.close();
+      }
+    } finally {
+      fs.rmSync(restored, { recursive: true, force: true });
+    }
+  });
+
+  it('stops a cancelled backup download and removes its copy of the database', async () => {
+    const copies = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith(`apg-backup-${process.pid}-`));
+    const before = copies();
+    // Like a browser that stops reading, then closes the connection: the output never drains.
+    const out = new Writable({ highWaterMark: 1, write: () => {} });
+    const backup = writeBackup(ctx, out, 'Test');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(copies().length).toBe(before.length + 1); // the copy of the database, while it waits
+    out.destroy();
+    await expect(backup).rejects.toBeInstanceOf(OutputClosed);
+    expect(copies()).toEqual(before);
   });
 
   it('saves daily copies to a folder and keeps only the newest ones', async () => {

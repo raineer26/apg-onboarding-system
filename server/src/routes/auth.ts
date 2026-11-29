@@ -22,6 +22,7 @@ import type { AppContext } from '../context.ts';
 import { DEMO_EMAIL, DEMO_PASSWORD } from '../demo.ts';
 import { nowIso, one, run } from '../db/index.ts';
 import { HttpError, badRequest, currentUser, handle, str } from '../http.ts';
+import { BRIDGE_HEADER, CLIENT_ADDRESS_HEADER, bridgeKeyMatches } from './bridge.ts';
 
 export function parseEmail(value: unknown): string {
   const email = str(value, 120).toLowerCase();
@@ -56,6 +57,15 @@ export function authRoutes(ctx: AppContext): Router {
     legacyHeaders: false,
     skipSuccessfulRequests: true,
     message: { error: 'Too many sign-in attempts. Wait 15 minutes and try again.' },
+    // Counted per browser. Sign-ins through APG Certify all reach Onboard from Certify's server, so Certify sends the
+    // browser's address with the app key; without the key that address is ignored and cannot be used to dodge the limit.
+    keyGenerator: (req) => {
+      const through = req.headers[CLIENT_ADDRESS_HEADER];
+      if (typeof through === 'string' && through && bridgeKeyMatches(req.headers[BRIDGE_HEADER], ctx.bridgeKey)) {
+        return `certify ${through.slice(0, 64)}`;
+      }
+      return req.ip ?? 'unknown';
+    },
   });
 
   const userCount = () => (one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM users') as { n: number }).n;

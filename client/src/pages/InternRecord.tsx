@@ -207,8 +207,14 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
     form.append('file', file);
     if (def.variants && state.variant) form.append('variant', state.variant);
     try {
-      onRecord(await api<InternRecord>(`${base}/file`, { method: 'PUT', form }));
-      toast(`Scanned copy of the ${def.label} saved.`);
+      const result = await api<WithUndo<InternRecord>>(`${base}/file`, { method: 'PUT', form });
+      onRecord(result);
+      // A file it replaced waits in the trash for a while, so the message offers to put it back.
+      toast(
+        result.undoId ? `Scanned copy of the ${def.label} replaced.` : `Scanned copy of the ${def.label} saved.`,
+        'success',
+        undoAction(result.undoId, toast, (undone) => undone.record && onRecord(undone.record)),
+      );
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -490,8 +496,9 @@ function DocumentRow({
     const form = new FormData();
     form.append('file', file);
     try {
-      onRecord(await api<InternRecord>(base, { method: 'PUT', form }));
-      toast(`${meta.label} saved.`);
+      const result = await api<WithUndo<InternRecord>>(base, { method: 'PUT', form });
+      onRecord(result);
+      toast(result.undoId ? `${meta.label} replaced.` : `${meta.label} saved.`, 'success', undoAction(result.undoId, toast, (undone) => undone.record && onRecord(undone.record)));
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {

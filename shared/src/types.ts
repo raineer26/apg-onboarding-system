@@ -112,6 +112,17 @@ export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   remarks: 'Remarks',
 };
 
+/**
+ * A profile field as the Edit profile form shows it: '' for nothing, days joined with commas, and no hours as ''.
+ * The form and the server compare these to save only what HR changed and to notice a change made meanwhile.
+ */
+export function profileFieldText(profile: InternProfile, key: ProfileField): string {
+  const value = profile[key];
+  if (value === null || value === undefined) return '';
+  if (key.endsWith('Hours') && value === 0) return '';
+  return Array.isArray(value) ? value.join(',') : String(value);
+}
+
 export const EMPTY_PROFILE: InternProfile = {
   firstName: '',
   middleName: '',

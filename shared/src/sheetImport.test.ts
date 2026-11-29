@@ -231,9 +231,9 @@ describe('reading a whole HR sheet', () => {
     expect(rhea.leftOut).toEqual(['Start date "70-03-2026"']);
     expect(tess).toMatchObject({ employeeId: 'APG-2025-031', school: 'ICCT Colleges', workDays: ['mon', 'tue', 'wed', 'sat', 'sun'], requiredHours: 600 });
     expect(tess.requirements).toEqual([
-      { key: 'endorsement_letter', label: 'Endorsement letter', variant: null, receivedOn: excelSerialDate(45890), notNeeded: false },
-      { key: 'medical_certificate', label: 'Med Cert', variant: null, receivedOn: null, notNeeded: true },
-      { key: 'clearance', label: 'Police Clearance', variant: 'police', receivedOn: '2025-09-09', notNeeded: false },
+      { key: 'endorsement_letter', label: 'Endorsement letter', variant: null, received: true, receivedOn: excelSerialDate(45890), notNeeded: false },
+      { key: 'medical_certificate', label: 'Med Cert', variant: null, received: false, receivedOn: null, notNeeded: true },
+      { key: 'clearance', label: 'Police Clearance', variant: 'police', received: true, receivedOn: '2025-09-09', notNeeded: false },
     ]);
     expect(tess.problems).toEqual(['MOA: “junk” is not a date or N/A, so it is kept in the remarks.']);
     expect(tess.leftOut).toEqual(['MOA "junk"']);
@@ -248,7 +248,7 @@ describe('reading a whole HR sheet', () => {
     });
     expect(noel.problems).toEqual([
       'The APG ID “APG-2025-” is not written like APG-2026-108, so it is kept in the remarks.',
-      'MOA: “111/12/2025” is not a date or N/A, so it is kept in the remarks.',
+      'MOA: “111/12/2025” is not a readable date, so it is marked as in without a day and the text is kept in the remarks.',
     ]);
     expect(noel.leftOut).toEqual(['APG ID "APG-2025-"', 'MOA "111/12/2025"']);
     expect(joinRemarks(remarkParts(noel.notes, noel.leftOut))).toBe('Volunteer. From the HR sheet: APG ID "APG-2025-"; MOA "111/12/2025"');
@@ -346,5 +346,28 @@ describe('remarks', () => {
       'Left early. Same name as an intern in Batch 3; check whether this is the same person.',
     );
     expect(remarkParts(['Volunteer'], ['End date "310"', 'APG ID "APG-2026-"'])).toEqual(['Volunteer', 'From the HR sheet: End date "310"; APG ID "APG-2026-"']);
+  });
+});
+
+describe('requirement cells with a typo', () => {
+  it('marks the paper as in without a day when the date has a typo or is in the future; other text is only kept', () => {
+    const sheet = parseInternSheet(
+      [
+        {
+          name: 'BATCH 5',
+          rows: [
+            { row: 1, cells: ['NAME', 'SCHOOL', 'Med Cert', 'Police Clearance', 'Moa'] },
+            { row: 2, cells: ['Ana Cruz', 'Polytechnic University of the Philippines', '002/19/2026', 'pending', 'Sept. 14 2027'] },
+          ],
+        },
+      ],
+      { today: '2026-11-29', knownSchools: [] },
+    );
+    const [ana] = sheet.rows;
+    expect(ana.requirements).toEqual([
+      { key: 'medical_certificate', label: 'Med Cert', variant: null, received: true, receivedOn: null, notNeeded: false },
+      { key: 'mou', label: 'MOA', variant: null, received: true, receivedOn: null, notNeeded: false },
+    ]);
+    expect(ana.leftOut).toEqual(['Med Cert "002/19/2026"', 'Police Clearance "pending"', 'MOA "Sept. 14 2027"']);
   });
 });

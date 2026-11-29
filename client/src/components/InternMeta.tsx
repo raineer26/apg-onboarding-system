@@ -17,9 +17,11 @@ export function InternMeta({ intern }: { intern: Pick<InternSummary, 'employeeId
         </span>
       ) : null}
       {!intern.employeeId && !intern.department ? <span className="intern-school">Details not filled in yet</span> : null}
-      <span className="intern-days" title="The days they can come in">
-        {formatWorkDays(intern.workDays)}
-      </span>
+      {intern.workDays.length ? (
+        <span className="intern-days" title="The days they can come in">
+          {formatWorkDays(intern.workDays)}
+        </span>
+      ) : null}
       {running.length ? (
         <span className="suspended-tag" title={running.map(suspensionText).join('; ')}>
           Suspended {suspensionDaysShort(suspendedDays)}

@@ -9,6 +9,7 @@ import {
   isRequirementKey,
   formatDateShort,
   formatHoursMinutes,
+  profileFieldText,
   INTERNSHIP_STATUS_LABEL,
   isIsoDate,
   todayIso,
@@ -30,7 +31,7 @@ function listWords(words: string[]): string {
 import { LINK_DEFAULT_DAYS, LINK_MAX_DAYS } from '../config.ts';
 import { type AppContext, upload } from '../context.ts';
 import { nowIso, run, transaction } from '../db/index.ts';
-import { badRequest, currentUser, handle, idParam, notFound } from '../http.ts';
+import { HttpError, badRequest, currentUser, handle, idParam, notFound } from '../http.ts';
 import {
   checkDates,
   checkEmployeeId,
@@ -101,6 +102,22 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       const before = rowToProfile(getInternRow(db, id));
+      // Edit profile sends what each changed field was when it opened. If someone else changed one of those fields
+      // meanwhile (another HR staff member, or the intern through their link), stop instead of overwriting it.
+      const expected = (req.body as { expected?: unknown }).expected;
+      if (expected && typeof expected === 'object') {
+        const stale = ALL_FIELDS.filter(
+          (field) => field in expected && profileFieldText(before, field).trim() !== String((expected as Record<string, unknown>)[field] ?? '').trim(),
+        );
+        if (stale.length) {
+          const names = stale.map((field) => (field === 'gender' ? 'gender' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
+          throw new HttpError(
+            409,
+            `Someone else changed the ${listWords(names)} while this was open, so nothing was saved. Close this window and open Edit profile again to see their change.`,
+            stale[0],
+          );
+        }
+      }
       const changes = parseProfile(req.body, ALL_FIELDS);
       checkDates({ ...before, ...changes });
       checkEmployeeId(db, changes.employeeId, id);
@@ -282,8 +299,8 @@ export function internRoutes(ctx: AppContext): Router {
       getInternRow(db, id);
       const key = requirementKeyParam(req.params.key);
       const variant = typeof req.body?.variant === 'string' && req.body.variant ? req.body.variant : undefined;
-      storeRequirementFile(ctx, id, key, req.file, user.name, variant);
-      res.json(loadRecord(db, id));
+      const undoId = storeRequirementFile(ctx, id, key, req.file, user.name, variant);
+      res.json({ ...loadRecord(db, id), undoId });
     }),
   );
 
@@ -344,8 +361,8 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       getInternRow(db, id);
-      storeIssuedDocument(ctx, id, documentKeyParam(req.params.key), req.file, user.name, 'uploaded');
-      res.json(loadRecord(db, id));
+      const undoId = storeIssuedDocument(ctx, id, documentKeyParam(req.params.key), req.file, user.name, 'uploaded');
+      res.json({ ...loadRecord(db, id), undoId });
     }),
   );
 

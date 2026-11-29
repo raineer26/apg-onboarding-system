@@ -1,15 +1,15 @@
-import { WORK_DAYS, WORK_DAY_LABELS, type WorkDay, dayList, formatWorkDays, tidyWorkDays } from '@apg/shared';
+import { WORK_DAYS, WORK_DAY_LABELS, type WorkDay, dayList, formatWorkDays } from '@apg/shared';
 
 interface Props {
   id: string;
-  /** The days as stored: "mon,tue,wed". */
+  /** The days as stored: "mon,tue,wed", or empty when not recorded (some past interns). */
   value: string;
   onChange: (value: string) => void;
 }
 
-/** The days an intern is in, as a button per day (at least one stays on). */
+/** The days an intern is in, as a button per day. Once set, at least one stays on. */
 export function WorkDaysPicker({ id, value, onChange }: Props) {
-  const days = tidyWorkDays(value.split(','));
+  const days = dayList(value.split(','));
   const toggle = (day: WorkDay) => {
     const next = days.includes(day) ? days.filter((item) => item !== day) : [...days, day];
     if (next.length) onChange(dayList(next).join(','));
@@ -30,7 +30,7 @@ export function WorkDaysPicker({ id, value, onChange }: Props) {
         </button>
       ))}
       <span className="workday-summary" aria-live="polite">
-        {formatWorkDays(days)}
+        {days.length ? formatWorkDays(days) : 'Not recorded'}
       </span>
     </div>
   );

@@ -399,6 +399,9 @@ export function parseRequirementCell(value: SheetCell, today: string, date1904 =
   return { kind: 'date', date };
 }
 
+/** Looks like a date even if it cannot be read as one: "002/19/2026", "70-03-2026", "Sept. 14 2027". */
+const DATE_LIKE = /\d{1,4}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}|[a-z]{3,}\.?\s*\d{1,2},?\s+\d{4}/i;
+
 /** The requirement columns (from Batch 5) and the checklist item each one fills. */
 export const SHEET_REQUIREMENT_COLUMNS: readonly { key: RequirementKey; label: string; variant: string | null; headers: readonly string[] }[] = [
   { key: 'endorsement_letter', label: 'Endorsement letter', variant: null, headers: ['endoresementletter', 'endorsementletter', 'endorsement', 'recommendationletter'] },
@@ -458,7 +461,11 @@ export interface SheetRowData {
   leftOut: string[];
   /** "Documents Issued" says a certificate was given. */
   certificate: boolean;
-  requirements: { key: RequirementKey; label: string; variant: string | null; receivedOn: string | null; notNeeded: boolean }[];
+  /**
+   * Checklist items from the requirement columns: `received` when the paper came in (`receivedOn` its day, or null
+   * when the cell's date cannot be read), or `notNeeded` for N/A.
+   */
+  requirements: { key: RequirementKey; label: string; variant: string | null; received: boolean; receivedOn: string | null; notNeeded: boolean }[];
   /** What to check, in plain words. */
   problems: string[];
   /** Why the row cannot be imported as it is. */
@@ -735,13 +742,20 @@ export function parseInternSheet(
       // Requirement columns: a date means the physical copy came in that day; N/A means not needed.
       for (const { index, def } of requirementColumns) {
         const cell = parseRequirementCell(cells[index] ?? null, options.today, date1904);
-        if (cell.kind === 'date') data.requirements.push({ key: def.key, label: def.label, variant: def.variant, receivedOn: cell.date, notNeeded: false });
-        else if (cell.kind === 'not_needed') data.requirements.push({ key: def.key, label: def.label, variant: def.variant, receivedOn: null, notNeeded: true });
+        const item = { key: def.key, label: def.label, variant: def.variant };
+        if (cell.kind === 'date') data.requirements.push({ ...item, received: true, receivedOn: cell.date, notNeeded: false });
+        else if (cell.kind === 'not_needed') data.requirements.push({ ...item, received: false, receivedOn: null, notNeeded: true });
         else if (cell.kind === 'bad') {
+          // A date with a typo ("002/19/2026") or in the future ("Sept. 14 2027") still says the paper came in: it is
+          // marked as in, without a day. Other text ("pending") is only kept in the remarks.
+          const cameIn = Boolean(cell.future) || DATE_LIKE.test(cell.text);
+          if (cameIn) data.requirements.push({ ...item, received: true, receivedOn: null, notNeeded: false });
           problems.push(
             cell.future
-              ? `${def.label}: ${formatDateShort(cell.future)} is after today, so it is kept in the remarks.`
-              : `${def.label}: ${quote(cell.text)} is not a date or N/A, so it is kept in the remarks.`,
+              ? `${def.label}: ${formatDateShort(cell.future)} is after today, so it is marked as in without a day and the date is kept in the remarks.`
+              : cameIn
+                ? `${def.label}: ${quote(cell.text)} is not a readable date, so it is marked as in without a day and the text is kept in the remarks.`
+                : `${def.label}: ${quote(cell.text)} is not a date or N/A, so it is kept in the remarks.`,
           );
           keep(def.label, cells[index] ?? null);
         }

@@ -16,13 +16,10 @@ import {
   type InternSummary,
   type InternshipStatus,
   REQUIREMENTS,
-  REQUIREMENT_STATUS_LABEL,
   type RequirementCell,
   formatHoursCompact,
-  formatWorkDays,
   hoursProgress,
   monthName,
-  shownEndText,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
@@ -32,8 +29,8 @@ import { InternshipStatusText, LoadFailed, Progress, Segmented, Shell, formatTim
 import { InternMeta } from '../components/InternMeta.tsx';
 import { AttentionPanel } from './AttentionPanel.tsx';
 import { BatchLinksDialog } from './BatchLinksDialog.tsx';
+import { ExportDialog } from './ExportDialog.tsx';
 import { Link, useQueryState, useRouter } from '../router.tsx';
-import { useToast } from '../toasts.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -270,44 +267,16 @@ function ariaSort(filters: Filters, column: string): 'ascending' | 'descending' 
 // CSV export of what is on screen
 // ---------------------------------------------------------------------------------------------------------------
 
-function csvCell(value: string | number): string {
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function exportCsv(rows: InternSummary[]) {
-  const header = [
-    'Name', 'Employee ID', 'Batch', 'School', 'Course', 'Role', 'Start date', 'End date', 'Work days', 'Required hours', 'Completed hours',
-    'Internship', 'Requirements complete',
-    ...REQUIREMENTS.map((item) => item.label),
-    'Archived',
-  ];
-  const lines = rows.map((intern) => [
-    intern.fullName, intern.employeeId, intern.batch ?? '', intern.school, intern.course, intern.department, intern.startDate ?? '',
-    shownEndText(intern, (iso) => iso) ?? '', formatWorkDays(intern.workDays), intern.requiredHours, intern.completedHours, INTERNSHIP_STATUS_LABEL[intern.internshipStatus],
-    `${intern.requirementsComplete} of ${intern.requirementsTotal}`,
-    ...REQUIREMENTS.map((item) => REQUIREMENT_STATUS_LABEL[intern.requirements.find((cell) => cell.key === item.key)!.status]),
-    intern.archived ? 'Yes' : 'No',
-  ]);
-  const csv = [header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `APG interns ${todayIso()}.csv`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------------------------------------------
 
 export function InternList() {
   const { navigate } = useRouter();
-  const toast = useToast();
   const [filters, update, reset] = useQueryState(DEFAULTS, 'apg:intern-list');
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { result, reload } = useLoad((signal) => api<InternSummary[]>('/interns', { signal }), [], 'interns');
@@ -404,15 +373,7 @@ export function InternList() {
       title="Interns"
       toolbar={
         <>
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={visible.length === 0}
-            onClick={() => {
-              exportCsv(visible);
-              toast(`Exported ${visible.length} intern${visible.length === 1 ? '' : 's'} as a spreadsheet file.`);
-            }}
-          >
+          <button type="button" className="btn btn-outline" disabled={interns.length === 0} onClick={() => setExporting(true)}>
             <Download aria-hidden />
             Export
           </button>
@@ -469,17 +430,17 @@ export function InternList() {
           <label className={`filter-select is-inline${which !== 'current' ? ' is-set' : ''}`}>
             <span className="visually-hidden">Which interns</span>
             <select className="select" value={which} onChange={(event) => pickWhich(event.target.value)}>
-              <option value="current">Current interns · {current.length}</option>
-              <option value="archived">Past interns · {interns.length - current.length}</option>
-              <option value="all">All interns · {interns.length}</option>
+              <option value="current">Current interns ({current.length})</option>
+              <option value="archived">Past interns ({interns.length - current.length})</option>
+              <option value="all">All interns ({interns.length})</option>
               {batchCounts.length ? (
                 <optgroup label="By batch">
                   {batchCounts.map(([batch, count]) => (
                     <option key={batch} value={`b${batch}`}>
-                      Batch {batch} · {count}
+                      Batch {batch} ({count})
                     </option>
                   ))}
-                  {noBatch ? <option value="none">No batch yet · {noBatch}</option> : null}
+                  {noBatch ? <option value="none">No batch yet ({noBatch})</option> : null}
                 </optgroup>
               ) : null}
             </select>
@@ -667,6 +628,14 @@ export function InternList() {
         </div>
       ) : null}
 
+      {exporting ? (
+        <ExportDialog
+          interns={interns}
+          shown={visible}
+          currentBatch={filters.batch ? (filters.batch === 'none' ? 'none' : Number(filters.batch)) : null}
+          onClose={() => setExporting(false)}
+        />
+      ) : null}
       {linking ? (
         <BatchLinksDialog
           interns={visible}

@@ -9,6 +9,7 @@ import {
   guessRequirement,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
+import type { UndoResult } from '../undo.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -18,6 +19,9 @@ interface Row {
   variant?: string;
   state: 'waiting' | 'uploading' | 'done' | 'failed';
   error?: string;
+  /** After uploading over a file: the undo id that puts the old file back (it waits in the trash for a while). */
+  undoId?: number | null;
+  undone?: boolean;
 }
 
 /**
@@ -63,9 +67,10 @@ export function MultiUploadDialog({
         const form = new FormData();
         form.append('file', row.file);
         if (row.variant) form.append('variant', row.variant);
-        latest = await api<InternRecord>(`/interns/${record.id}/requirements/${row.key}/file`, { method: 'PUT', form });
+        const saved = await api<InternRecord & { undoId?: number | null }>(`/interns/${record.id}/requirements/${row.key}/file`, { method: 'PUT', form });
+        latest = saved;
         done += 1;
-        setRows((current) => current.map((item, i) => (i === index ? { ...item, state: 'done' } : item)));
+        setRows((current) => current.map((item, i) => (i === index ? { ...item, state: 'done', undoId: saved.undoId ?? null } : item)));
       } catch (error) {
         setRows((current) => current.map((item, i) => (i === index ? { ...item, state: 'failed', error: errorMessage(error) } : item)));
       }
@@ -75,9 +80,21 @@ export function MultiUploadDialog({
     if (done) toast(`${done} ${done === 1 ? 'file' : 'files'} uploaded.`);
   }
 
+  /** Puts back the file one upload replaced; the uploaded one goes to the trash in turn. */
+  async function putBack(index: number, undoId: number) {
+    try {
+      const result = await api<UndoResult>(`/undo/${undoId}`, { method: 'POST' });
+      if (result.record) onRecord(result.record);
+      setRows((current) => current.map((item, i) => (i === index ? { ...item, undone: true } : item)));
+      toast('The earlier file is back.');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
+
   return (
     <Dialog
-      title={`Upload ${files.length} files`}
+      title={`Upload ${files.length} ${files.length === 1 ? 'file' : 'files'}`}
       description={`Each file is matched to a requirement by its name. Check the matches for ${record.profile.firstName}, then upload.`}
       size="wide"
       onClose={onClose}
@@ -150,9 +167,16 @@ export function MultiUploadDialog({
                   </select>
                 ) : null}
                 <span className={`multi-upload-note${twice ? ' is-error' : row.state === 'waiting' && current?.file ? ' is-warning' : ''}`}>
-                  {row.state === 'done' ? (
+                  {row.state === 'done' && row.undone ? (
+                    'The earlier file was put back.'
+                  ) : row.state === 'done' ? (
                     <>
-                      <CircleCheck aria-hidden /> Uploaded
+                      <CircleCheck aria-hidden /> {row.undoId ? 'Uploaded, replacing the earlier file.' : 'Uploaded'}
+                      {row.undoId ? (
+                        <button type="button" className="btn btn-text btn-small" onClick={() => void putBack(index, row.undoId!)}>
+                          Undo
+                        </button>
+                      ) : null}
                     </>
                   ) : row.state === 'failed' ? (
                     <>

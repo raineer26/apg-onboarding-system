@@ -51,7 +51,7 @@ export function authRoutes(onboard: OnboardClient): Router {
     '/auth/login',
     handle(async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      relay(res, await onboard.passThrough('/auth/login', 'POST', req.headers.cookie, { email: body.email, password: body.password }));
+      relay(res, await onboard.signIn(req.headers.cookie, { email: body.email, password: body.password }, req.ip));
     }),
   );
   router.post(

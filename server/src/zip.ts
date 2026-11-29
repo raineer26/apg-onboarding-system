@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import type { Writable } from 'node:stream';
 import zlib from 'node:zlib';
 
@@ -45,6 +44,32 @@ interface Entry {
 const LIMIT = 0xffffffff;
 const UTF8_NAMES = 0x0800;
 
+/** Thrown when the output closes before the ZIP is done, for example when someone cancels a download. */
+export class OutputClosed extends Error {
+  constructor() {
+    super('The download was cancelled before it finished.');
+  }
+}
+
+/** Waits until the output can take more, or rejects when it closes or fails first (a cancelled download never drains). */
+function drained(out: Writable): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const settle = (error?: Error) => {
+      out.off('drain', onDrain);
+      out.off('close', onClose);
+      out.off('error', onError);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onDrain = () => settle();
+    const onClose = () => settle(new OutputClosed());
+    const onError = (error: Error) => settle(error);
+    out.on('drain', onDrain);
+    out.on('close', onClose);
+    out.on('error', onError);
+  });
+}
+
 export class ZipWriter {
   private offset = 0;
   private readonly entries: Entry[] = [];
@@ -52,9 +77,10 @@ export class ZipWriter {
   constructor(private readonly out: Writable) {}
 
   private async write(chunk: Buffer): Promise<void> {
+    if (this.out.destroyed || this.out.writableEnded) throw new OutputClosed();
     this.offset += chunk.length;
     if (this.offset > LIMIT) throw new Error('The backup is larger than 4 GB, which this backup format cannot hold.');
-    if (!this.out.write(chunk)) await once(this.out, 'drain');
+    if (!this.out.write(chunk)) await drained(this.out);
   }
 
   /** Adds one file. `compress` is worth it for the database and text; scans and photos are already compressed. */

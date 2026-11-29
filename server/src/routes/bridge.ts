@@ -16,6 +16,8 @@ import { type FileRow, toFileInfo } from '../storage.ts';
  */
 
 export const BRIDGE_HEADER = 'x-apg-bridge-key';
+/** With the app key: the address of the browser a sign-in passed through Certify came from. */
+export const CLIENT_ADDRESS_HEADER = 'x-apg-client-address';
 const KEY_FILE = 'bridge.key';
 
 /**
@@ -68,14 +70,16 @@ function toCertifyIntern(summary: InternSummary, coc: CompletionSlot | undefined
   };
 }
 
+/** True when a request carries the app key Certify's server sends (compared in constant time). */
+export function bridgeKeyMatches(sent: unknown, bridgeKey: string): boolean {
+  return typeof sent === 'string' && sent.length > 0 && bridgeKey.length > 0 && timingSafeEqual(digest(sent), digest(bridgeKey));
+}
+
 export function bridgeRoutes(ctx: AppContext, bridgeKey: string): Router {
   const router = Router();
-  const expected = digest(bridgeKey);
 
   router.use('/bridge', (req, _res, next) => {
-    const sent = req.headers[BRIDGE_HEADER];
-    const ok = typeof sent === 'string' && sent.length > 0 && timingSafeEqual(digest(sent), expected);
-    next(ok ? undefined : new HttpError(401, 'This address is for APG Certify only.'));
+    next(bridgeKeyMatches(req.headers[BRIDGE_HEADER], bridgeKey) ? undefined : new HttpError(401, 'This address is for APG Certify only.'));
   });
 
   const internOr404 = (id: number) => {

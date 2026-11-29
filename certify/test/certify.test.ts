@@ -81,6 +81,21 @@ describe('signing in through APG Onboard', () => {
     expect((await hr.get('/api/certificates')).status).toBe(200);
   });
 
+  it("counts wrong passwords per browser, so one person's mistakes do not lock everyone out", async () => {
+    const wrong = { email: 'hr@example.test', password: 'not-the-password' };
+    // Onboard says how many tries are left for the address it counts (the RateLimit header).
+    const left = async () => {
+      const res = await request(onboardServer).post('/api/auth/login').send(wrong);
+      expect(res.status).toBe(401);
+      return Number(/remaining=(\d+)/.exec(String(res.headers.ratelimit))?.[1]);
+    };
+    const before = await left();
+    for (let i = 0; i < 3; i += 1) expect((await request(app).post('/api/auth/login').send(wrong)).status).toBe(401);
+    // The three wrong passwords through Certify were counted for that browser, not for Certify's server address that
+    // Onboard sees them come from, so only the one direct try came off.
+    expect(await left()).toBe(before - 1);
+  });
+
   it('can sign out and stay signed in, both kept by Onboard', async () => {
     const other = request.agent(app);
     await other.post('/api/auth/login').send({ email: 'hr@example.test', password: 'correct-horse-1' });

@@ -45,9 +45,16 @@ people) and a "Cleaners" tab (a weekly cleaning roster). Its columns grew over t
   "How it ended": Outcome and Remarks.
 - **Interns list**: beside the search, always shown, a "which interns" dropdown (Current interns, Past interns, All
   interns, Batch 10 … Batch 2, each with a count), then internship status and requirements; Group by batch (newest
-  first) under More; the new statuses; Batch and Work days in the CSV export.
+  first) under More; the new statuses; Export to Excel with one tab per batch (like HR's sheet) or the interns shown
+  (`POST /api/export/interns`, `server/src/exportXlsx.ts`).
 - **Work days on the list** (2026-11-27): each row shows the days the intern can come in ("Mon–Fri"). A Schedule page
   was tried the same day and removed as unneeded.
+- **The sheet is the source of truth** (HR, 2026-11-29): every record was checked against it; all 89 rows match. Only
+  what the sheet (or the attendance system, for current interns) gives is kept: past interns have no course, role,
+  He/She or contact details; Batches 2 and 3 have no APG ID or work days (work days are "not recorded", not Mon–Fri);
+  no batch tab has a CV column; Batches 2–4 have no requirement columns. A requirement cell with a typo date
+  ("002/19/2026", "Sept. 14 2027") counts as the paper being in, with no day. The Excel export leaves the unknown
+  blank and adds the certificate and remarks columns.
 - **Intern links for a whole batch** (2026-11-27): Interns list → Intern links makes each chosen intern's own private
   link at once (links still open are kept), with a message per intern to copy and printable QR slips.
   `POST /api/links/batch` (`{ internIds, days }`); the list's summaries carry `linkOpenUntil`. No general sign-up link

@@ -70,21 +70,37 @@ export function undoTrash(ctx: AppContext, id: number, actor: string): { internI
         'SELECT file_id FROM intern_requirements WHERE intern_id = :intern AND requirement_key = :key',
         { intern: row.intern_id, key },
       );
-      if (slot?.file_id) throw new HttpError(409, 'A new file was added since, so the old one cannot be put back.');
+      // A file that was replaced comes back in place of the one that replaced it, which goes to the trash in turn.
+      const swapping = Boolean(payload.replacedBy) && slot?.file_id === payload.replacedBy;
+      if (slot?.file_id && !swapping) throw new HttpError(409, 'A new file was added since, so the old one cannot be put back.');
       run(db, 'UPDATE intern_requirements SET file_id = :file, updated_at = :now WHERE intern_id = :intern AND requirement_key = :key', {
         file: row.file_id,
         now: nowIso(),
         intern: row.intern_id,
         key,
       });
-      logActivity(db, row.intern_id, actor, `Undid removing the file for ${getRequirement(key)?.label ?? key}`);
+      if (swapping) putInTrash(db, { kind: 'requirement_file', internId: row.intern_id, fileId: slot!.file_id, payload: { key }, actor });
+      logActivity(db, row.intern_id, actor, `Undid ${swapping ? 'replacing' : 'removing'} the file for ${getRequirement(key)?.label ?? key}`);
     } else if (row.kind === 'issued_document') {
       const key = payload.key as IssuedDocumentKey;
-      const taken = one(db, 'SELECT 1 AS x FROM issued_documents WHERE intern_id = :intern AND doc_key = :key', {
-        intern: row.intern_id,
-        key,
-      });
-      if (taken) throw new HttpError(409, 'A new file was added since, so the old one cannot be put back.');
+      const taken = one<{ file_id: number; source: string; issued_at: string }>(
+        db,
+        'SELECT file_id, source, issued_at FROM issued_documents WHERE intern_id = :intern AND doc_key = :key',
+        { intern: row.intern_id, key },
+      );
+      // A document that was replaced comes back in place of the one that replaced it, which goes to the trash in turn.
+      const swapping = Boolean(payload.replacedBy) && taken?.file_id === payload.replacedBy;
+      if (taken && !swapping) throw new HttpError(409, 'A new file was added since, so the old one cannot be put back.');
+      if (swapping) {
+        run(db, 'DELETE FROM issued_documents WHERE intern_id = :i AND doc_key = :k', { i: row.intern_id, k: key });
+        putInTrash(db, {
+          kind: 'issued_document',
+          internId: row.intern_id,
+          fileId: taken!.file_id,
+          payload: { key, source: taken!.source, issuedAt: taken!.issued_at },
+          actor,
+        });
+      }
       run(db, 'INSERT INTO issued_documents (intern_id, doc_key, file_id, source, issued_at) VALUES (:i, :k, :f, :s, :at)', {
         i: row.intern_id,
         k: key,
@@ -92,7 +108,8 @@ export function undoTrash(ctx: AppContext, id: number, actor: string): { internI
         s: String(payload.source ?? 'uploaded'),
         at: String(payload.issuedAt ?? nowIso()),
       });
-      logActivity(db, row.intern_id, actor, `Undid removing the ${ISSUED_DOCUMENTS.find((doc) => doc.key === key)?.label ?? key}`);
+      const label = ISSUED_DOCUMENTS.find((doc) => doc.key === key)?.label ?? key;
+      logActivity(db, row.intern_id, actor, `Undid ${swapping ? 'replacing' : 'removing'} the ${label}`);
     } else {
       // Certificates moved to APG Certify; one deleted here before the split can no longer be put back.
       throw new HttpError(410, UNDO_TOO_LATE);

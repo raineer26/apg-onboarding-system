@@ -87,7 +87,13 @@ export class OnboardClient {
    * HR sign-in lives in Onboard: these requests go there with the browser's sign-in cookie, and the cookie Onboard
    * sets comes back to the browser. (Step 2 of the split replaces this with Keystone accounts.)
    */
-  async passThrough(path: string, method: 'GET' | 'POST', cookieHeader: string | undefined, body?: unknown): Promise<PassedThrough> {
+  async passThrough(
+    path: string,
+    method: 'GET' | 'POST',
+    cookieHeader: string | undefined,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<PassedThrough> {
     const cookie = sessionCookieOf(cookieHeader);
     let response: Response;
     try {
@@ -97,6 +103,7 @@ export class OnboardClient {
           Accept: 'application/json',
           ...(cookie ? { Cookie: cookie } : {}),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(20_000),
@@ -109,6 +116,17 @@ export class OnboardClient {
       body: response.status === 204 ? null : await response.json().catch(() => null),
       setCookies: response.headers.getSetCookie(),
     };
+  }
+
+  /**
+   * Passes a sign-in through. Onboard limits wrong passwords per browser, and every sign-in here reaches it from this
+   * server, so the browser's address goes along with the app key; otherwise one person's wrong passwords would lock
+   * everyone out of Certify's sign-in.
+   */
+  signIn(cookieHeader: string | undefined, body: { email: unknown; password: unknown }, clientAddress: string | undefined): Promise<PassedThrough> {
+    const key = this.key();
+    const headers: Record<string, string> = key && clientAddress ? { 'X-APG-Bridge-Key': key, 'X-APG-Client-Address': clientAddress } : {};
+    return this.passThrough('/auth/login', 'POST', cookieHeader, body, headers);
   }
 
   async authState(cookieHeader: string | undefined): Promise<AuthState> {

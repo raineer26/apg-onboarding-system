@@ -80,7 +80,12 @@ Goal: two apps that run apart and talk only through a small API. HR sees two app
   IDs and role only, to pick from; no hours, school or dates),
   `GET /api/bridge/interns/:id` (profile without contact details), `GET` and `PUT /api/bridge/interns/:id/coc`.
 - **Sign-in:** Certify passes `/api/auth/state|login|logout|extend` through to Onboard with only the `apg_session`
-  cookie, and checks each request's sign-in with Onboard (cached 15 seconds).
+  cookie, and checks each request's sign-in with Onboard (cached 15 seconds). A sign-in also carries the app key and
+  the browser's address (`X-APG-Client-Address`), so Onboard's wrong-password limit counts each browser instead of
+  locking out everyone signing in through Certify (added 2026-11-29).
+- **Intern numbers:** Certify keeps certificates by Onboard's intern record number, so Onboard never gives a number
+  out twice (the highest one given out is kept in the `lastInternId` setting, migration 016). Keystone's intern
+  documents will need the same rule: IDs that are never reused.
 - **Move script:** `npm run move-certificates` (`certify/src/moveFromOnboard.ts`), run on the demo data the same day
   (4 drafts). Onboard's old `certificate_docs` table is left in place, unused, until the move is checked; a later
   Onboard migration can drop it.

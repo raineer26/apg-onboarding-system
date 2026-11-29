@@ -58,7 +58,13 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     Interns with everything in fold into one line at the bottom ("13 interns have everything in. Show them").
   - Long lists come in pages: 10 to a page, or 25 or 50 ("Show" under the list, remembered on that computer). The
     same goes for HR accounts, an intern's History, and the Activity log (25 to a page there).
-  - Export of what's on screen to a spreadsheet (CSV), with batch and work days.
+  - **Export** to Excel (.xlsx): chosen batches with **one tab each** (oldest first, like HR's sheet; everyone in the
+    batch, past interns included), or **only the interns shown on the list** in one tab. Each tab has a bold, frozen
+    header row with filters, real dates (an estimated end date reads "(est.)"), work days, hours, the internship status,
+    each requirement's status, the Certificate of Completion (Issued, or Given before Onboard) and the remarks. Only
+    what the records hold goes in: a detail not recorded stays blank (for past
+    interns, a checklist item never tracked is blank rather than "Not submitted"; work days the HR sheet did not give,
+    as for Batches 2 and 3, are "not recorded"). Exports are noted in the Activity log.
   - Filters are kept in the address bar, so a filtered list can be bookmarked.
 - **Suspensions** (rare: an intern who comes in late two or three times may not come in on certain weekdays for a
   while). On the intern's record, **More → Suspend**: tick the weekdays (e.g. Tue), the first day, the last day (or
@@ -134,8 +140,10 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   "New here?" tip under the **?** offers the tour; afterwards the **?** menu has "Take the tour of this page" and "How
   it works". Steps for things not on the page (such as the Previous / Next bar of a single certificate) are left out.
 - **Easy to use**: the five "How it works" steps under the **?** (Help) any time, "?" tips that explain statuses, a **Larger text** switch in Settings (in each app; kept per
-  computer), a Back link on inner pages, Undo after removing a file, and a warning with "Stay signed in" before the
-  12-hour sign-in ends.
+  computer), a Back link on inner pages, Undo after removing or replacing a file, and a warning with "Stay signed in"
+  before the 12-hour sign-in ends.
+- **Two people at once**: Edit profile saves only the fields that were changed. If someone else changed one of those
+  fields while the window was open, nothing is saved and the message names the field, so neither change is lost.
 - **Quiet motion**: progress fills in when a page opens (the OJT hours ring counts up from empty, the hours bars and
   the checklist line grow in) and cards fade in one after another. Each lasts under a second, and all of it is off
   when the computer is set to reduce motion.
@@ -333,11 +341,17 @@ Each app backs up its own data from its **Settings** (admins only):
   keeps running.
 - **Save a copy every day to this folder** keeps daily ZIPs in a folder on the server PC (a synced company drive or a
   network drive is best) and deletes the oldest beyond the number to keep.
-- To restore, follow the `READ ME.txt` inside the ZIP: stop the app, set its old folder aside, put the database and
-  `uploads/` from the ZIP into a new folder, and start again.
+- To restore, follow the `READ ME.txt` inside the ZIP. For Onboard: stop both apps, move `app.db`, `app.db-wal`,
+  `app.db-shm` and `uploads/` out of `data/` (into `data/onboard-old`), put the ZIP's `app.db` and `uploads/` in
+  `data/`, and start again. Leave `data/certify/` and `data/bridge.key` alone: they are Certify's data and the key the
+  two apps share. For Certify: set `data/certify/` aside and put the ZIP's `certify.db` and `uploads/` in a new
+  `data/certify/`. Migrations bring an older backup up to date on start.
+- Cancelling a download in the browser stops the backup and removes its temporary copy of the database; the activity
+  log notes the cancelled download.
 
 Removed files (Onboard) and deleted certificates (Certify) stay restorable with Undo for 30 minutes, then are deleted
-for good.
+for good. So does a file that was replaced by a new upload (on the record, in Documents, and in Upload several):
+Undo puts the earlier file back, and the new one goes to the trash in its place.
 
 Medical certificates and clearances count as sensitive personal information under the Data Privacy Act (RA 10173).
 The system is built around that:
@@ -347,8 +361,12 @@ The system is built around that:
 - Files are never served as public links. Each one is checked by its real content (PDF, JPG, PNG, Word) before it is
   stored under a random name.
 - Intern links can only add information and upload scanned copies. They never send files back.
-- Sign-in attempts and intern-link requests are rate-limited, and writes from other websites are blocked.
+- Sign-in attempts and intern-link requests are rate-limited, and writes from other websites are blocked. Ten wrong
+  passwords lock out only that browser for 15 minutes; sign-ins through Certify count per browser too (Certify passes
+  the browser's address to Onboard with the app key, and Onboard ignores that address without the key).
 - Deleting an intern record deletes all of its files. Archiving hides the record but keeps it.
+- Intern record numbers are never used twice. Certify knows interns by this number, so a deleted intern's number is
+  never given to someone new (the highest number given out is kept in Onboard's settings).
 
 ## Certificate templates
 

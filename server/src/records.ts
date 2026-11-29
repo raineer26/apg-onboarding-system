@@ -136,7 +136,8 @@ export function rowToProfile(row: InternRow): InternProfile {
   profile.completedHours = Number(row.completed_hours) || 0;
   profile.gender = row.gender === 'male' || row.gender === 'female' ? row.gender : '';
   profile.batch = row.batch === null || row.batch === undefined ? null : Number(row.batch);
-  profile.workDays = tidyWorkDays(String(row.work_days ?? '').split(','));
+  // Empty when not recorded (a past intern's sheet tab had no Schedule); the pace counts Mon–Fri then.
+  profile.workDays = dayList(String(row.work_days ?? '').split(','));
   profile.outcome = OUTCOMES.find((value) => value === row.outcome) ?? '';
   profile.remarks = row.remarks ?? '';
   return profile;
@@ -226,19 +227,35 @@ export function checkDates(profile: Pick<InternProfile, 'startDate' | 'endDate'>
   }
 }
 
+/** The settings key holding the highest intern record number ever given out. */
+const LAST_INTERN_ID = 'lastInternId';
+
+/**
+ * Adds an intern under a record number never used before. SQLite on its own would give the number of a deleted newest
+ * intern to the next one added, and APG Certify (which knows interns by this number) would then show the deleted
+ * intern's certificates on the new one.
+ */
 export function insertIntern(db: Db, profile: InternProfile): number {
   const now = nowIso();
   const fields = Object.keys(COLUMNS) as ProfileField[];
   const columns = fields.map((field) => COLUMNS[field]);
-  const params: Record<string, string | number | null> = { now };
+  const used = one<{ top: number | null }>(db, 'SELECT MAX(id) AS top FROM interns')?.top ?? 0;
+  const given = Number(one<{ value: string }>(db, 'SELECT value FROM settings WHERE key = :key', { key: LAST_INTERN_ID })?.value) || 0;
+  const id = Math.max(used, given) + 1;
+  const params: Record<string, string | number | null> = { now, id };
   for (const field of fields) params[field] = columnValue(profile[field]);
   ensureBatch(db, profile.batch);
-  return run(
+  run(
     db,
-    `INSERT INTO interns (${columns.join(', ')}, created_at, updated_at)
-     VALUES (${fields.map((field) => `:${field}`).join(', ')}, :now, :now)`,
+    `INSERT INTO interns (id, ${columns.join(', ')}, created_at, updated_at)
+     VALUES (:id, ${fields.map((field) => `:${field}`).join(', ')}, :now, :now)`,
     params,
-  ).lastInsertRowid;
+  );
+  run(db, 'INSERT INTO settings (key, value) VALUES (:key, :id) ON CONFLICT (key) DO UPDATE SET value = excluded.value', {
+    key: LAST_INTERN_ID,
+    id: String(id),
+  });
+  return id;
 }
 
 export function updateIntern(db: Db, id: number, changes: Partial<InternProfile>): void {

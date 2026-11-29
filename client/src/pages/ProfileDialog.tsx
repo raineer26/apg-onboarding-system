@@ -10,6 +10,7 @@ import {
   type ProfileField,
   type SchoolEntry,
   normalizeEmployeeId,
+  profileFieldText,
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
@@ -21,10 +22,7 @@ type FormValues = Record<ProfileField, string>;
 
 function toForm(profile: InternProfile): FormValues {
   const values = {} as FormValues;
-  for (const key of Object.keys(EMPTY_PROFILE) as ProfileField[]) {
-    const value = profile[key];
-    values[key] = value === null || value === undefined ? '' : key.endsWith('Hours') && value === 0 ? '' : String(value);
-  }
+  for (const key of Object.keys(EMPTY_PROFILE) as ProfileField[]) values[key] = profileFieldText(profile, key);
   return values;
 }
 
@@ -129,10 +127,26 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
     if (!values.lastName.trim()) return setError({ message: 'Enter the last name.', field: 'lastName' });
     setBusy(true);
     setError(null);
-    const body: Record<string, unknown> = {};
-    for (const key of Object.keys(values) as ProfileField[]) {
+    const fieldValue = (key: ProfileField) => {
       const value = values[key].trim();
-      body[key] = key === 'startDate' || key === 'endDate' || key === 'batch' ? value || null : value;
+      return key === 'startDate' || key === 'endDate' || key === 'batch' ? value || null : value;
+    };
+    const body: Record<string, unknown> = {};
+    if (record) {
+      // Only what HR changed, with what it was when the form opened: the rest is left as it is on the record (it may
+      // have been changed meanwhile, by someone else or by the intern through their link), and a field someone else
+      // changed meanwhile is not overwritten (the server answers with a conflict).
+      const opened = toForm(record.profile);
+      const changed = (Object.keys(values) as ProfileField[]).filter((key) => values[key].trim() !== opened[key].trim());
+      if (!changed.length) {
+        toast('Nothing was changed.', 'info');
+        onClose();
+        return;
+      }
+      for (const key of changed) body[key] = fieldValue(key);
+      body.expected = Object.fromEntries(changed.map((key) => [key, opened[key]]));
+    } else {
+      for (const key of Object.keys(values) as ProfileField[]) body[key] = fieldValue(key);
     }
     try {
       const saved = record

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { type ActivityLogEntry, type ActivityLogPage, formatFullName } from '@apg/shared';
 import { requireAdmin } from '../auth.ts';
 import { backupFileName, backupStatus, checkBackupFolder, runFolderBackup, saveBackupSettings, writeBackup } from '../backup.ts';
+import { OutputClosed } from '../zip.ts';
 import type { AppContext } from '../context.ts';
 import { all, one } from '../db/index.ts';
 import { badRequest, currentUser, handle, idParam, str } from '../http.ts';
@@ -126,7 +127,14 @@ export function systemRoutes(ctx: AppContext): Router {
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${backupFileName()}"`);
       res.setHeader('Cache-Control', 'private, no-store');
-      await writeBackup(ctx, res, user.name);
+      try {
+        await writeBackup(ctx, res, user.name);
+      } catch (error) {
+        // Cancelled in the browser: the copy of the database is already cleaned up, so only note it.
+        if (!(error instanceof OutputClosed)) throw error;
+        logActivity(db, null, user.name, 'Started downloading a backup, then cancelled it');
+        return;
+      }
       res.end();
       logActivity(db, null, user.name, 'Downloaded a backup');
     }),

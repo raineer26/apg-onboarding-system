@@ -203,7 +203,7 @@ function OjtFacts({ record }: { record: InternRecord }) {
       </div>
       <div className="ojt-fact">
         <dt>Work days</dt>
-        <dd>{formatWorkDays(p.workDays)}</dd>
+        <dd>{p.workDays.length ? formatWorkDays(p.workDays) : empty('Not recorded')}</dd>
       </div>
     </dl>
   );

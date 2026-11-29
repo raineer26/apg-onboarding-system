@@ -14,6 +14,7 @@ import {
   type SheetImportRow,
   type SheetRowData,
   type SheetTab,
+  dayList,
   editDistance,
   formatDateShort,
   formatFullName,
@@ -22,7 +23,6 @@ import {
   joinRemarks,
   parseInternSheet,
   remarkParts,
-  tidyWorkDays,
   todayIso,
 } from '@apg/shared';
 import { readZip } from './attendanceImport.ts';
@@ -427,7 +427,8 @@ export function planSheetImport(db: Db, sheet: ParsedSheet): PlannedImport {
       startDate: data.startDate,
       endDate: data.endDate,
       batch: data.batch,
-      workDays: data.workDays ?? [...DEFAULT_WORK_DAYS],
+      // No Schedule in the tab: not recorded, rather than a guessed Mon–Fri.
+      workDays: data.workDays ?? [],
       outcome: data.outcome,
       remarks: report.remarks,
     };
@@ -499,9 +500,9 @@ function fillMatch(
     else if (compact(match.course) !== compact(data.course)) differ('Course', data.course, match.course, `course "${data.course}"`);
   }
 
-  const daysHere = tidyWorkDays(String(match.work_days ?? '').split(','));
+  const daysHere = dayList(String(match.work_days ?? '').split(','));
   if (data.workDays && !sameDays(data.workDays, daysHere)) {
-    if (sameDays(daysHere, DEFAULT_WORK_DAYS)) fill('workDays', data.workDays, `Work days: ${formatWorkDays(data.workDays)}`);
+    if (!daysHere.length || sameDays(daysHere, DEFAULT_WORK_DAYS)) fill('workDays', data.workDays, `Work days: ${formatWorkDays(data.workDays)}`);
     else differ('Work days', formatWorkDays(data.workDays), formatWorkDays(daysHere), `work days ${formatWorkDays(data.workDays)}`);
   }
 
@@ -565,6 +566,10 @@ function fillMatch(
           `${item.label} received ${formatDateShort(item.receivedOn)}`,
         );
       }
+    } else if (item.received && now?.original_received !== 1) {
+      // The sheet's date could not be read, but the paper came in: in, with no day.
+      planned.requirements.push(item);
+      report.fills.push(`${item.label}: physical copy in (the sheet's date cannot be read)`);
     } else if (item.notNeeded && now?.not_needed !== 1) {
       const nothingIn = !now || (now.submitted !== 1 && now.original_received !== 1 && !now.file_id);
       if (nothingIn) {
@@ -596,6 +601,13 @@ function markRequirements(db: Db, internId: number, items: readonly SheetRequire
         `UPDATE intern_requirements SET original_received = 1, received_on = :on, variant = COALESCE(variant, :variant), updated_at = :now
           WHERE intern_id = :intern AND requirement_key = :key`,
         { on: item.receivedOn, variant: item.variant, now: nowIso(), intern: internId, key: item.key },
+      );
+    } else if (item.received) {
+      run(
+        db,
+        `UPDATE intern_requirements SET original_received = 1, variant = COALESCE(variant, :variant), updated_at = :now
+          WHERE intern_id = :intern AND requirement_key = :key`,
+        { variant: item.variant, now: nowIso(), intern: internId, key: item.key },
       );
     } else if (item.notNeeded) {
       run(db, 'UPDATE intern_requirements SET not_needed = 1, updated_at = :now WHERE intern_id = :intern AND requirement_key = :key', {

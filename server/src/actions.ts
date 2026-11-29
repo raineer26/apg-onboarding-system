@@ -6,11 +6,10 @@ import {
   getRequirement,
 } from '@apg/shared';
 import type { AppContext } from './context.ts';
-import { putInTrash } from './trash.ts';
+import { type TrashKind, putInTrash } from './trash.ts';
 import { nowIso, one, run, transaction } from './db/index.ts';
 import { badRequest } from './http.ts';
 import { ensureRequirementRow, getIssuedRow, logActivity, touchIntern } from './records.ts';
-import type { FileRow } from './storage.ts';
 
 export interface IncomingFile {
   buffer: Buffer;
@@ -23,24 +22,39 @@ function requireFile(file: IncomingFile | undefined): IncomingFile {
   return file;
 }
 
-/** Writes the file, then swaps it into the database; the replaced file is deleted only after the change is saved. */
+/** What a replaced file goes into the trash as, so "Undo" can swap it back. */
+interface Replaced {
+  oldId: number | null;
+  kind: TrashKind;
+  payload: object;
+}
+
+/**
+ * Writes the file, then swaps it into the database. A file it replaces goes into the trash for the undo window, like
+ * one removed, instead of being deleted at once. Returns the undo id when a file was replaced.
+ */
 function swapFile(
   ctx: AppContext,
   internId: number,
   incoming: IncomingFile,
   kind: FileKind,
   uploadedBy: string,
-  apply: (newFileId: number) => number | null,
-): { fileName: string } {
+  apply: (newFileId: number) => Replaced,
+): { fileName: string; undoId: number | null } {
   const prepared = ctx.files.prepare(incoming.buffer, incoming.originalname, kind);
-  let replaced: FileRow | undefined;
+  let undoId: number | null = null;
   try {
     transaction(ctx.db, () => {
       const fileId = ctx.files.insert(ctx.db, internId, { ...prepared, size: incoming.size }, uploadedBy);
-      const oldId = apply(fileId);
-      if (oldId) {
-        replaced = ctx.files.get(ctx.db, oldId);
-        run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: oldId });
+      const replaced = apply(fileId);
+      if (replaced.oldId) {
+        undoId = putInTrash(ctx.db, {
+          kind: replaced.kind,
+          internId,
+          fileId: replaced.oldId,
+          payload: { ...replaced.payload, replacedBy: fileId },
+          actor: uploadedBy,
+        });
       }
       touchIntern(ctx.db, internId);
     });
@@ -48,8 +62,7 @@ function swapFile(
     ctx.files.unlink(prepared.storageName);
     throw error;
   }
-  if (replaced) ctx.files.unlink(replaced.storage_name);
-  return { fileName: prepared.name };
+  return { fileName: prepared.name, undoId };
 }
 
 export function storeRequirementFile(
@@ -59,13 +72,13 @@ export function storeRequirementFile(
   file: IncomingFile | undefined,
   actor: string,
   variant?: string | null,
-): void {
+): number | null {
   const def = getRequirement(key)!;
   const incoming = requireFile(file);
   if (variant !== undefined && variant !== null && !def.variants?.some((item) => item.value === variant)) {
     throw badRequest('Choose which document this is.', 'variant');
   }
-  const { fileName } = swapFile(ctx, internId, incoming, def.accepts, actor, (newFileId) => {
+  const { fileName, undoId } = swapFile(ctx, internId, incoming, def.accepts, actor, (newFileId) => {
     const row = ensureRequirementRow(ctx.db, internId, key);
     run(
       ctx.db,
@@ -74,9 +87,10 @@ export function storeRequirementFile(
         WHERE intern_id = :intern AND requirement_key = :key`,
       { file: newFileId, variant: variant ?? null, now: nowIso(), intern: internId, key },
     );
-    return row.file_id;
+    return { oldId: row.file_id, kind: 'requirement_file', payload: { key } };
   });
-  logActivity(ctx.db, internId, actor, `Uploaded ${def.label}: ${fileName}`);
+  logActivity(ctx.db, internId, actor, `${undoId ? 'Replaced the file for' : 'Uploaded'} ${def.label}: ${fileName}`);
+  return undoId;
 }
 
 /** Takes the scan off the checklist. The file stays in the trash for a while so it can be put back. Returns the undo id. */
@@ -105,10 +119,10 @@ export function storeIssuedDocument(
   file: IncomingFile | undefined,
   actor: string,
   source: 'uploaded' | 'generated',
-): void {
+): number | null {
   const label = ISSUED_DOCUMENTS.find((doc) => doc.key === key)!.label;
   const incoming = requireFile(file);
-  const { fileName } = swapFile(ctx, internId, incoming, 'scan', actor, (newFileId) => {
+  const { fileName, undoId } = swapFile(ctx, internId, incoming, 'scan', actor, (newFileId) => {
     const old = getIssuedRow(ctx.db, internId, key);
     run(
       ctx.db,
@@ -117,14 +131,15 @@ export function storeIssuedDocument(
          issued_at = excluded.issued_at`,
       { i: internId, k: key, f: newFileId, s: source, now: nowIso() },
     );
-    return old?.file_id ?? null;
+    return { oldId: old?.file_id ?? null, kind: 'issued_document', payload: { key, source: old?.source, issuedAt: old?.issued_at } };
   });
   logActivity(
     ctx.db,
     internId,
     actor,
-    source === 'generated' ? `Issued the ${label}` : `Uploaded the ${label}: ${fileName}`,
+    source === 'generated' ? `Issued the ${label}` : `${undoId ? 'Replaced' : 'Uploaded'} the ${label}: ${fileName}`,
   );
+  return undoId;
 }
 
 /** Takes an issued document off the record, into the trash for a while. Returns the undo id. */

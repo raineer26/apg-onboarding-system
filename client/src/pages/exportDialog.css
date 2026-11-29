@@ -1,0 +1,15 @@
+/* Export to Excel: batches (one tab each) or the interns shown on the list. */
+
+.export-what { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.export-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: rgba(0, 0, 0, .18); border: 1px solid rgba(198, 162, 84, .16); border-radius: var(--radius-md); cursor: pointer; }
+.export-option.is-on { border-color: rgba(198, 162, 84, .55); background: rgba(198, 162, 84, .07); }
+.export-option input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--gold); }
+.export-option > span { display: grid; gap: 2px; font-size: var(--fs-12); }
+.export-option strong { font-weight: 600; }
+.export-option > span > span { color: var(--quiet); }
+.export-batches { margin: -2px 0 2px 26px; }
+.export-batches-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 4px; }
+.export-batch-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.export-batch-list label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--fs-12); background: rgba(0, 0, 0, .14); border: 1px solid rgba(198, 162, 84, .12); border-radius: var(--radius-md); cursor: pointer; }
+.export-batch-list input { flex: none; width: 15px; height: 15px; accent-color: var(--gold); }
+.export-batch-count { color: var(--quiet); }
