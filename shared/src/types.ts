@@ -264,6 +264,11 @@ export interface InternSummary {
   id: number;
   fullName: string;
   sortName: string;
+  /** For telling whether someone being added is already on the list. */
+  firstName: string;
+  lastName: string;
+  /** The day the hours rendered were counted up to (set with the hours); null when not known. */
+  hoursAsOf: string | null;
   employeeId: string;
   school: string;
   course: string;
@@ -310,6 +315,8 @@ export interface InternRecord {
   internshipStatus: InternshipStatus;
   requirements: RequirementState[];
   documents: IssuedDocument[];
+  /** The day the hours rendered were counted up to (set with the hours); null when not known. */
+  hoursAsOf: string | null;
   link: InternLinkInfo | null;
   /** The intern's school from the school directory (matched by name), or null when it is not in the directory. */
   school: (SchoolContact & { id: number; name: string }) | null;
@@ -452,6 +459,25 @@ export const HR_ROLES: readonly { value: HrRole; label: string; hint: string }[]
   { value: 'admin', label: 'Admin', hint: 'Everything, including Settings, accounts, backups and deleting records.' },
   { value: 'staff', label: 'Staff', hint: 'Daily work: records, checklists, hours, links and certificates.' },
 ];
+
+/** One thing an intern did through their link, for the bell in Onboard's header. */
+export interface NotificationItem {
+  /** The activity log entry. */
+  id: number;
+  internId: number | null;
+  internName: string;
+  /** As the activity log words it: "Uploaded Medical Certificate: scan.pdf", "Submitted their onboarding details (…)". */
+  action: string;
+  createdAt: string;
+  /** New since this HR account last opened the bell. */
+  unseen: boolean;
+}
+
+export interface NotificationsView {
+  /** How many are new since this HR account last opened the bell (may be more than the list shows). */
+  unseen: number;
+  items: NotificationItem[];
+}
 
 export interface HrUser {
   id: number;

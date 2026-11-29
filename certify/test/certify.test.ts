@@ -293,6 +293,22 @@ describe('certificates for interns kept in Onboard', () => {
     purgeTrash(ctx, Date.now() + 31 * 60_000);
   }, 30_000); // two PDFs are drawn
 
+  it('keeps the printed name of an issued certificate after the intern is deleted in Onboard', async () => {
+    const gone = (await hrOnboard.post('/api/interns').send({ firstName: 'Leaving', lastName: 'Soon', gender: 'male', employeeId: 'APG-2026-950' })).body as InternRecord;
+    const made = await hr.post('/api/certificates').send({ internId: gone.id, kind: 'best_listing', awardPeriod: 'August 2026' });
+    const issued = await hr.post(`/api/certificates/${made.body.id}/issue`).send({ issueDate: '2026-09-01', awardPeriod: 'August 2026', overrides: {} });
+    expect(issued.status).toBe(200);
+    expect((await hrOnboard.delete(`/api/interns/${gone.id}`)).status).toBe(204);
+    const listed = ((await hr.get('/api/certificates?kind=best_listing')).body as { id: number; internName: string }[]).find((item) => item.id === made.body.id)!;
+    expect(listed.internName).toBe('Leaving Soon');
+    // Onboard asks for the highest intern number certificates here name, so it never gives that number out again.
+    expect((await request(app).get('/api/bridge/highest-intern-id')).status).toBe(401);
+    const highest = (await request(app).get('/api/bridge/highest-intern-id').set('X-APG-Bridge-Key', KEY)).body.highest as number;
+    expect(highest).toBeGreaterThanOrEqual(gone.id);
+    await hr.delete(`/api/certificates/${made.body.id}`);
+    purgeTrash(ctx, Date.now() + 31 * 60_000);
+  });
+
   it('makes a free-hand certificate for someone outside the intern list', async () => {
     expect((await hr.post('/api/certificates').send({ kind: 'custom', recipientName: 'Sample Person' })).status).toBe(400);
     const layouts = (await hr.get('/api/certificate-templates?kind=custom')).body as { key: string; default: boolean }[];

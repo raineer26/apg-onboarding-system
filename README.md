@@ -37,6 +37,11 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   There are no "date received" fields. Upload times are recorded automatically. **Upload several** (or dropping several
   files on the checklist) matches each file to a requirement by its name, e.g. "NBI Clearance - Ana.pdf", for HR to
   check before uploading.
+- **From interns (the bell)**: a bell at the top right of Onboard counts what interns did through their links since
+  this HR account last looked: files uploaded, details changed, "send later", submitted. Opening it lists the latest,
+  newest first (the new ones highlighted), each opening that intern's record, and marks them as seen. Each HR account
+  keeps its own place; HR's own changes do not ring it; the full history stays in the activity log. The count is
+  checked every minute and whenever the window comes back into view.
 - **Intern list**:
   - A **Needs attention** strip, most urgent first, with every count shown (they wrap onto a second line only on a
     narrow screen):
@@ -89,12 +94,16 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   and **Documents**. OJT details starts with the internship in one line (dates and status, batch, work days), then a ring with the progress as a percentage beside the hours remaining, and a **Pace** card (On track or
   Behind schedule, and the hours a work day needed to finish by the end date, or the intern's pace and estimated finish
   when there is no end date). Once the hours are complete, the Pace card becomes **Next step**, with **Open in
-  Certify**. Once the Certificate of Completion is issued (or recorded as given), the next step is **Mark as
-  Completed** (Outcome in Edit profile, then Archive); with the internship marked Completed, the card just says the
-  certificate was issued or given. An intern past the end date with hours still short stays Ongoing ("The end date
+  Certify**. Once the Certificate of Completion is issued (or recorded as given), the next step is **Mark Completed
+  and archive**: one button (after a confirmation) sets the Outcome to Completed and moves the record to Past
+  interns, with Undo in the message; with the internship marked Completed, the card just says the certificate was
+  issued or given. An intern past the end date with hours still short stays Ongoing ("The end date
   has passed with … still to go") and is not due a certificate; Needs attention lists them as "End date passed".
   Once HR marks how the internship ended (Completed, Incomplete, Terminated) without the hours done, there is no Pace card. **Update hours** sits on the
-  same line as the tabs; HR types the hours rendered in hours and minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder,
+  same line as the tabs; HR types the hours rendered in hours and minutes, and the day they are counted **as of**
+  (today unless the hours come from a sheet a few days old). The record shows "Hours as of …"; the pace, the hours
+  a day needed, "behind schedule" and the estimated end date count from that day, so hours typed in late do not make
+  an intern look behind. The attendance import sets it too. A **Print sheet** button gives a one-page summary for the intern's paper folder,
   matching the record: "Not needed" where no scanned copy was asked for (earlier batches) or a requirement is not
   needed, and a certificate given before the system as "Given (before this system)".
 - **Interns by batch** (since 2026-11-27, from HR's intern sheet; see [docs/INTERN-BATCHES.md](docs/INTERN-BATCHES.md)):
@@ -152,9 +161,17 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   the Interns page and of an intern's record; Certify of the Certificates page and of the editor. On a first visit a
   "New here?" tip under the **?** offers the tour; afterwards the **?** menu has "Take the tour of this page" and "How
   it works". Steps for things not on the page (such as the Previous / Next bar of a single certificate) are left out.
-- **Easy to use**: the five "How it works" steps under the **?** (Help) any time, "?" tips that explain statuses, a **Larger text** switch in Settings (in each app; kept per
-  computer), a Back link on inner pages, Undo after removing or replacing a file, and a warning with "Stay signed in"
-  before the 12-hour sign-in ends.
+- **Easy to use**: the five "How it works" steps under the **?** (Help) any time, "?" tips that explain statuses, a **Larger text** switch in Settings (one choice for
+  both apps, kept per computer), a Back link on inner pages, Undo after removing or replacing a file, and a warning
+  with "Stay signed in" before the 12-hour sign-in ends.
+- **Add intern** warns when someone with the same first and last name is already on the list (current or past),
+  naming them with their batch and employee ID; **Add anyway** for a different person or someone coming back.
+- **Accessibility** (2026-11-29): field and tick-box edges at 3:1 contrast or more; a clear focus ring in menus,
+  the bell and date boxes; messages with Undo stay 20 seconds and pause while hovered or focused; the intern page
+  moves focus to each new step's heading, links every field error to its field, and says "fix N fields" once
+  instead of every field at once; the tour keeps Tab inside its card; Tab never leaves a field under the intern
+  page's sticky bar; the record's tabs scroll sideways on a narrow phone; the header's pop-ups open across a phone
+  screen. A missing ID picture shows the drawn ID instead of an empty box.
 - **Two people at once**: Edit profile saves only the fields that were changed. If someone else changed one of those
   fields while the window was open, nothing is saved and the message names the field, so neither change is lost.
 - **Asks before losing anything**: removing a scanned copy, an issued document or the ID picture, clearing "Already
@@ -263,6 +280,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   - A certificate edited after it was issued shows **Changed since issued** in the list and a notice in the editor
     until it is issued again (changing it back to what was issued clears it), since the issued PDF has the earlier
     text.
+  - When certificates span more than one year, a **year** filter (with counts) finds the ones given in a year.
+  - An issued certificate keeps the name it was issued to, so the list still says whose it is if the intern is later
+    deleted in Onboard.
 - **Signature pictures**: admins can upload each signatory's signature in Certify's Settings (a PNG with a clear
   background is best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
   by hand.
@@ -407,7 +427,9 @@ The system is built around that:
   the browser's address to Onboard with the app key, and Onboard ignores that address without the key).
 - Deleting an intern record deletes all of its files. Archiving hides the record but keeps it.
 - Intern record numbers are never used twice. Certify knows interns by this number, so a deleted intern's number is
-  never given to someone new (the highest number given out is kept in Onboard's settings).
+  never given to someone new (the highest number given out is kept in Onboard's settings). Onboard also asks Certify
+  for the highest number its certificates name (at start-up and every 30 minutes), so this holds even after Onboard
+  is restored from an older backup.
 
 ## Certificate templates
 

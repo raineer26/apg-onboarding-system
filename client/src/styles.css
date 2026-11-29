@@ -178,11 +178,12 @@ h1, h2, h3, p { margin: 0; }
 .icon-btn.is-danger:hover:not(:disabled) { color: var(--danger); background: rgba(239, 170, 146, .1); }
 
 /* --- Fields ------------------------------------------------------------------------------------------------- */
-.input, .select, .textarea { width: 100%; min-width: 0; height: 34px; padding: 0 10px; color: var(--ink); background-color: rgba(0, 0, 0, .24); border: 1px solid rgba(198, 162, 84, .3); border-radius: var(--radius-md); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); font-size: var(--fs-12); transition: border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.input, .select, .textarea { width: 100%; min-width: 0; height: 34px; padding: 0 10px; color: var(--ink); background-color: rgba(0, 0, 0, .24); border: 1px solid rgba(198, 162, 84, .6); border-radius: var(--radius-md); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); font-size: var(--fs-12); transition: border-color 160ms ease-out, box-shadow 160ms ease-out; }
 .textarea { height: auto; min-height: 58px; padding: 8px 10px; line-height: 1.45; resize: vertical; }
 .input::placeholder, .textarea::placeholder { color: var(--quiet); }
-.input:hover, .select:hover, .textarea:hover { border-color: rgba(198, 162, 84, .55); }
-:is(.input, .select, .textarea):focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 0 3px rgba(198, 162, 84, .16); }
+/* Field and tick-box edges at 3:1 or more against every background (WCAG 1.4.11). */
+.input:hover, .select:hover, .textarea:hover { border-color: rgba(198, 162, 84, .85); }
+:is(.input, .select, .textarea):focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 0 3px rgba(225, 196, 119, .38); }
 :is(.input, .select, .textarea)[aria-invalid="true"] { border-color: var(--danger); }
 .select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--gold) 50%), linear-gradient(135deg, var(--gold) 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .select option { color: var(--ink); background: var(--surface); }
@@ -196,7 +197,7 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .search svg { position: absolute; top: 50%; left: 10px; width: 14px; height: 14px; color: var(--gold); transform: translateY(-50%); pointer-events: none; }
 .search .input { padding-left: 32px; }
 .check { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-12); font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; }
-.check input { appearance: none; display: grid; place-items: center; flex: none; width: 17px; height: 17px; margin: 0; background: rgba(0, 0, 0, .3); border: 1px solid rgba(198, 162, 84, .45); border-radius: 4px; cursor: pointer; transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+.check input { appearance: none; display: grid; place-items: center; flex: none; width: 17px; height: 17px; margin: 0; background: rgba(0, 0, 0, .3); border: 1px solid rgba(198, 162, 84, .65); border-radius: 4px; cursor: pointer; transition: background-color 160ms ease-out, border-color 160ms ease-out; }
 .check input::after { content: ''; width: 9px; height: 5px; border: 2px solid #11100c; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform 160ms var(--ease-soft); }
 .check input:checked { background: linear-gradient(180deg, #ddc070, #c6a254); border-color: var(--gold); }
 .check input:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
@@ -475,8 +476,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .copy-slot.is-in { background: rgba(198, 162, 84, .09); border-color: rgba(198, 162, 84, .5); }
 .copy-slot .check { gap: 7px; min-height: 30px; white-space: nowrap; }
 /* The day a copy came in (or a certificate was given): a small date box that only shows its edge on hover. */
-.copy-date { width: 128px; height: 28px; margin-left: auto; padding: 0 6px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font: inherit; font-size: var(--fs-12); color-scheme: dark; }
-.copy-date:hover:not(:disabled), .copy-date:focus { color: var(--ink); border-color: rgba(198, 162, 84, .45); outline: none; }
+.copy-date { flex: 0 1 auto; width: 128px; min-width: 0; max-width: 62%; height: 28px; margin-left: auto; padding: 0 6px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font: inherit; font-size: var(--fs-12); color-scheme: dark; }
+.copy-date:hover:not(:disabled) { color: var(--ink); border-color: rgba(198, 162, 84, .6); }
+.copy-date:focus-visible { color: var(--ink); outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 /* No day yet: only the calendar icon shows, so complete cards stay calm. */
 .copy-date:invalid:not(:focus):not(:hover) { color: transparent; }
 .doc-given { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -785,6 +787,14 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
   .signatory-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .link-button { padding: 0; color: var(--gold-bright); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+/* Update hours: the day the hours are counted up to; and the note under the remaining hours. */
+.hours-asof { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-12); }
+.hours-asof .input { width: auto; min-width: 9.5rem; }
+.hours-asof-note { color: var(--quiet); font-size: var(--fs-12); }
+/* "This intern may already be on the list" (Add intern). */
+.duplicate-list { display: grid; gap: 6px; margin: 10px 0; padding: 0; list-style: none; }
+.duplicate-list li { display: grid; gap: 1px; padding: 8px 10px; background: rgba(0, 0, 0, .2); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.duplicate-list li span { color: var(--muted); font-size: var(--fs-12); }
 .plain-name { color: var(--ink); font-family: 'Orbitron', sans-serif; font-size: var(--fs-12); font-weight: 600; }
 .layout-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 
@@ -1206,6 +1216,26 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 /* Help in the header, with the "New here?" bubble pointing at it */
 .help-anchor { position: relative; }
 .help-anchor { display: inline-flex; }
+/* The bell (Onboard): what interns did through their links. */
+.header-bell { position: relative; }
+.bell-count { position: absolute; top: 1px; right: -1px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; color: #1a1406; background: var(--gold-bright); border: 2px solid var(--black); border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1; }
+.notify-panel { width: min(400px, calc(100vw - 24px)); padding: 0; overflow: hidden; }
+.notify-head { display: grid; gap: 2px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+.notify-head strong { font-size: var(--fs-14); font-weight: 600; }
+.notify-head span { color: var(--muted); font-size: var(--fs-12); }
+.notify-list { max-height: min(60vh, 440px); margin: 0; padding: 4px; overflow-y: auto; list-style: none; }
+.notify-item { display: grid; grid-template-columns: 8px 1fr auto; align-items: start; gap: 2px 10px; width: 100%; padding: 9px 10px; color: var(--ink); text-align: left; background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.notify-item:hover, .notify-item:focus-visible { background: rgba(198, 162, 84, .08); }
+.notify-item:disabled { cursor: default; }
+.notify-item.is-new { background: rgba(198, 162, 84, .07); }
+.notify-dot { grid-column: 1; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; }
+.notify-dot.is-on { background: var(--gold-bright); }
+.notify-text { grid-column: 2; display: grid; gap: 1px; min-width: 0; font-size: var(--fs-14); }
+.notify-text strong { font-weight: 600; }
+.notify-text span { color: var(--muted); overflow-wrap: anywhere; }
+.notify-time { grid-column: 3; color: var(--quiet); font-size: var(--fs-12); white-space: nowrap; }
+.notify-empty { padding: 18px 14px; color: var(--muted); font-size: var(--fs-14); }
+.notify-foot { display: flex; justify-content: flex-end; padding: 6px 8px; border-top: 1px solid var(--line); }
 .help-hint { position: absolute; top: calc(100% + 12px); right: -10px; z-index: 60; display: grid; gap: 10px; width: min(300px, calc(100vw - 32px)); height: auto; padding: 12px 14px 10px; color: var(--muted); font-size: var(--fs-12); font-weight: 400; line-height: 1.5; letter-spacing: 0; text-align: left; white-space: normal; background: var(--surface-raised); border: 1px solid var(--line-bright); border-radius: var(--radius-md); box-shadow: 0 16px 38px rgba(0, 0, 0, .6); animation: fade-up 240ms var(--ease-soft) 500ms backwards; }
 .help-hint::before { content: ''; position: absolute; top: -6px; right: 21px; width: 10px; height: 10px; background: var(--surface-raised); border-top: 1px solid var(--line-bright); border-left: 1px solid var(--line-bright); transform: rotate(45deg); }
 .help-hint strong { color: var(--gold-bright); font-weight: 600; }
@@ -1227,6 +1257,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .more-menu-item > span { display: grid; gap: 1px; }
 .more-menu-hint { color: var(--quiet); font-weight: 400; }
 .more-menu-item:hover, .more-menu-item:focus-visible { background: rgba(198, 162, 84, .12); outline: none; }
+/* Keyboard focus in menus: a clear ring, not only the faint background a mouse gets. */
+.more-menu-item:focus-visible, .notify-item:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
 .more-menu-item.is-danger, .more-menu-item.is-danger svg { color: var(--danger); }
 .required-mark { color: var(--gold); font-weight: 500; }
 
@@ -1537,3 +1569,15 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 :is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(4) { animation-delay: 270ms; }
 :is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(5) { animation-delay: 320ms; }
 :is(.req-grid > *, .attention-chips > li, .systems-grid > *, .design-grid > *):nth-child(n + 6) { animation-delay: 370ms; }
+
+/* A narrow phone (or Larger text): the record's three tabs scroll sideways instead of being cut off. */
+@media (max-width: 420px) {
+  .record-tabs.tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .record-tabs.tabs button { flex: none; padding: 0 12px; white-space: nowrap; }
+}
+
+/* On a phone the header's pop-ups (the bell, Help) would hang off the left edge from their small icons: they open as
+   a panel across the screen under the header instead. */
+@media (max-width: 600px) {
+  .header-links .notify-panel, .header-links .help-menu { position: fixed; top: var(--pop-top, 64px); right: 12px; left: 12px; width: auto; min-width: 0; }
+}

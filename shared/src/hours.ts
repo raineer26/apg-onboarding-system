@@ -78,6 +78,8 @@ export interface HoursProgress {
   /** The end date to show: the fixed one if HR set it, otherwise the estimate (see `endIsEstimate`). */
   shownEnd: string | null;
   endIsEstimate: boolean;
+  /** The day the hours rendered were counted up to, when HR gave it (and it is not in the future); else null. */
+  hoursAsOf: string | null;
 }
 
 const MAX_DAYS_AHEAD = 2600;
@@ -100,7 +102,15 @@ function afterWeekdays(from: string, count: number, workDays: readonly WorkDay[]
 }
 
 export function hoursProgress(
-  profile: { completedHours: number; requiredHours: number; startDate: string | null; endDate: string | null; workDays?: readonly WorkDay[] },
+  profile: {
+    completedHours: number;
+    requiredHours: number;
+    startDate: string | null;
+    endDate: string | null;
+    workDays?: readonly WorkDay[];
+    /** The day the hours rendered were counted up to (see InternRecord.hoursAsOf). */
+    hoursAsOf?: string | null;
+  },
   today: string = todayIso(),
 ): HoursProgress {
   const days = daysOf(profile.workDays);
@@ -111,23 +121,30 @@ export function hoursProgress(
   const done = required > 0 && remaining === 0;
   const endDate = profile.endDate && isIsoDate(profile.endDate) ? profile.endDate : null;
   const startDate = profile.startDate && isIsoDate(profile.startDate) ? profile.startDate : null;
+  // When the hours were counted up to (that day included). Hours typed in a few days late then do not make the pace
+  // look slow or the intern look behind: the work still to do starts the day after. Without it, today stands in.
+  const asOf = profile.hoursAsOf && isIsoDate(profile.hoursAsOf) && profile.hoursAsOf <= today ? profile.hoursAsOf : null;
+  const nextToWork = asOf ? addDays(asOf, 1) : today;
+  const lastCounted = asOf ?? addDays(today, -1);
   const weekdaysLeft = endDate && today <= endDate ? weekdaysBetween(startDate && today < startDate ? startDate : today, endDate, days) : null;
-  const perWeekdayNeeded = !done && required && weekdaysLeft ? remaining / weekdaysLeft : null;
+  const daysToWork = endDate && nextToWork <= endDate ? weekdaysBetween(startDate && nextToWork < startDate ? startDate : nextToWork, endDate, days) : 0;
+  const perWeekdayNeeded = !done && required && weekdaysLeft && daysToWork ? remaining / daysToWork : null;
   let calendarPercent: number | null = null;
   if (startDate && endDate && utc(endDate) > utc(startDate)) {
     const span = utc(endDate) - utc(startDate);
-    calendarPercent = Math.round(Math.min(1, Math.max(0, (utc(today) - utc(startDate)) / span)) * 1000) / 10;
+    const at = asOf ?? today;
+    calendarPercent = Math.round(Math.min(1, Math.max(0, (utc(at) - utc(startDate)) / span)) * 1000) / 10;
   }
-  // The pace: hours so far over the weekdays since the start (up to yesterday, as today is not over yet). With fewer
-  // than three weekdays to go on, a full 8-hour day stands in.
+  // The pace: hours so far over the weekdays since the start, up to the day they were counted (or yesterday, as today
+  // is not over yet). With fewer than three weekdays to go on, a full 8-hour day stands in.
   let pacePerWeekday: number | null = null;
   let projectedEnd: string | null = null;
   if (startDate && required && !done) {
-    const elapsed = today > startDate ? weekdaysBetween(startDate, addDays(today, -1), days) : 0;
+    const elapsed = lastCounted >= startDate ? weekdaysBetween(startDate, lastCounted, days) : 0;
     pacePerWeekday = elapsed >= 3 && rendered > 0 ? Math.min(8, rendered / elapsed) : 8;
     // At most about ten years ahead: a slower pace than that says the hours are out of date, not when they will finish.
     const daysNeeded = Math.min(MAX_DAYS_AHEAD, Math.max(1, Math.ceil(remaining / pacePerWeekday)));
-    projectedEnd = afterWeekdays(today < startDate ? startDate : today, daysNeeded, days);
+    projectedEnd = afterWeekdays(nextToWork < startDate ? startDate : nextToWork, daysNeeded, days);
   }
   const shownEnd = endDate ?? projectedEnd;
   return {
@@ -145,6 +162,7 @@ export function hoursProgress(
     projectedEnd,
     shownEnd,
     endIsEstimate: !endDate && Boolean(projectedEnd),
+    hoursAsOf: asOf,
   };
 }
 

@@ -13,6 +13,7 @@ import {
   type BatchInfo,
   type InternRecord,
   type InternSummary,
+  type NotificationsView,
   type SchoolEntry,
   type SubmissionView,
   addDaysIso,
@@ -30,6 +31,7 @@ import { DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD } from '../src/demo.ts';
 import { loadConfig } from '../src/config.ts';
 import type { AppContext } from '../src/context.ts';
 import { purgeTrash } from '../src/trash.ts';
+import { raiseInternIdFloor } from '../src/records.ts';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -658,6 +660,25 @@ describe('intern records and the checklist', () => {
       expect(later.body.requirements.find((item: { key: string }) => item.key === 'mou')).toMatchObject({ later: false, fileName: 'mou.pdf' });
     });
 
+    it('rings the bell for what the intern did, new since each HR account last looked', async () => {
+      const before = (await agent.get('/api/notifications')).body as NotificationsView;
+      expect(before.unseen).toBeGreaterThan(0);
+      expect(before.items[0]).toMatchObject({ internId: intern.id, unseen: true });
+      expect(before.items.some((item) => item.action.startsWith('Submitted their onboarding details'))).toBe(true);
+      // Opening the bell marks them as seen for this account only.
+      expect((await agent.post('/api/notifications/seen').send({ upTo: before.items[0].id })).status).toBe(204);
+      expect(((await agent.get('/api/notifications')).body as NotificationsView).unseen).toBe(0);
+      // HR's own changes do not ring it; the intern's next one does.
+      await agent.patch(`/api/interns/${intern.id}`).send({ remarks: 'Checked by HR' });
+      expect(((await agent.get('/api/notifications')).body as NotificationsView).unseen).toBe(0);
+      const open = ((await request(app).get(`/api/submit/${token}`)).body as SubmissionView).requirements.find((item) => !item.fileName)!;
+      await request(app).put(`/api/submit/${token}/requirements/${open.key}/later`).send({ later: !open.later });
+      const after = (await agent.get('/api/notifications')).body as NotificationsView;
+      expect(after.unseen).toBe(1);
+      expect(after.items[0].action).toMatch(/later/);
+      expect((await agent.post('/api/notifications/seen').send({ upTo: 'x' })).status).toBe(400);
+    });
+
     it('stops working once HR turns it off', async () => {
       await agent.delete(`/api/interns/${intern.id}/link`);
       expect((await request(app).get(`/api/submit/${token}`)).status).toBe(410);
@@ -730,6 +751,21 @@ describe('intern records and the checklist', () => {
     expect((await agent.get(`/api/interns/${intern.id}`)).status).toBe(404);
   });
 
+  it('keeps the day new hours were counted up to', async () => {
+    const made = (await agent.post('/api/interns').send({ firstName: 'Hours', lastName: 'Asof', startDate: '2026-11-02', requiredHours: '80' })).body as InternRecord;
+    expect(made.hoursAsOf).toBeNull();
+    // Given with the hours, and on the list too; a day in the future is refused.
+    const yesterday = addDaysIso(todayIso(), -1);
+    const saved = (await agent.patch(`/api/interns/${made.id}`).send({ completedHours: 40, hoursAsOf: yesterday })).body as InternRecord;
+    expect(saved.hoursAsOf).toBe(yesterday);
+    expect(((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === made.id)!.hoursAsOf).toBe(yesterday);
+    expect((await agent.patch(`/api/interns/${made.id}`).send({ completedHours: 41, hoursAsOf: addDaysIso(todayIso(), 2) })).status).toBe(400);
+    // Without one, today; other changes leave it alone.
+    expect(((await agent.patch(`/api/interns/${made.id}`).send({ completedHours: 42 })).body as InternRecord).hoursAsOf).toBe(todayIso());
+    expect(((await agent.patch(`/api/interns/${made.id}`).send({ remarks: 'Note' })).body as InternRecord).hoursAsOf).toBe(todayIso());
+    await agent.delete(`/api/interns/${made.id}`);
+  });
+
   it('never gives a deleted intern\'s number to someone new, so Certify cannot mix them up', async () => {
     const newest = (await agent.post('/api/interns').send({ firstName: 'Newest', lastName: 'Intern' })).body as InternRecord;
     const highest = Math.max(...((await agent.get('/api/interns')).body as InternSummary[]).map((one) => one.id));
@@ -738,6 +774,12 @@ describe('intern records and the checklist', () => {
     const next = (await agent.post('/api/interns').send({ firstName: 'Next', lastName: 'Intern' })).body as InternRecord;
     expect(next.id).toBe(newest.id + 1);
     expect((await agent.delete(`/api/interns/${next.id}`)).status).toBe(204);
+    // After a restore from an older backup: numbers APG Certify already knows are skipped too.
+    expect(raiseInternIdFloor(ctx.db, next.id + 10)).toBe(true);
+    expect(raiseInternIdFloor(ctx.db, next.id + 5)).toBe(false); // never lowers it
+    const afterRestore = (await agent.post('/api/interns').send({ firstName: 'After', lastName: 'Restore' })).body as InternRecord;
+    expect(afterRestore.id).toBe(next.id + 11);
+    expect((await agent.delete(`/api/interns/${afterRestore.id}`)).status).toBe(204);
   });
 });
 

@@ -46,6 +46,7 @@ import {
   type RequirementState,
   type WithUndo,
   formatBytes,
+  formatDateShort,
   formatHoursCompact,
   hoursProgress,
   requirementDone,
@@ -708,14 +709,14 @@ function DocumentsPanel({
 /** At the top right, before Intern link: hours rendered of the hours required, with a thin bar. Opens OJT details. */
 function TitleHours({ record, onOpen }: { record: InternRecord; onOpen: () => void }) {
   const p = record.profile;
-  const hours = hoursProgress(p);
+  const hours = hoursProgress({ ...p, hoursAsOf: record.hoursAsOf });
   const required = p.requiredHours ? formatHoursCompact(p.requiredHours) : null;
   return (
     <button
       type="button"
       className={`title-hours${hours.done ? ' is-done' : ''}`}
       onClick={onOpen}
-      title="OJT hours rendered of the hours required. Open OJT details"
+      title={`OJT hours rendered of the hours required${hours.hoursAsOf ? `, as of ${formatDateShort(hours.hoursAsOf)}` : ''}. Open OJT details`}
       aria-label={`OJT hours: ${formatHoursCompact(hours.rendered)}${required ? ` of ${required}` : ''}. Open OJT details`}
     >
       <Timer aria-hidden />
@@ -779,6 +780,8 @@ function BackRow({ icon, label, children }: { icon: ReactNode; label: string; ch
 function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
   const p = record.profile;
   const [flipped, setFlipped] = useState(false);
+  const [pictureFailed, setPictureFailed] = useState(false);
+  useEffect(() => setPictureFailed(false), [record.idCard?.id]);
   const [editingSchool, setEditingSchool] = useState(false);
   const frontRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
@@ -813,7 +816,12 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
           aria-label={`${name}'s ID. Turn it over to see the contact details.`}
           title="Turn the ID over for the contact details"
         >
-          {record.idCard ? <img src={`/api/files/${record.idCard.id}`} alt="" draggable={false} /> : <ApgIdCard profile={p} />}
+          {/* The picture of the printed ID; if it cannot be opened (its file is missing), the drawn ID instead. */}
+          {record.idCard && !pictureFailed ? (
+            <img src={`/api/files/${record.idCard.id}`} alt="" draggable={false} onError={() => setPictureFailed(true)} />
+          ) : (
+            <ApgIdCard profile={p} />
+          )}
           {record.archived ? <span className="apg-id-stamp">Archived</span> : null}
           <span className="id-turn-badge" aria-hidden>
             <RefreshCw />

@@ -21,7 +21,8 @@ const ToastContext = createContext<PushToast>(() => {});
 
 /**
  * Short notes for routine results. They hide by themselves after a few seconds; at most three stack. A note with an
- * action (such as Undo) stays longer, and stays while the pointer is over it.
+ * action (such as Undo) stays 20 seconds, long enough to reach it with the keyboard, and any note stays while the
+ * pointer is over it or keyboard focus is inside it.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -42,7 +43,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [dismiss],
   );
 
-  const durationOf = (toast: Pick<Toast, 'tone' | 'action'>) => (toast.action ? 10_000 : toast.tone === 'error' ? 7000 : 4000);
+  const durationOf = (toast: Pick<Toast, 'tone' | 'action'>) => (toast.action ? 20_000 : toast.tone === 'error' ? 8000 : 4000);
+  const hold = (id: number) => window.clearTimeout(timers.current.get(id));
+  const release = (toast: Toast) => schedule(toast.id, toast.action ? 8000 : 4000);
 
   const push = useCallback<PushToast>(
     (text, tone = 'success', options) => {
@@ -62,8 +65,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             className={`toast is-${toast.tone}`}
-            onPointerEnter={() => toast.action && window.clearTimeout(timers.current.get(toast.id))}
-            onPointerLeave={() => toast.action && schedule(toast.id, 4000)}
+            onPointerEnter={() => hold(toast.id)}
+            onPointerLeave={(event) => !event.currentTarget.contains(document.activeElement) && release(toast)}
+            onFocus={() => hold(toast.id)}
+            onBlur={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && release(toast)}
           >
             {toast.tone === 'success' ? <CircleCheck /> : toast.tone === 'error' ? <CircleAlert /> : <Info />}
             <span>{toast.text}</span>

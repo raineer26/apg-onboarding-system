@@ -26,7 +26,7 @@ import { CertificateArt } from './CertificateArt.tsx';
 import { NewCertificateDialog, type Starter } from './NewCertificateDialog.tsx';
 import { editorPath, forgetTicked, rememberTicked, rememberedTicked } from './certificateSet.ts';
 
-const DEFAULTS = { q: '', status: 'all', type: '' };
+const DEFAULTS = { q: '', status: 'all', type: '', year: '' };
 const KIND_ORDER = CERTIFICATE_KINDS.map((item) => item.key);
 /**
  * Saved templates shown before "Show all": one row of the gallery (5 wide, 3 on tablets). Phones swipe through
@@ -209,15 +209,25 @@ export function CertificatesPage() {
   const type = isCertificateKind(filters.type) ? filters.type : '';
   const ofType = useMemo(() => all.filter((item) => !type || item.kind === type), [all, type]);
   const drafts = ofType.filter((item) => item.status === 'draft').length;
+  // The years certificates were given in (the date on them), newest first, with how many each.
+  const years = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of ofType) {
+      const year = item.issueDate.slice(0, 4);
+      if (/^\d{4}$/.test(year)) counts.set(year, (counts.get(year) ?? 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [ofType]);
   const visible = useMemo(
     () =>
       ofType
         .filter((item) => (filters.status === 'draft' ? item.status === 'draft' : filters.status === 'issued' ? item.status !== 'draft' : true))
+        .filter((item) => !filters.year || item.issueDate.startsWith(filters.year))
         .filter((item) => matchesQuery(`${item.internName} ${certificateTitle(item)} ${item.members.join(' ')}`, filters.q)),
-    [ofType, filters.status, filters.q],
+    [ofType, filters.status, filters.year, filters.q],
   );
 
-  const paging = usePaging(visible, [filters.q, filters.status, type], 'certificates');
+  const paging = usePaging(visible, [filters.q, filters.status, filters.year, type], 'certificates');
 
   const [confirmElement, confirm] = useConfirm();
   const remove = async (item: CertificateSummary) => {
@@ -400,6 +410,20 @@ export function CertificatesPage() {
                 ))}
               </select>
             </label>
+            {/* Only when there is more than one year to choose from (or one is chosen). */}
+            {years.length > 1 || filters.year ? (
+              <label className="filter-select">
+                <span className="visually-hidden">Year given</span>
+                <select className="select" aria-label="Year given" value={filters.year} onChange={(event) => update({ year: event.target.value })}>
+                  <option value="">Any year</option>
+                  {years.map(([year, count]) => (
+                    <option key={year} value={year}>
+                      {year} ({count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <Segmented
               label="Show"
               value={filters.status === 'draft' || filters.status === 'issued' ? filters.status : 'all'}
@@ -570,7 +594,7 @@ export function CertificatesPage() {
                 {all.length ? (
                   <>
                     <p>No certificates match.</p>
-                    <button type="button" className="btn btn-text" onClick={() => update({ q: '', status: 'all', type: '' })}>
+                    <button type="button" className="btn btn-text" onClick={() => update({ q: '', status: 'all', type: '', year: '' })}>
                       Show all certificates
                     </button>
                   </>
@@ -592,7 +616,7 @@ export function CertificatesPage() {
             // ticked in the list for when HR comes back (to issue them all, or download them as a ZIP).
             const ids = certificates.map((item) => item.id);
             rememberTicked(ids);
-            update({ q: '', status: 'all', type: '' });
+            update({ q: '', status: 'all', type: '', year: '' });
             const kept = certificates.length - created;
             toast(`${created} ${created === 1 ? 'certificate' : 'certificates'} started${kept ? `, ${kept} already there` : ''}.${ids.length > 1 ? ' Use Next to go through them.' : ''}`);
             if (ids.length) navigate(editorPath(ids[0], ids));

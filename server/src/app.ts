@@ -20,6 +20,7 @@ import { suspensionRoutes } from './routes/suspensions.ts';
 import { sheetImportRoutes } from './routes/sheetImport.ts';
 import { submitRoutes } from './routes/submit.ts';
 import { systemRoutes } from './routes/system.ts';
+import { notificationRoutes } from './routes/notifications.ts';
 import { FileStore } from './storage.ts';
 
 export async function createContext(config: ServerConfig, dbFile = path.join(config.dataDir, 'app.db')): Promise<AppContext> {
@@ -82,6 +83,7 @@ export function createApp(ctx: AppContext): express.Express {
   api.use(attendanceRoutes(ctx));
   api.use(sheetImportRoutes(ctx));
   api.use(systemRoutes(ctx));
+  api.use(notificationRoutes(ctx));
   api.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });

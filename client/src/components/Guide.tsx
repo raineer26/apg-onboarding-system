@@ -1,5 +1,5 @@
 import { Award, CircleHelp, ClipboardCheck, Compass, Link2, ListOrdered, type LucideIcon, Timer, UserPlus } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from '../router.tsx';
 import { Dialog } from './Dialog.tsx';
 import { Tour, type TourDef } from './Tour.tsx';
@@ -156,7 +156,12 @@ export function HelpButton({
         <CircleHelp aria-hidden />
       </button>
       {menu && pageTour ? (
-        <div className="more-menu-list help-menu" role="menu" aria-label="Help">
+        <div
+          className="more-menu-list help-menu"
+          role="menu"
+          aria-label="Help"
+          style={{ '--pop-top': `${Math.round((anchorRef.current?.getBoundingClientRect().bottom ?? 58) + 6)}px` } as CSSProperties}
+        >
           <button type="button" role="menuitem" className="more-menu-item" onClick={startTour}>
             <Compass aria-hidden />
             <span>

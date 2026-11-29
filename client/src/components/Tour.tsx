@@ -150,6 +150,15 @@ export function Tour({ tour, onClose }: { tour: TourDef; onClose: (finished: boo
       if (event.key === 'Escape') onClose(false);
       else if (event.key === 'ArrowRight') go(index + 1);
       else if (event.key === 'ArrowLeft') go(index - 1);
+      else if (event.key === 'Tab') {
+        // The page behind is dimmed and blocked, so Tab goes round the card's own buttons only.
+        const buttons = Array.from(cardRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]') ?? []);
+        if (!buttons.length) return;
+        const at = buttons.indexOf(document.activeElement as HTMLElement);
+        const next = event.shiftKey ? (at <= 0 ? buttons.length - 1 : at - 1) : at === buttons.length - 1 || at === -1 ? 0 : at + 1;
+        event.preventDefault();
+        buttons[next].focus();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

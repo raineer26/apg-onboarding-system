@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { type CertificateKind, type InternCertificate, certificateTitle } from '@apg/shared';
 import type { CertifyContext } from '../context.ts';
-import { all } from '../db/index.ts';
+import { all, one } from '../db/index.ts';
 import { HttpError, handle, idParam } from '../http.ts';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -46,6 +46,21 @@ export function bridgeRoutes(ctx: CertifyContext): Router {
         updatedAt: row.updated_at,
       }));
       res.json(list);
+    }),
+  );
+
+  /**
+   * The highest Onboard intern number any certificate here names (as the intern, or a group member). Onboard never gives
+   * out a number at or below it, even after its own data was restored from an older backup.
+   */
+  router.get(
+    '/bridge/highest-intern-id',
+    handle((_req, res) => {
+      const top = one<{ top: number | null }>(
+        ctx.db,
+        'SELECT MAX(id) AS top FROM (SELECT intern_id AS id FROM certificates UNION ALL SELECT intern_id AS id FROM certificate_members)',
+      )?.top;
+      res.json({ highest: top ?? 0 });
     }),
   );
 

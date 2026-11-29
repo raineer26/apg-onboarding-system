@@ -82,12 +82,12 @@ const OPTIONAL = new Set<InternEditableField>(['middleName', 'suffix']);
 /** The order fields are checked and focused in. */
 const FIELD_ORDER: InternEditableField[] = ['firstName', 'middleName', 'lastName', 'suffix', 'gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone', 'school', 'course'];
 
+/**
+ * A field's problem, read out with the field (its aria-describedby points here). Not an alert of its own: when Save
+ * finds several, one summary under the form says so, instead of every field speaking at once.
+ */
 function FieldError({ message }: { message?: string }) {
-  return message ? (
-    <span className="field-error" role="alert">
-      {message}
-    </span>
-  ) : null;
+  return message ? <span className="field-error">{message}</span> : null;
 }
 
 function DetailsStep({
@@ -248,6 +248,7 @@ function DetailsStep({
                   className="select"
                   value={values.suffix ?? ''}
                   aria-invalid={Boolean(visibleError('suffix'))}
+                  aria-describedby={visibleError('suffix') ? 'submit-suffix-error' : undefined}
                   onChange={(event) => set('suffix', event.target.value)}
                 >
                   <option value="">None</option>
@@ -257,7 +258,9 @@ function DetailsStep({
                     </option>
                   ))}
                 </select>
-                <FieldError message={visibleError('suffix')} />
+                <span id="submit-suffix-error">
+                  <FieldError message={visibleError('suffix')} />
+                </span>
               </div>
             ) : null}
             {index === 0 ? (
@@ -268,6 +271,7 @@ function DetailsStep({
                   className="select"
                   value={values.gender ?? ''}
                   aria-invalid={Boolean(visibleError('gender'))}
+                  aria-describedby={visibleError('gender') ? 'submit-gender-error' : undefined}
                   onChange={(event) => {
                     set('gender', event.target.value);
                     setTouched((current) => new Set(current).add('gender'));
@@ -279,7 +283,9 @@ function DetailsStep({
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                 </select>
-                <FieldError message={visibleError('gender')} />
+                <span id="submit-gender-error">
+                  <FieldError message={visibleError('gender')} />
+                </span>
               </div>
             ) : null}
           </div>
@@ -794,7 +800,9 @@ function Panel({ title, intro, children }: { title: string; intro?: ReactNode; c
   return (
     <section className="panel submit-panel" aria-labelledby="submit-step-title">
       <div className="submit-panel-head">
-        <h2 id="submit-step-title">{title}</h2>
+        <h2 id="submit-step-title" tabIndex={-1}>
+          {title}
+        </h2>
         {intro ? <p className="submit-intro">{intro}</p> : null}
       </div>
       {children}
@@ -821,10 +829,19 @@ export function SubmitPage({ token }: { token: string }) {
       .catch((err) => setFailure({ status: err instanceof ApiError ? err.status : 0, message: errorMessage(err) }));
   }, [token, attempt]);
 
+  // Moving to another step puts keyboard focus on its heading, so a screen reader says where they are and Tab goes on
+  // from the top of the new step (focus would otherwise stay on a button that is gone).
+  const moved = useRef(false);
   const go = (next: Step) => {
+    moved.current = true;
     setStep(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    requestAnimationFrame(() => document.getElementById('submit-step-title')?.focus({ preventScroll: true }));
+  }, [step]);
 
   const header = (
     <header className="submit-header">
@@ -969,7 +986,9 @@ export function SubmitPage({ token }: { token: string }) {
           <span className="submit-message-icon" aria-hidden>
             <CircleCheck />
           </span>
-          <h2>Submitted to APG HR</h2>
+          <h2 id="submit-step-title" tabIndex={-1}>
+            Submitted to APG HR
+          </h2>
           <p>
             Received {view.submittedAt ? formatTimestamp(view.submittedAt) : ''}.{' '}
             {sent === view.requirements.length

@@ -81,6 +81,10 @@
 .submit-intro { margin-top: 6px; color: var(--muted); font-size: .9375rem; line-height: 1.6; }
 .submit-intro strong { color: var(--ink); font-weight: 600; }
 @media (min-width: 640px) { .submit-panel-head h2 { font-size: 1.25rem; } }
+/* Focus moves to the step's heading when the step changes (for screen readers); it is not something to press. */
+.submit-shell h2[tabindex="-1"]:focus { outline: none; }
+/* Tab never leaves a field or tick box hidden under the sticky bar at the bottom (or the header). */
+html:has(.submit-shell) { scroll-padding: 84px 0 120px; }
 .submit-step { display: grid; gap: 24px; margin-top: 20px; }
 .submit-step-note { margin-bottom: -4px; color: var(--quiet); font-size: .8125rem; line-height: 1.5; }
 .submit-hint { color: var(--quiet); font-size: .8125rem; line-height: 1.55; }

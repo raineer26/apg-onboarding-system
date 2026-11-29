@@ -84,7 +84,9 @@ Goal: two apps that run apart and talk only through a small API. HR sees two app
   the browser's address (`X-APG-Client-Address`), so Onboard's wrong-password limit counts each browser instead of
   locking out everyone signing in through Certify (added 2026-11-29).
 - **Intern numbers:** Certify keeps certificates by Onboard's intern record number, so Onboard never gives a number
-  out twice (the highest one given out is kept in the `lastInternId` setting, migration 016). Keystone's intern
+  out twice (the highest one given out is kept in the `lastInternId` setting, migration 016). Onboard also asks
+  Certify's `GET /api/bridge/highest-intern-id` (with the app key) at start-up and every 30 minutes and never goes
+  below it, so a restore of an older Onboard backup cannot hand out a number Certify already uses. Keystone's intern
   documents will need the same rule: IDs that are never reused.
 - **Move script:** `npm run move-certificates` (`certify/src/moveFromOnboard.ts`), run on the demo data the same day
   (4 drafts). Onboard's old `certificate_docs` table is left in place, unused, until the move is checked; a later

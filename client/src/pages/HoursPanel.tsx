@@ -1,4 +1,4 @@
-import { Award, Gauge, Hourglass } from 'lucide-react';
+import { Archive, Award, Gauge, Hourglass } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type InternRecord,
@@ -8,10 +8,12 @@ import {
   hoursFromParts,
   hoursProgress,
   shownEndText,
+  todayIso,
 } from '@apg/shared';
 import { appUrl } from '../apps.ts';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
+import { useConfirm } from '../components/Dialog.tsx';
 import { InternshipStatusText } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -21,6 +23,8 @@ function UpdateHours({ record, onRecord, onDone }: { record: InternRecord; onRec
   const total = Math.round(record.profile.completedHours * 60);
   const [hours, setHours] = useState(String(Math.floor(total / 60)));
   const [minutes, setMinutes] = useState(String(total % 60));
+  // The day these hours are counted up to: today, or earlier when the hours come from a sheet a few days old.
+  const [asOf, setAsOf] = useState(todayIso());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -30,12 +34,13 @@ function UpdateHours({ record, onRecord, onDone }: { record: InternRecord; onRec
     const m = Number(minutes || 0);
     if (!Number.isFinite(h) || h < 0 || !Number.isInteger(h)) return setError('Hours must be a whole number, 0 or more.');
     if (!Number.isFinite(m) || m < 0 || m > 59 || !Number.isInteger(m)) return setError('Minutes must be 0 to 59.');
+    if (!asOf || asOf > todayIso()) return setError('Choose the day these hours are counted up to (today or earlier).');
     setBusy(true);
     setError('');
     try {
       const saved = await api<InternRecord>(`/interns/${record.id}`, {
         method: 'PATCH',
-        body: { completedHours: hoursFromParts(h, m) },
+        body: { completedHours: hoursFromParts(h, m), hoursAsOf: asOf },
       });
       onRecord(saved);
       toast(`Hours rendered set to ${formatHoursMinutes(saved.profile.completedHours)}.`);
@@ -73,6 +78,10 @@ function UpdateHours({ record, onRecord, onDone }: { record: InternRecord; onRec
             aria-label="Minutes"
           />
           <span>m</span>
+        </label>
+        <label className="hours-asof">
+          <span>as of</span>
+          <input className="input" type="date" value={asOf} max={todayIso()} onChange={(event) => setAsOf(event.target.value)} aria-label="Counted up to this day" />
         </label>
         <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
           {busy ? 'Saving…' : 'Save'}
@@ -174,7 +183,7 @@ function OjtFacts({ record }: { record: InternRecord }) {
   const p = record.profile;
   const empty = (text: string) => <span className="is-empty">{text}</span>;
   // An estimated end ("Dec 23, 2026 (est.)") shows "est." quieter than the date.
-  const end = shownEndText(p);
+  const end = shownEndText({ ...p, hoursAsOf: record.hoursAsOf });
   const estimated = end?.endsWith(' (est.)') ?? false;
   return (
     <dl className="ojt-facts">
@@ -220,7 +229,10 @@ export function HoursPanel({
   editing: boolean;
   onEditDone: () => void;
 }) {
-  const progress = hoursProgress(record.profile);
+  const toast = useToast();
+  const [confirmElement, confirm] = useConfirm();
+  const [closing, setClosing] = useState(false);
+  const progress = hoursProgress({ ...record.profile, hoursAsOf: record.hoursAsOf });
   const behind =
     !progress.done && progress.percent !== null && progress.calendarPercent !== null && progress.percent + 5 < progress.calendarPercent;
   const required = progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : null;
@@ -230,6 +242,43 @@ export function HoursPanel({
   const coc = record.documents.find((doc) => doc.key === 'coc');
   const cocDone = Boolean(coc?.file || coc?.source === 'outside');
   const cocDay = coc?.file ? coc.file.uploadedAt.slice(0, 10) : (coc?.issuedOn ?? null);
+
+  /** The last step in one go: marks the internship Completed and moves the record to Past interns, with Undo. */
+  async function completeAndArchive() {
+    const first = record.profile.firstName || 'this intern';
+    const yes = await confirm({
+      title: `Mark ${first}'s internship as Completed?`,
+      message: (
+        <p style={{ color: 'var(--muted)' }}>
+          The status becomes Completed and the record moves to Past interns. Nothing is deleted, and Undo in the message that follows puts both back.
+        </p>
+      ),
+      confirmLabel: 'Mark Completed and archive',
+      tone: 'normal',
+    });
+    if (!yes) return;
+    const before = { outcome: record.profile.outcome, archived: record.archived };
+    setClosing(true);
+    try {
+      onRecord(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: { outcome: 'completed', archived: true } }));
+      toast(`${record.fullName}'s internship is marked Completed and moved to Past interns.`, 'success', {
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            try {
+              onRecord(await api<InternRecord>(`/interns/${record.id}`, { method: 'PATCH', body: before }));
+            } catch (error) {
+              toast(errorMessage(error), 'error');
+            }
+          },
+        },
+      });
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setClosing(false);
+    }
+  }
 
   // The pace card's big figure: the hours a weekday needed to finish by a set end date, or else the pace so far.
   const weekday =
@@ -257,6 +306,7 @@ export function HoursPanel({
 
   return (
     <section className="panel hours-panel" aria-labelledby="hours-heading">
+      {confirmElement}
       <h2 id="hours-heading" className="visually-hidden">
         OJT details
       </h2>
@@ -274,6 +324,11 @@ export function HoursPanel({
             {/* Without required hours there is nothing to count down from, so no "0h 00m" that looks like done. */}
             <span className="hours-big tabular">{progress.required ? formatHoursMinutes(progress.remaining) : '—'}</span>
             <span className="hours-small">{required ? `of ${required} required` : 'Required hours not set'}</span>
+            {progress.hoursAsOf && progress.rendered ? (
+              <span className="hours-asof-note" title="The day the hours rendered were counted up to. Pace and the estimate count from it.">
+                Hours as of {formatDateShort(progress.hoursAsOf)}
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -285,22 +340,31 @@ export function HoursPanel({
                 <Award aria-hidden />
                 {record.profile.outcome === 'completed' ? 'Certificate of Completion' : 'Next step'}
               </span>
-              <span className="status is-success">{coc?.source === 'outside' ? 'Certificate given' : 'Certificate issued'}</span>
+              <span className="status is-success">
+                {record.profile.outcome === 'completed' ? 'Internship completed' : coc?.source === 'outside' ? 'Certificate given' : 'Certificate issued'}
+              </span>
             </div>
             {record.profile.outcome === 'completed' ? (
               <>
                 <span className="hours-big is-text">{coc?.source === 'outside' ? 'Given' : 'Issued'}</span>
                 <span className="hours-small">
-                  {cocDay ? `On ${formatDateShort(cocDay)}. ` : ''}The internship is complete{record.archived ? ' and the record is archived.' : '.'}
+                  {cocDay ? `On ${formatDateShort(cocDay)}. ` : ''}
+                  {record.archived ? 'The record is in Past interns.' : 'The internship is complete.'}
                 </span>
               </>
             ) : (
               <>
                 <span className="hours-big is-text">Mark as Completed</span>
                 <span className="hours-small">
-                  The certificate was {coc?.source === 'outside' ? 'given' : 'issued'}{cocDay ? ` on ${formatDateShort(cocDay)}` : ''}. In Edit profile, set
-                  Outcome to Completed, then archive the record from More.
+                  The certificate was {coc?.source === 'outside' ? 'given' : 'issued'}
+                  {cocDay ? ` on ${formatDateShort(cocDay)}` : ''}. Close the internship and move the record to Past interns.
                 </span>
+                <div className="hours-card-action">
+                  <button type="button" className="btn btn-primary btn-small" onClick={() => void completeAndArchive()} disabled={closing}>
+                    <Archive aria-hidden />
+                    {closing ? 'Saving…' : 'Mark Completed and archive'}
+                  </button>
+                </div>
               </>
             )}
           </div>

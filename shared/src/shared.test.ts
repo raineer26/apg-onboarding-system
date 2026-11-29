@@ -258,6 +258,26 @@ describe('OJT hours', () => {
     expect(weekdaysBetween('2026-11-23', '2026-11-20')).toBe(0);
   });
 
+  it('counts the pace up to the day the hours were counted, not today', () => {
+    // 40 of 80 hours from Mon Nov 2, counted up to Fri Nov 6, looked at on Wed Nov 11.
+    const base = { completedHours: 40, requiredHours: 80, startDate: '2026-11-02', endDate: null };
+    const counted = hoursProgress({ ...base, hoursAsOf: '2026-11-06' }, '2026-11-11');
+    expect(counted.pacePerWeekday).toBe(8); // 40 h over 5 work days
+    expect(counted.projectedEnd).toBe('2026-11-13'); // 5 more work days from Mon Nov 9
+    expect(counted.hoursAsOf).toBe('2026-11-06');
+    // Without the day, the same hours look slow: 40 h over the 7 work days up to yesterday.
+    const unknown = hoursProgress(base, '2026-11-11');
+    expect(unknown.pacePerWeekday).toBeCloseTo(40 / 7);
+    expect(unknown.projectedEnd).toBe('2026-11-19');
+    // With an end date: the hours a day needed count from the day after, and "behind" compares at that day.
+    const fixed = hoursProgress({ ...base, endDate: '2026-11-20', hoursAsOf: '2026-11-06' }, '2026-11-11');
+    expect(fixed.perWeekdayNeeded).toBe(4); // 40 h over Nov 9–20
+    expect(fixed.weekdaysLeft).toBe(8); // from today, for "work days left"
+    expect(fixed.calendarPercent).toBe(22.2);
+    // A day in the future is ignored.
+    expect(hoursProgress({ ...base, hoursAsOf: '2026-12-01' }, '2026-11-11').hoursAsOf).toBeNull();
+  });
+
   it('counts whole weeks at once, the same as day by day, and stays quick on odd input', () => {
     const slowCount = (from: string, to: string, days: readonly WorkDay[]) => {
       let count = 0;

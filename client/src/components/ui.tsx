@@ -119,23 +119,30 @@ function SectionTabs({ sections }: { sections: FrameSection[] }) {
 
 const TEXT_SIZE_KEY = 'apg:text-size';
 
-/** Applies the larger-text choice saved on this device. Called once before the first render. */
+/** The cookie both apps read: they run on different ports, so their own storage is separate, but cookies are shared. */
+const TEXT_SIZE_COOKIE = 'apg_text_size';
+
+/** Applies the larger-text choice saved on this computer (in either app). Called once before the first render. */
 export function applySavedTextSize(): void {
+  const fromCookie = document.cookie.split(';').some((part) => part.trim() === `${TEXT_SIZE_COOKIE}=large`);
+  let fromStorage = false;
   try {
-    if (localStorage.getItem(TEXT_SIZE_KEY) === 'large') document.documentElement.dataset.textSize = 'large';
+    fromStorage = localStorage.getItem(TEXT_SIZE_KEY) === 'large';
   } catch {
-    // Storage blocked: normal size.
+    // Storage blocked: the cookie alone decides.
   }
+  if (fromCookie || fromStorage) document.documentElement.dataset.textSize = 'large';
 }
 
 function applyTextSize(large: boolean): void {
   if (large) document.documentElement.dataset.textSize = 'large';
   else delete document.documentElement.dataset.textSize;
+  document.cookie = large ? `${TEXT_SIZE_COOKIE}=large; path=/; max-age=31536000; SameSite=Lax` : `${TEXT_SIZE_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
   try {
     if (large) localStorage.setItem(TEXT_SIZE_KEY, 'large');
     else localStorage.removeItem(TEXT_SIZE_KEY);
   } catch {
-    // Storage blocked: the choice lasts until the page is reloaded.
+    // Storage blocked: the cookie still keeps it.
   }
   window.dispatchEvent(new Event('resize'));
 }
@@ -150,7 +157,7 @@ export function LargerTextSetting() {
           <Type aria-hidden className="panel-row-icon" />
           Larger text
         </h2>
-        <p className="panel-text">Makes all text bigger on this computer only. Each computer keeps its own choice.</p>
+        <p className="panel-text">Makes all text bigger in APG Onboard and APG Certify, on this computer only. Each computer keeps its own choice.</p>
       </div>
       <button
         type="button"

@@ -11,6 +11,7 @@ import {
   type InternProfile,
   formatHoursMinutes,
   normalizeEmployeeId,
+  todayIso,
 } from '@apg/shared';
 import type { AppContext } from './context.ts';
 import { type Db, loadSqlite, one, run, transaction } from './db/index.ts';
@@ -261,6 +262,7 @@ export function applyImport(ctx: AppContext, people: AttendancePerson[], actor: 
         };
         const id = insertIntern(ctx.db, profile);
         row.internId = id;
+        run(ctx.db, 'UPDATE interns SET hours_as_of = :day WHERE id = :id', { day: todayIso(), id });
         if (person.idCard) storeIdCard(ctx, id, person.idCard(), `${person.employeeId} ID.webp`, actor);
         logActivity(ctx.db, id, actor, `Added from the attendance system with ${formatHoursMinutes(person.hours)} rendered`);
         return;

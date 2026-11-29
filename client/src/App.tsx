@@ -2,6 +2,7 @@ import { Users } from 'lucide-react';
 import { useEffect } from 'react';
 import { appUrl } from './apps.ts';
 import { HelpButton } from './components/Guide.tsx';
+import { NotificationBell } from './components/Notifications.tsx';
 import { SearchPalette } from './components/SearchPalette.tsx';
 import { NotFound, type Routed, SignedInApp } from './components/SignedInApp.tsx';
 import type { AppInfo } from './components/ui.tsx';
@@ -25,6 +26,7 @@ const ONBOARD: AppInfo = {
   tools: (
     <>
       <SearchPalette />
+      <NotificationBell />
       <HelpButton tourFor={onboardTour} />
     </>
   ),

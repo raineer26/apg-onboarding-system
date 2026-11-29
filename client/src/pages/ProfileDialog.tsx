@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import {
+  type InternSummary,
   type BatchInfo,
   EMPTY_PROFILE,
   GENDER_OPTIONS,
@@ -13,7 +14,7 @@ import {
   profileFieldText,
 } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
-import { Dialog } from '../components/Dialog.tsx';
+import { Dialog, useConfirm } from '../components/Dialog.tsx';
 import { LockedField } from '../components/LockedField.tsx';
 import { WorkDaysPicker } from '../components/WorkDaysPicker.tsx';
 import { useToast } from '../toasts.tsx';
@@ -85,6 +86,23 @@ interface Props {
   onSaved: (record: InternRecord) => void;
 }
 
+/** First and last name as compared for duplicates: small letters, single spaces, no dots or commas. */
+function nameKey(first: string, last: string): string {
+  const tidy = (text: string) => text.toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
+  return `${tidy(first)}|${tidy(last)}`;
+}
+
+/** Interns (current or past) with the same first and last name as the one being added. */
+async function possibleDuplicates(first: string, last: string): Promise<InternSummary[]> {
+  try {
+    const all = await api<InternSummary[]>('/interns');
+    const key = nameKey(first, last);
+    return all.filter((intern) => nameKey(intern.firstName, intern.lastName) === key);
+  } catch {
+    return []; // the check is a help, not a gate: if the list cannot be read, adding still works
+  }
+}
+
 /** Add or edit an intern's profile. Archive and Delete are in the record's More menu. */
 export function ProfileDialog({ record, onClose, onSaved }: Props) {
   const toast = useToast();
@@ -92,6 +110,7 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
   const [values, setValues] = useState<FormValues>(opened);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmElement, confirm] = useConfirm();
   const formId = 'profile-form';
   const [schoolNames, setSchoolNames] = useState<string[]>([]);
   const [batches, setBatches] = useState<BatchInfo[]>([]);
@@ -126,8 +145,39 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
     event.preventDefault();
     if (!values.firstName.trim()) return setError({ message: 'Enter the first name.', field: 'firstName' });
     if (!values.lastName.trim()) return setError({ message: 'Enter the last name.', field: 'lastName' });
-    setBusy(true);
     setError(null);
+    // Adding someone who may already be on the list (current or past): ask first, naming who it may be.
+    if (!record) {
+      const same = await possibleDuplicates(values.firstName, values.lastName);
+      if (same.length) {
+        const yes = await confirm({
+          title: 'This intern may already be on the list',
+          message: (
+            <>
+              <p style={{ color: 'var(--muted)' }}>
+                {same.length === 1 ? 'There is already a record with this name:' : `There are already ${same.length} records with this name:`}
+              </p>
+              <ul className="duplicate-list">
+                {same.slice(0, 5).map((intern) => (
+                  <li key={intern.id}>
+                    <strong>{intern.fullName}</strong>
+                    <span>
+                      {[intern.batch ? `Batch ${intern.batch}` : 'No batch', intern.archived ? 'past intern' : 'current intern', intern.employeeId].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p style={{ color: 'var(--muted)' }}>Add a new record only if this is a different person, or the same person coming back.</p>
+            </>
+          ),
+          confirmLabel: 'Add anyway',
+          cancelLabel: 'Go back',
+          tone: 'normal',
+        });
+        if (!yes) return;
+      }
+    }
+    setBusy(true);
     const fieldValue = (key: ProfileField) => {
       const value = values[key].trim();
       return key === 'startDate' || key === 'endDate' || key === 'batch' ? value || null : value;
@@ -162,6 +212,8 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
   }
 
   return (
+    <>
+    {confirmElement}
     <Dialog
       title={record ? 'Edit profile' : 'Add intern'}
       description={record ? record.fullName : 'Only the name is needed now. The intern can fill in the rest through their link.'}
@@ -320,5 +372,6 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
         ) : null}
       </form>
     </Dialog>
+    </>
   );
 }

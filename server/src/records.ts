@@ -125,6 +125,8 @@ export interface InternRow {
   archived_at: string | null;
   id_card_file_id: number | null;
   submitted_at: string | null;
+  /** The day the hours rendered were counted up to. */
+  hours_as_of: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -231,6 +233,23 @@ export function checkDates(profile: Pick<InternProfile, 'startDate' | 'endDate'>
 
 /** The settings key holding the highest intern record number ever given out. */
 const LAST_INTERN_ID = 'lastInternId';
+
+/**
+ * Never give out a number at or below `highest` (the highest intern number APG Certify knows). After Onboard's data is
+ * restored from an older backup, interns added since then are gone here but their certificates are still in Certify:
+ * reusing their numbers would show those certificates on someone new. Returns true when the floor went up.
+ */
+export function raiseInternIdFloor(db: Db, highest: number): boolean {
+  if (!Number.isInteger(highest) || highest <= 0) return false;
+  const given = Number(one<{ value: string }>(db, 'SELECT value FROM settings WHERE key = :key', { key: LAST_INTERN_ID })?.value) || 0;
+  const used = one<{ top: number | null }>(db, 'SELECT MAX(id) AS top FROM interns')?.top ?? 0;
+  if (highest <= Math.max(given, used)) return false;
+  run(db, 'INSERT INTO settings (key, value) VALUES (:key, :value) ON CONFLICT (key) DO UPDATE SET value = excluded.value', {
+    key: LAST_INTERN_ID,
+    value: String(highest),
+  });
+  return true;
+}
 
 /**
  * Adds an intern under a record number never used before. SQLite on its own would give the number of a deleted newest
@@ -388,6 +407,7 @@ export function loadRecord(db: Db, id: number): InternRecord {
     internshipStatus: internshipStatus(profile),
     requirements,
     documents,
+    hoursAsOf: row.hours_as_of ?? null,
     link: getLink(db, id),
     school: schoolOf(db, profile.school),
     idCard: row.id_card_file_id && files.get(row.id_card_file_id) ? toFileInfo(files.get(row.id_card_file_id)!) : null,
@@ -477,7 +497,10 @@ export function listSummaries(db: Db): InternSummary[] {
       return {
         id: row.id,
         fullName: formatFullName(profile),
-        sortName: formatSortName(profile),
+        sortName: formatSortName(profile),
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        hoursAsOf: row.hours_as_of ?? null,
         employeeId: profile.employeeId,
         school: profile.school,
         course: profile.course,

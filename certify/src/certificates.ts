@@ -49,6 +49,8 @@ export interface CertificateRow {
   issued_at: string | null;
   /** contentFingerprint() when it was last issued here; null for drafts and older certificates. */
   issued_content: string | null;
+  /** The intern's name as printed when issued, kept for when the intern is later deleted in Onboard. */
+  issued_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -176,7 +178,7 @@ export function toSummary(ctx: CertifyContext, row: CertificateRow, intern: Cert
   return {
     id: row.id,
     internId: row.intern_id,
-    internName: row.intern_id ? (intern?.fullName ?? GONE) : row.recipient_name,
+    internName: row.intern_id ? (intern?.fullName ?? row.issued_name ?? GONE) : row.recipient_name,
     kind: row.kind,
     templateKey: row.template_key,
     awardPeriod: row.award_period,
@@ -198,6 +200,14 @@ export async function listCertificates(ctx: CertifyContext, interns?: CertifyInt
   const byId = new Map((interns ?? (await ctx.onboard.interns())).map((intern) => [intern.id, intern]));
   const members = new Map<number, MemberRow[]>();
   for (const member of memberRows(ctx.db)) members.set(member.certificate_id, [...(members.get(member.certificate_id) ?? []), member]);
+  // Certificates issued before names were kept: keep the intern's name now, while Onboard still has them.
+  for (const row of rows) {
+    const intern = row.intern_id ? byId.get(row.intern_id) : undefined;
+    if (row.issued_at && !row.issued_name && intern) {
+      run(ctx.db, 'UPDATE certificates SET issued_name = :name WHERE id = :id', { name: intern.fullName, id: row.id });
+      row.issued_name = intern.fullName;
+    }
+  }
   return rows.map((row) =>
     toSummary(ctx, row, row.intern_id ? (byId.get(row.intern_id) ?? null) : null, named(members.get(row.id) ?? [], byId).map((member) => member.name)),
   );
@@ -482,7 +492,7 @@ export async function renderCertificate(ctx: CertifyContext, row: CertificateRow
   const { templateKey, name, texts, signatories, pictures } = certificateFinalTexts(ctx, row, intern, members);
   const fileName = certificateFileName(row, name, draft);
   const pdf = await ctx.templates.renderPdf(templateKey, texts, signatories, fileName.replace(/\.pdf$/, ''), pictures);
-  return { pdf, fileName, texts, signatories, templateKey };
+  return { pdf, fileName, texts, signatories, templateKey, name };
 }
 
 /**
@@ -493,7 +503,7 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
   const row = getCertificateRow(ctx.db, id);
   const detail = await internDetail(ctx, row.intern_id);
   if (row.intern_id && !detail) throw badRequest('This intern is no longer in APG Onboard, so the certificate cannot be issued.');
-  const { pdf, fileName, texts, signatories, templateKey } = await renderCertificate(ctx, row, false, detail);
+  const { pdf, fileName, texts, signatories, templateKey, name } = await renderCertificate(ctx, row, false, detail);
   const missing = unresolvedPlaceholders(texts);
   if (missing.length) {
     throw badRequest(`Fill in ${missing.join(', ').toLowerCase()} before saving. Edit the profile in Onboard, Settings or the text.`);
@@ -509,7 +519,12 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
 
   if (row.kind === 'completion' && row.intern_id) {
     await ctx.onboard.fileCompletion(row.intern_id, pdf, fileName, actor);
-    run(ctx.db, 'UPDATE certificates SET issued_at = :now, issued_content = :content, updated_at = :now WHERE id = :id', { now: nowIso(), content, id });
+    run(ctx.db, 'UPDATE certificates SET issued_at = :now, issued_content = :content, issued_name = :name, updated_at = :now WHERE id = :id', {
+      now: nowIso(),
+      content,
+      name: detail?.intern.fullName ?? name,
+      id,
+    });
     logActivity(ctx.db, row.intern_id, actor, `Issued the Certificate of Completion for ${detail!.intern.fullName}`);
     return;
   }
@@ -519,10 +534,11 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
     transaction(ctx.db, () => {
       const fileId = ctx.files.insert(ctx.db, prepared, actor);
       replaced = ctx.files.get(ctx.db, row.file_id);
-      run(ctx.db, 'UPDATE certificates SET file_id = :file, issued_at = :now, issued_content = :content, updated_at = :now WHERE id = :id', {
+      run(ctx.db, 'UPDATE certificates SET file_id = :file, issued_at = :now, issued_content = :content, issued_name = :name, updated_at = :now WHERE id = :id', {
         file: fileId,
         now: nowIso(),
         content,
+        name: detail?.intern.fullName ?? name,
         id,
       });
       if (replaced) run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: replaced.id });

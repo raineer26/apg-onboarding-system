@@ -41,7 +41,8 @@ export function PrintSheet({ internId }: { internId: number }) {
 
   const record = result.data;
   const p = record.profile;
-  const hours = hoursProgress(p);
+  const withAsOf = { ...p, hoursAsOf: record.hoursAsOf };
+  const hours = hoursProgress(withAsOf);
 
   const rows: [string, string][] = [
     ['Full name', [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ')],
@@ -54,7 +55,7 @@ export function PrintSheet({ internId }: { internId: number }) {
     ['Mobile', p.phone],
     ['Address', p.address],
     ['Emergency contact', [p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')],
-    ['Internship', `${p.startDate ? formatDateLong(p.startDate) : 'No start date'} to ${shownEndText(p, formatDateLong) ?? 'no end date'} (${INTERNSHIP_STATUS_LABEL[record.internshipStatus]})`],
+    ['Internship', `${p.startDate ? formatDateLong(p.startDate) : 'No start date'} to ${shownEndText(withAsOf, formatDateLong) ?? 'no end date'} (${INTERNSHIP_STATUS_LABEL[record.internshipStatus]})`],
   ];
 
   return (
@@ -141,7 +142,10 @@ export function PrintSheet({ internId }: { internId: number }) {
               <tbody>
                 <tr>
                   <th scope="row">Rendered</th>
-                  <td>{formatHoursMinutes(hours.rendered)}</td>
+                  <td>
+                    {formatHoursMinutes(hours.rendered)}
+                    {hours.hoursAsOf && hours.rendered ? ` (as of ${formatDateLong(hours.hoursAsOf)})` : ''}
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row">Required</th>

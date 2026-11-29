@@ -124,15 +124,22 @@ export function internRoutes(ctx: AppContext): Router {
       checkEmployeeId(db, changes.employeeId, id);
       // Work days are a list, so compare by value.
       const changed = (Object.keys(changes) as ProfileField[]).filter((field) => JSON.stringify(changes[field]) !== JSON.stringify(before[field]));
+      // New hours come with the day they were counted up to: the one HR gave (not in the future), or today.
+      const askedAsOf = (req.body as { hoursAsOf?: unknown }).hoursAsOf;
+      const hoursAsOf = typeof askedAsOf === 'string' && isIsoDate(askedAsOf) && askedAsOf <= todayIso() ? askedAsOf : todayIso();
+      if (askedAsOf !== undefined && askedAsOf !== null && askedAsOf !== '' && hoursAsOf !== askedAsOf) {
+        throw badRequest('The "as of" day cannot be in the future.', 'hoursAsOf');
+      }
       if (changed.length > 0) {
         updateIntern(db, id, changes);
+        if (changed.includes('completedHours')) run(db, 'UPDATE interns SET hours_as_of = :day WHERE id = :id', { day: hoursAsOf, id });
         const names = changed.map((field) => (field === 'gender' ? 'gender' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
         logActivity(
           db,
           id,
           user.name,
           changed.length === 1 && changed[0] === 'completedHours'
-            ? `Set hours rendered to ${formatHoursMinutes(changes.completedHours ?? 0)} (was ${formatHoursMinutes(before.completedHours)})`
+            ? `Set hours rendered to ${formatHoursMinutes(changes.completedHours ?? 0)} (was ${formatHoursMinutes(before.completedHours)})${hoursAsOf !== todayIso() ? `, as of ${formatDateShort(hoursAsOf)}` : ''}`
             : changed.length === 1 && changed[0] === 'outcome'
               ? changes.outcome
                 ? `Marked the internship as ${INTERNSHIP_STATUS_LABEL[changes.outcome]}`
