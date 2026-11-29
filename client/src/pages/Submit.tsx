@@ -12,6 +12,7 @@ import {
   type SubmissionView,
   checkInternDetails,
   formatDateLong,
+  officeDay,
   normalizeMobile,
   tidyName,
 } from '@apg/shared';
@@ -574,7 +575,7 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
         </ul>
         {later.length ? (
           <p className="submit-hint">
-            Send the {later.length === 1 ? 'one' : `${later.length}`} marked "later" with this same link when ready, until {formatDateLong(view.expiresAt.slice(0, 10))}.
+            Send the {later.length === 1 ? 'one' : `${later.length}`} marked "later" with this same link when ready, until {formatDateLong(officeDay(view.expiresAt))}.
           </p>
         ) : null}
       </section>
@@ -741,7 +742,7 @@ export function SubmitPage({ token }: { token: string }) {
           <span className="submit-expiry-chip">
             <Clock aria-hidden />
             <span>
-              Your private link works until <strong>{formatDateLong(view.expiresAt.slice(0, 10))}</strong>
+              Your private link works until <strong>{formatDateLong(officeDay(view.expiresAt))}</strong>
             </span>
           </span>
           <span className="submit-expiry-note">
@@ -836,7 +837,7 @@ export function SubmitPage({ token }: { token: string }) {
               ? 'All your requirements were sent.'
               : `${sent} of ${view.requirements.length} requirements were sent; send the ${view.requirements.length - sent} marked "later" with this link when you have them.`}
           </p>
-          <p className="submit-hint">Remember to bring the physical copies of your documents to the HR office. You can come back to this link to change anything until {formatDateLong(view.expiresAt.slice(0, 10))}.</p>
+          <p className="submit-hint">Remember to bring the physical copies of your documents to the HR office. You can come back to this link to change anything until {formatDateLong(officeDay(view.expiresAt))}.</p>
           <div className="submit-message-actions">
             <button type="button" className="btn btn-outline" onClick={() => go(sent === view.requirements.length ? 'details' : 'requirements')}>
               {sent === view.requirements.length ? 'Change my details' : 'Send the other files'}

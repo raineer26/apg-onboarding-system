@@ -519,6 +519,11 @@ export function CertificatesPage() {
                         </td>
                         <td data-label="Status">
                           <CertificateStatusText status={item.status} />
+                          {item.changedSinceIssued ? (
+                            <span className="status is-warning cert-changed" title="Edited after it was issued: issue it again so the PDF matches">
+                              Changed since issued
+                            </span>
+                          ) : null}
                         </td>
                         <td className="tabular" data-label="Updated">
                           {formatTimestampDate(item.file?.uploadedAt ?? item.updatedAt)}

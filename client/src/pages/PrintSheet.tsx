@@ -119,10 +119,12 @@ export function PrintSheet({ internId }: { internId: number }) {
                       {variant ?? def.label}
                     </td>
                     <td>
-                      <Box checked={state.submitted && Boolean(state.file)} />
+                      {/* As on the record: a batch from before scanned copies started hands in the physical copy alone,
+                          and a requirement HR marked as not needed asks for neither copy. */}
+                      <Box checked={state.submitted && Boolean(state.file)} na={(!record.scansNeeded && !state.file) || state.notNeeded} />
                     </td>
                     <td>
-                      <Box checked={state.originalReceived} na={!def.needsOriginal} />
+                      <Box checked={state.originalReceived} na={!def.needsOriginal || state.notNeeded} />
                     </td>
                     <td>{REQUIREMENT_STATUS_LABEL[state.status]}</td>
                   </tr>
@@ -166,7 +168,13 @@ export function PrintSheet({ internId }: { internId: number }) {
                   return (
                     <tr key={meta.key}>
                       <th scope="row">{meta.label}</th>
-                      <td>{doc?.file ? `Issued ${formatTimestampDate(doc.file.uploadedAt)}` : 'Not issued yet'}</td>
+                      <td>
+                        {doc?.file
+                          ? `Issued ${formatTimestampDate(doc.file.uploadedAt)}`
+                          : doc?.source === 'outside'
+                            ? `Given${doc.issuedOn ? ` ${formatDateLong(doc.issuedOn)}` : ''} (before this system)`
+                            : 'Not issued yet'}
+                      </td>
                     </tr>
                   );
                 })}

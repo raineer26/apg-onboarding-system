@@ -395,6 +395,7 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .sort-button svg { width: 12px; height: 12px; }
 .sort-button:hover, .sort-button.is-active { color: var(--gold-bright); }
 .group-row th { padding: 9px 12px 7px; color: var(--ink); background: rgba(198, 162, 84, .06); border-top: 1px solid rgba(198, 162, 84, .18); border-bottom: 1px solid rgba(198, 162, 84, .12); font-size: var(--fs-12); font-weight: 600; letter-spacing: .02em; text-align: left; text-transform: none; }
+.group-continued { color: var(--muted); font-weight: 500; }
 .group-count { margin-left: 8px; padding: 1px 7px; color: var(--gold-bright); background: rgba(198, 162, 84, .12); border-radius: 999px; font-size: var(--fs-12); }
 .col-actions { width: 1%; white-space: nowrap; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }

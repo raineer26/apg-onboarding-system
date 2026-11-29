@@ -47,7 +47,10 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   - Search (press `/`) and, beside it and always shown, three dropdowns: **which interns** (Current interns, Past
     interns, All interns, or one batch, newest first, each with a count; a batch shows everyone in it, past interns
     included, with their status), **internship status** and **requirements**. A small **More** button opens school,
-    role and Group by. Changed filters show "Showing N of M" and **Clear all** under the row.
+    role and Group by. Changed filters show "Showing N of M" and **Clear all** under the row. Grouped, the whole list
+    is put in group order before it is split into pages, so each heading shows the group's full count and a group
+    that runs onto the next page starts it with "(continued)". The "copy missing" filters leave out interns whose
+    internship HR marked as ended, matching the Needs attention counts that open them.
   - Each row shows the intern's name with their employee ID, role and the days they can come in ("Mon–Fri",
     from the HR sheet's Schedule column) underneath. The school is on the intern's record
     (and the list can still be searched, filtered and grouped by it). The Internship column shows the status only; the
@@ -83,8 +86,14 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   and **Documents**. OJT details starts with the internship in one line (dates and status, batch, work days), then a ring with the progress as a percentage beside the hours remaining, and a **Pace** card (On track or
   Behind schedule, and the hours a work day needed to finish by the end date, or the intern's pace and estimated finish
   when there is no end date). Once the hours are complete, the Pace card becomes **Next step**, with **Open in
-  Certify**; once HR marks how the internship ended (Completed, Incomplete, Terminated), there is no Pace card. **Update hours** sits on the
-  same line as the tabs; HR types the hours rendered in hours and minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder.
+  Certify**. Once the Certificate of Completion is issued (or recorded as given), the next step is **Mark as
+  Completed** (Outcome in Edit profile, then Archive); with the internship marked Completed, the card just says the
+  certificate was issued or given. An intern past the end date with hours still short stays Ongoing ("The end date
+  has passed with … still to go") and is not due a certificate; Needs attention lists them as "End date passed".
+  Once HR marks how the internship ended (Completed, Incomplete, Terminated) without the hours done, there is no Pace card. **Update hours** sits on the
+  same line as the tabs; HR types the hours rendered in hours and minutes. A **Print sheet** button gives a one-page summary for the intern's paper folder,
+  matching the record: "Not needed" where no scanned copy was asked for (earlier batches) or a requirement is not
+  needed, and a certificate given before the system as "Given (before this system)".
 - **Interns by batch** (since 2026-11-27, from HR's intern sheet; see [docs/INTERN-BATCHES.md](docs/INTERN-BATCHES.md)):
   every intern APG has had is recorded, each in their **batch** (HR's intake groups: Batch 2, 3 … 10). An intern's
   profile also has their **work days** (Mon–Fri, or e.g. Sat–Wed; the pace and the estimated end date count only
@@ -160,6 +169,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   general sign-up link: each link opens one intern's own record only. For a whole batch at once, pick the batch in the
   Interns list's "which interns" dropdown and press **Intern links**: tick who gets one (links still open are kept, as
   a new one would stop them; archived interns cannot be ticked), choose how long new links work, then **Make links**.
+  Ticked at first are the interns who still owe a requirement or a detail the link asks for (mobile number, school,
+  course, emergency contact); the others say "Has everything in". A link works to the end of its last day in the
+  office (Manila time), and that is the date shown everywhere.
   Each intern gets their own link (in their History), with a **Copy message** button per intern (no "copy all": each
   message goes to that intern only) and **Print QR slips** (one page, three slips to a row: name, QR code, until when).
   The intern opens a phone-friendly page in three steps:
@@ -212,7 +224,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   - **Tick several interns** when choosing who receives a Completion or award certificate: there is no separate
     "several" mode. One ticked intern opens the editor (**Open in editor**); two or more make one certificate each in one
     go (**Make 3 certificates**) and open the first in the editor with the others one **Next** away. **All shown**
-    ticks everyone the search shows, and **Clear** unticks them.
+    ticks everyone the search shows, and **Clear** unticks them. Only current interns are offered: past (archived)
+    interns have left, so they are not picked for new certificates (decided 2026-11-29).
   - **Previous / Next in the editor**: certificates opened together are a set, like the pages of one job. The bar above
     the certificate shows "2 of 6", a list of the names to jump to (issued ones are marked), and Previous / Next
     (Page Up / Page Down). Changes are saved before moving, and after issuing one the message offers the next. A set
@@ -221,7 +234,11 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     list in one step, with the ticks as they were left.
   - In **Certificates made**, tick rows for the bulk actions: **Open ticked** (go through them in the editor),
     **Set date given** (one date on every ticked draft; issued ones keep theirs), **Issue** (any that still need a
-    detail are listed), **Download as ZIP**, and **Delete** (with a confirmation, and Undo for 30 minutes).
+    detail, or whose text is too long to fit, are listed and not issued), **Download as ZIP**, and **Delete** (with a
+    confirmation, and Undo for 30 minutes).
+  - A certificate edited after it was issued shows **Changed since issued** in the list and a notice in the editor
+    until it is issued again (changing it back to what was issued clears it), since the issued PDF has the earlier
+    text.
 - **Signature pictures**: admins can upload each signatory's signature in Certify's Settings (a PNG with a clear
   background is best). A certificate prints them above the names only when "Print signature pictures" is ticked; otherwise it is signed
   by hand.

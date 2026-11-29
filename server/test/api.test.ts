@@ -16,6 +16,8 @@ import {
   type SchoolEntry,
   type SubmissionView,
   addDaysIso,
+  endOfOfficeDay,
+  officeDay,
   todayIso,
 } from '@apg/shared';
 import { createApp, createContext } from '../src/app.ts';
@@ -375,7 +377,14 @@ describe('intern records and the checklist', () => {
     expect(body.made).toEqual([ana]);
     expect(body.records.map((record) => record.id)).toEqual([ana, ben]);
     expect(body.records[0].link).toMatchObject({ revoked: false, expired: false });
+    // Open to the very end of the 30th day in the office (Manila), and that is the day it shows and logs.
+    expect(body.records[0].link!.expiresAt).toBe(endOfOfficeDay(30));
+    expect(officeDay(body.records[0].link!.expiresAt)).toBe(addDaysIso(todayIso(), 30));
+    expect(officeDay('2026-11-28T23:30:00.000Z')).toBe('2026-11-29'); // 7:30 AM in Manila, the next day in UTC terms
     expect(body.records[1].link!.token).toBe(bens);
+    // The list says what each one still owes a link for: Ana has no mobile number, school, course or emergency contact.
+    const listed = ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === ana)!;
+    expect(listed.detailsMissing).toBe(4);
     // Each link is the intern's own.
     expect(body.records[0].link!.token).not.toBe(bens);
     expect(((await request(app).get(`/api/submit/${body.records[0].link!.token}`)).body as SubmissionView).firstName).toBe('Ana');
@@ -757,7 +766,11 @@ describe('admins, staff, the activity log and backups', () => {
     };
     const finished = await agent
       .post('/api/interns')
-      .send({ firstName: 'Fina', lastName: 'Lopez', startDate: shift(-120), endDate: shift(-2), requiredHours: '100' });
+      .send({ firstName: 'Fina', lastName: 'Lopez', startDate: shift(-120), endDate: shift(-2), requiredHours: '100', completedHours: '100' });
+    // Past the end date with hours still short: not finished, so not due a certificate; the internship goes on.
+    const overdue = await agent
+      .post('/api/interns')
+      .send({ firstName: 'Gino', lastName: 'Cruz', startDate: shift(-120), endDate: shift(-2), requiredHours: '100', completedHours: '40' });
     const behind = await agent
       .post('/api/interns')
       .send({ firstName: 'Paolo', lastName: 'Ramos', startDate: shift(-60), endDate: shift(20), requiredHours: '486' });
@@ -769,12 +782,15 @@ describe('admins, staff, the activity log and backups', () => {
     expect(names('ending')).toContain('Paolo Ramos');
     expect(names('scan')).toEqual(expect.arrayContaining(['Fina Lopez', 'Paolo Ramos']));
     expect(names('ending')).not.toContain('Fina Lopez');
+    expect(names('certificate')).not.toContain('Gino Cruz');
+    expect(items.find((item) => item.key === 'ending')!.interns.find((intern) => intern.name === 'Gino Cruz')!.note).toMatch(/^End date passed /);
     const keys = items.map((item) => item.key);
     expect(keys.indexOf('certificate')).toBeLessThan(keys.indexOf('ending'));
     expect(items.every((item) => item.count === item.interns.length && item.count > 0)).toBe(true);
 
     await agent.delete(`/api/interns/${finished.body.id}`);
     await agent.delete(`/api/interns/${behind.body.id}`);
+    await agent.delete(`/api/interns/${overdue.body.id}`);
   });
 
   it('keeps a school directory, linked to interns by the school name', async () => {

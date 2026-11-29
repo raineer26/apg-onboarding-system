@@ -1,6 +1,6 @@
 import { CircleCheck, Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, reminderMessage } from '@apg/shared';
+import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, officeDay, reminderMessage } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
@@ -126,7 +126,7 @@ export function LinkDialog({
   const active = Boolean(link && !link.revoked && !link.expired);
   const base = linkBase(settings?.linkBaseUrl);
   const url = link ? `${base}/submit/${link.token}` : '';
-  const initialMessage = link ? reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: link.expiresAt.slice(0, 10) }) : '';
+  const initialMessage = link ? reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: officeDay(link.expiresAt) }) : '';
   const [message, setMessage] = useState(initialMessage);
   useEffect(() => setMessage(initialMessage), [initialMessage]);
   const messageRef = useRef<HTMLTextAreaElement>(null);
@@ -243,7 +243,7 @@ export function LinkDialog({
                   </button>
                 </div>
                 <span className="field-hint">
-                  Works until {formatDateLong(link.expiresAt.slice(0, 10))} · {link.lastUsedAt ? `last opened ${formatTimestamp(link.lastUsedAt)}` : 'not opened yet'}
+                  Works until {formatDateLong(officeDay(link.expiresAt))} · {link.lastUsedAt ? `last opened ${formatTimestamp(link.lastUsedAt)}` : 'not opened yet'}
                 </span>
               </div>
             </div>
@@ -289,7 +289,7 @@ export function LinkDialog({
         <>
           {link ? (
             <p style={{ marginBottom: 12, color: 'var(--muted)' }}>
-              {link.revoked ? 'The last link was turned off.' : `The last link stopped working on ${formatDateLong(link.expiresAt.slice(0, 10))}.`}
+              {link.revoked ? 'The last link was turned off.' : `The last link stopped working on ${formatDateLong(officeDay(link.expiresAt))}.`}
             </p>
           ) : null}
           {daysPicker}

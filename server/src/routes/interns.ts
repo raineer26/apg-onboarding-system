@@ -8,6 +8,7 @@ import {
   isIssuedDocumentKey,
   isRequirementKey,
   formatDateShort,
+  officeDay,
   formatHoursMinutes,
   profileFieldText,
   INTERNSHIP_STATUS_LABEL,
@@ -391,7 +392,7 @@ export function internRoutes(ctx: AppContext): Router {
         throw badRequest(`Choose between 1 and ${LINK_MAX_DAYS} days.`, 'days');
       }
       const link = createLink(db, id, requested);
-      logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(link.expiresAt.slice(0, 10))}`);
+      logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(officeDay(link.expiresAt))}`);
       res.json(loadRecord(db, id));
     }),
   );
@@ -420,7 +421,7 @@ export function internRoutes(ctx: AppContext): Router {
           if (link && !link.revoked && !link.expired) continue;
           const fresh = createLink(db, id, requested);
           made.push(id);
-          logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(fresh.expiresAt.slice(0, 10))}`);
+          logActivity(db, id, user.name, `Made a new intern link, open until ${formatDateShort(officeDay(fresh.expiresAt))}`);
         }
       });
       res.json({ made, records: ids.map((id) => loadRecord(db, id)) });

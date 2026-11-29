@@ -226,6 +226,10 @@ export function HoursPanel({
   const required = progress.required ? formatHoursMinutes(progress.required).replace(/ 00m$/, '') : null;
   // An internship HR marked as ended (completed, incomplete, terminated) has no pace to keep.
   const ended = Boolean(record.profile.outcome);
+  // The Certificate of Completion, once issued in Certify, uploaded, or recorded as given before the system.
+  const coc = record.documents.find((doc) => doc.key === 'coc');
+  const cocDone = Boolean(coc?.file || coc?.source === 'outside');
+  const cocDay = coc?.file ? coc.file.uploadedAt.slice(0, 10) : (coc?.issuedOn ?? null);
 
   // The pace card's big figure: the hours a weekday needed to finish by a set end date, or else the pace so far.
   const weekday =
@@ -273,7 +277,34 @@ export function HoursPanel({
           </div>
         </div>
 
-        {progress.done ? (
+        {progress.done && cocDone ? (
+          // The certificate is done: what is left is marking the internship Completed (then archiving the record).
+          <div className="hours-card hours-pace-card is-done">
+            <div className="hours-card-head">
+              <span className="hours-kicker">
+                <Award aria-hidden />
+                {record.profile.outcome === 'completed' ? 'Certificate of Completion' : 'Next step'}
+              </span>
+              <span className="status is-success">{coc?.source === 'outside' ? 'Certificate given' : 'Certificate issued'}</span>
+            </div>
+            {record.profile.outcome === 'completed' ? (
+              <>
+                <span className="hours-big is-text">{coc?.source === 'outside' ? 'Given' : 'Issued'}</span>
+                <span className="hours-small">
+                  {cocDay ? `On ${formatDateShort(cocDay)}. ` : ''}The internship is complete{record.archived ? ' and the record is archived.' : '.'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="hours-big is-text">Mark as Completed</span>
+                <span className="hours-small">
+                  The certificate was {coc?.source === 'outside' ? 'given' : 'issued'}{cocDay ? ` on ${formatDateShort(cocDay)}` : ''}. In Edit profile, set
+                  Outcome to Completed, then archive the record from More.
+                </span>
+              </>
+            )}
+          </div>
+        ) : progress.done ? (
           // Hours done: the card turns into the next step.
           <div className="hours-card hours-pace-card is-done">
             <div className="hours-card-head">

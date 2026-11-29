@@ -25,6 +25,7 @@ import {
 import {
   type CertificateRow,
   certificateSignatories,
+  changedSinceIssued,
   copyCertificate,
   createCertificate,
   deleteCertificate,
@@ -245,7 +246,8 @@ export function certificateRoutes(ctx: CertifyContext): Router {
     handle(async (req, res) => {
       const row = getCertificateRow(db, idParam(req));
       saveDraft(db, row.id, parseDraft(ctx, row, req.body));
-      res.json(draftOf(getCertificateRow(db, row.id), await loadMembers(ctx, row.id)));
+      const saved = getCertificateRow(db, row.id);
+      res.json({ ...draftOf(saved, await loadMembers(ctx, row.id)), changedSinceIssued: changedSinceIssued(db, saved) });
     }),
   );
 

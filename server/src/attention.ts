@@ -1,4 +1,4 @@
-import { type AttentionItem, REQUIREMENTS, earnsCertificate, formatDateShort, hoursProgress, todayIso } from '@apg/shared';
+import { type AttentionItem, REQUIREMENTS, earnsCertificate, formatDateShort, hoursProgress, officeDay, todayIso } from '@apg/shared';
 import { type Db, all } from './db/index.ts';
 import { listSummaries } from './records.ts';
 
@@ -71,10 +71,10 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
     interns
       .filter((intern) => {
         const link = links.get(intern.id);
-        const day = link?.expires_at.slice(0, 10);
+        const day = link ? officeDay(link.expires_at) : null;
         return link && !link.revoked_at && day && day >= today && day <= addDays(today, 3) && intern.requirementsComplete < intern.requirementsTotal;
       })
-      .map((intern) => ({ id: intern.id, name: intern.fullName, note: `Link stops ${formatDateShort(links.get(intern.id)!.expires_at.slice(0, 10))}` })),
+      .map((intern) => ({ id: intern.id, name: intern.fullName, note: `Link stops ${formatDateShort(officeDay(links.get(intern.id)!.expires_at))}` })),
   );
   push(
     'behind',
@@ -102,7 +102,11 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
     ending.map(({ intern, progress }) => ({
       id: intern.id,
       name: intern.fullName,
-      note: `Ends ${formatDateShort(progress.shownEnd!)}${progress.endIsEstimate ? ' (est.)' : ''}`,
+      // Past the end date with hours still short, the internship goes on: say so instead of "Ends" a day already gone.
+      note:
+        progress.shownEnd! < today
+          ? `End date passed ${formatDateShort(progress.shownEnd!)}`
+          : `Ends ${formatDateShort(progress.shownEnd!)}${progress.endIsEstimate ? ' (est.)' : ''}`,
     })),
   );
   return items;

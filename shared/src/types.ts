@@ -164,7 +164,9 @@ export function internshipStatus(
   if (profile.requiredHours > 0 && profile.completedHours >= profile.requiredHours) return 'finished';
   if (!profile.startDate) return 'not_scheduled';
   if (today < profile.startDate) return 'upcoming';
-  if (profile.endDate && today > profile.endDate) return 'finished';
+  // Past the end date counts as finished only when no hours are tracked; with hours still short the internship goes
+  // on (the record says the end date has passed), so it is not yet due a certificate.
+  if (profile.endDate && today > profile.endDate && !(profile.requiredHours > 0)) return 'finished';
   return 'ongoing';
 }
 
@@ -284,6 +286,8 @@ export interface InternSummary {
   suspensions: Suspension[];
   /** When the intern's link stops working, while it is open (made, not turned off, not past its last day); else null. */
   linkOpenUntil: string | null;
+  /** How many details an intern link asks for are still blank (mobile number, school, course, emergency contact). */
+  detailsMissing: number;
 }
 
 /** A batch with how many interns are in it (all, and those not archived). */
@@ -426,6 +430,8 @@ export interface CertificateSummary {
   file: FileInfo | null;
   /** Group certificates: the members' names (interns' current names from Onboard). */
   members: string[];
+  /** Issued, then edited: the issued PDF has the earlier text until it is issued again. */
+  changedSinceIssued: boolean;
   editedFields: number;
   createdAt: string;
   updatedAt: string;

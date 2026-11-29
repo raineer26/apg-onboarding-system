@@ -319,6 +319,8 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [layout, setLayout] = useState<CertificateLayout | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  // Issued, then edited: the issued PDF still has the earlier text. Each save says whether that is still so.
+  const [changedSinceIssued, setChangedSinceIssued] = useState(certificate.changedSinceIssued);
   const [issuing, setIssuing] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -518,7 +520,8 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
     if (snapshot === savedDraft.current) return true;
     setSaveState('saving');
     try {
-      await api(`/certificates/${id}`, { method: 'PUT', body: JSON.parse(snapshot) });
+      const saved = await api<{ changedSinceIssued?: boolean }>(`/certificates/${id}`, { method: 'PUT', body: JSON.parse(snapshot) });
+      setChangedSinceIssued(Boolean(saved.changedSinceIssued));
       savedDraft.current = snapshot;
       setSaveState(latestDraft.current === snapshot ? 'saved' : 'unsaved');
       return true;
@@ -625,6 +628,7 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
       savedDraft.current = latestDraft.current;
       setSaveState('saved');
       setData(fresh);
+      setChangedSinceIssued(fresh.certificate.changedSinceIssued);
       toast(
         certificate.internId ? `Issued and saved to ${data.recipientName}'s record.` : 'Certificate issued.',
         'success',
@@ -885,7 +889,15 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
               <span>Some text is too long to fit, even at its smallest size. Shorten the boxes marked in red.</span>
             </div>
           ) : null}
-          {inRecord && certificate.file ? (
+          {inRecord && certificate.file && changedSinceIssued ? (
+            <div className="notice is-warning">
+              <TriangleAlert />
+              <span>
+                Changed since it was issued on {formatTimestamp(certificate.file.uploadedAt)}. The issued PDF still has the earlier text: issue it
+                again to replace it.
+              </span>
+            </div>
+          ) : inRecord && certificate.file ? (
             <div className="notice is-success">
               <FileCheck2 />
               <span>

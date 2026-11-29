@@ -37,6 +37,8 @@ import {
   unresolvedPlaceholders,
   wrapLines,
   type CertificateTemplate,
+  WORK_DAYS,
+  type WorkDay,
 } from './index.ts';
 
 const medical = REQUIREMENTS.find((item) => item.key === 'medical_certificate')!;
@@ -91,7 +93,9 @@ describe('internship status', () => {
     expect(internshipStatus({ ...base, startDate: null }, '2026-07-01')).toBe('not_scheduled');
     expect(internshipStatus(base, '2026-05-01')).toBe('upcoming');
     expect(internshipStatus(base, '2026-07-01')).toBe('ongoing');
-    expect(internshipStatus(base, '2026-10-01')).toBe('finished');
+    // Past the end date with hours still short: still going, not due a certificate. Without required hours, finished.
+    expect(internshipStatus(base, '2026-10-01')).toBe('ongoing');
+    expect(internshipStatus({ ...base, requiredHours: 0 }, '2026-10-01')).toBe('finished');
   });
   it('is finished once the required hours are done', () => {
     expect(internshipStatus({ ...base, completedHours: 300 }, '2026-07-01')).toBe('finished');
@@ -252,6 +256,29 @@ describe('OJT hours', () => {
     // Fri 2026-11-20 to Mon 2026-11-23: Friday and Monday.
     expect(weekdaysBetween('2026-11-20', '2026-11-23')).toBe(2);
     expect(weekdaysBetween('2026-11-23', '2026-11-20')).toBe(0);
+  });
+
+  it('counts whole weeks at once, the same as day by day, and stays quick on odd input', () => {
+    const slowCount = (from: string, to: string, days: readonly WorkDay[]) => {
+      let count = 0;
+      for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+        if (days.includes(WORK_DAYS[(new Date(t).getUTCDay() + 6) % 7])) count += 1;
+      }
+      return count;
+    };
+    const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
+    for (const days of [['mon', 'tue', 'wed', 'thu', 'fri'], ['tue', 'thu'], ['sat'], ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']] as WorkDay[][]) {
+      for (const [a, b] of [[0, 0], [0, 6], [3, 17], [5, 400], [12, 11], [100, 731]]) {
+        expect(weekdaysBetween(day(a), day(b), days)).toBe(slowCount(day(a), day(b), days));
+      }
+    }
+    // The estimate lands on a work day: 16 hours at 8 a day from Thu 2026-11-12 on Tue/Thu is Tue 2026-11-17.
+    expect(hoursProgress({ completedHours: 0, requiredHours: 16, startDate: '2026-11-12', endDate: null, workDays: ['tue', 'thu'] }, '2026-11-12').projectedEnd).toBe('2026-11-17');
+    const started = performance.now();
+    // A start year typed as 0206, a pace of seconds a day, and a work-day value that is not a day.
+    const odd = hoursProgress({ completedHours: 0.01, requiredHours: 486, startDate: '0206-06-01', endDate: null, workDays: ['xyz' as WorkDay] }, '2026-11-29');
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(odd.projectedEnd! < '2037-01-01').toBe(true); // about ten years ahead at most
   });
 
   it('works out progress, remaining hours and the pace needed', () => {

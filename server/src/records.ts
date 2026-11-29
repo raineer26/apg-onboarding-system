@@ -20,10 +20,12 @@ import {
   type RequirementState,
   type Suspension,
   dayList,
+  endOfOfficeDay,
   formatFullName,
   formatSortName,
   internshipStatus,
   isIsoDate,
+  missingDetails,
   normalizeEmployeeId,
   WORK_DAYS,
   requirementDone,
@@ -497,6 +499,7 @@ export function listSummaries(db: Db): InternSummary[] {
         outcome: profile.outcome,
         suspensions: suspensionsOf.get(row.id) ?? [],
         linkOpenUntil: openLinks.get(row.id) ?? null,
+        detailsMissing: missingDetails(profile).length,
       };
     })
     .sort((a, b) => a.sortName.localeCompare(b.sortName));
@@ -540,7 +543,8 @@ export function createLink(db: Db, internId: number, days: number): InternLinkIn
       id: internId,
       token,
       now: now.toISOString(),
-      expires: new Date(now.getTime() + days * 86400_000).toISOString(),
+      // Open to the end of the last day, so "open until Dec 13" means all of Dec 13 in the office.
+      expires: endOfOfficeDay(days, now),
     },
   );
   return getLink(db, internId)!;

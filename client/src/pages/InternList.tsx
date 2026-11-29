@@ -111,6 +111,8 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   const done = intern.requirementsComplete === intern.requirementsTotal;
   if (f.req === 'complete' && !done) return false;
   if (f.req === 'pending' && done) return false;
+  // Copies still to collect, as Needs attention counts them: not from interns whose internship HR marked as ended.
+  if ((f.req === 'scan' || f.req === 'physical') && intern.outcome) return false;
   if (f.req === 'scan' && !intern.requirements.some((cell) => cell.scan === false)) return false;
   if (f.req === 'physical' && !intern.requirements.some((cell) => cell.physical === false)) return false;
   if (f.req.startsWith('missing:')) {
@@ -332,19 +334,34 @@ export function InternList() {
     () => (checklist && !showComplete ? visible.filter((intern) => intern.requirementsComplete !== intern.requirementsTotal) : visible),
     [checklist, showComplete, visible],
   );
-  const paging = usePaging(listed, [filters, showComplete], 'interns');
+  // Grouped, the whole list is put in group order before it is cut into pages (the sort still applies inside each
+  // group), so a group never shows up again on a later page with only part of its count.
+  const ordered = useMemo(() => {
+    if (filters.group === 'none') return { rows: listed, sizes: new Map<string, number>() };
+    const keyed = listed.map((intern) => ({ intern, group: groupKey(intern, filters.group) }));
+    keyed.sort((a, b) => a.group.order.localeCompare(b.group.order)); // stable: keeps the chosen sort within a group
+    const sizes = new Map<string, number>();
+    for (const { group } of keyed) sizes.set(group.key, (sizes.get(group.key) ?? 0) + 1);
+    return { rows: keyed.map((item) => item.intern), sizes };
+  }, [listed, filters.group]);
+  const paging = usePaging(ordered.rows, [filters, showComplete], 'interns');
 
   const groups = useMemo(() => {
-    if (filters.group === 'none') return [{ key: 'all', label: '', rows: paging.rows }];
-    const map = new Map<string, { key: string; label: string; order: string; rows: InternSummary[] }>();
-    for (const intern of paging.rows) {
+    if (filters.group === 'none') return [{ key: 'all', label: '', total: 0, continued: false, rows: paging.rows }];
+    const list: { key: string; label: string; total: number; continued: boolean; rows: InternSummary[] }[] = [];
+    paging.rows.forEach((intern, index) => {
       const group = groupKey(intern, filters.group);
-      const entry = map.get(group.key) ?? { ...group, rows: [] };
-      entry.rows.push(intern);
-      map.set(group.key, entry);
-    }
-    return [...map.values()].sort((a, b) => a.order.localeCompare(b.order));
-  }, [paging.rows, filters.group]);
+      const last = list[list.length - 1];
+      if (last?.key === group.key) last.rows.push(intern);
+      else {
+        // The first group on a page may have started on the page before.
+        const before = index === 0 && paging.from > 1 ? ordered.rows[paging.from - 2] : undefined;
+        const continued = Boolean(before) && groupKey(before!, filters.group).key === group.key;
+        list.push({ key: group.key, label: group.label, total: ordered.sizes.get(group.key) ?? 0, continued, rows: [intern] });
+      }
+    });
+    return list;
+  }, [paging.rows, paging.from, ordered, filters.group]);
 
   // Chips for the filters kept under More (the others show in their own dropdowns beside the search).
   const chips: { key: keyof Filters; label: string }[] = [];
@@ -582,7 +599,10 @@ export function InternList() {
                     <tr className="group-row">
                       <th colSpan={columns} scope="rowgroup">
                         {group.label}
-                        <span className="group-count tabular">{group.rows.length}</span>
+                        {group.continued ? <span className="group-continued"> (continued)</span> : null}
+                        <span className="group-count tabular" title={`${group.total} in this group`}>
+                          {group.total}
+                        </span>
                       </th>
                     </tr>
                   ) : null}

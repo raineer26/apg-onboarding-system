@@ -47,6 +47,8 @@ export interface CertificateRow {
   print_signatures: number;
   file_id: number | null;
   issued_at: string | null;
+  /** contentFingerprint() when it was last issued here; null for drafts and older certificates. */
+  issued_content: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -71,6 +73,30 @@ interface MemberRow {
   position: number;
   intern_id: number | null;
   name: string;
+}
+
+/**
+ * What a certificate says, as stored: its design, dates, wording, signatories and members. Kept at issue time, so a
+ * later edit (which the issued PDF does not have) can be told apart from changing something and changing it back.
+ */
+export function contentFingerprint(db: Db, row: CertificateRow): string {
+  return JSON.stringify([
+    row.template_key,
+    row.issue_date,
+    row.award_period,
+    row.award_title,
+    row.recipient_name,
+    row.employee_id,
+    row.overrides,
+    row.signatories,
+    row.print_signatures,
+    memberRows(db, row.id).map((member) => [member.intern_id, member.name]),
+  ]);
+}
+
+/** True when an issued certificate was edited since, so its PDF has the earlier text. */
+export function changedSinceIssued(db: Db, row: CertificateRow): boolean {
+  return row.issued_content !== null && row.issued_content !== contentFingerprint(db, row);
 }
 
 function memberRows(db: Db, certificateId?: number): MemberRow[] {
@@ -159,6 +185,7 @@ export function toSummary(ctx: CertifyContext, row: CertificateRow, intern: Cert
     status,
     file,
     members,
+    changedSinceIssued: status !== 'draft' && changedSinceIssued(ctx.db, row),
     editedFields: Object.keys(safeJson(row.overrides)).length,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -455,7 +482,7 @@ export async function renderCertificate(ctx: CertifyContext, row: CertificateRow
   const { templateKey, name, texts, signatories, pictures } = certificateFinalTexts(ctx, row, intern, members);
   const fileName = certificateFileName(row, name, draft);
   const pdf = await ctx.templates.renderPdf(templateKey, texts, signatories, fileName.replace(/\.pdf$/, ''), pictures);
-  return { pdf, fileName, texts, signatories };
+  return { pdf, fileName, texts, signatories, templateKey };
 }
 
 /**
@@ -466,16 +493,23 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
   const row = getCertificateRow(ctx.db, id);
   const detail = await internDetail(ctx, row.intern_id);
   if (row.intern_id && !detail) throw badRequest('This intern is no longer in APG Onboard, so the certificate cannot be issued.');
-  const { pdf, fileName, texts, signatories } = await renderCertificate(ctx, row, false, detail);
+  const { pdf, fileName, texts, signatories, templateKey } = await renderCertificate(ctx, row, false, detail);
   const missing = unresolvedPlaceholders(texts);
   if (missing.length) {
     throw badRequest(`Fill in ${missing.join(', ').toLowerCase()} before saving. Edit the profile in Onboard, Settings or the text.`);
   }
   if (signatories.some((item) => !item.name)) throw badRequest('A ticked signatory has no name. Type it in, or add it in Settings.');
+  // The same check the editor shows in red, made here too, so issuing from the list cannot print text off the page.
+  const tooLong = ctx.templates.layout(templateKey, texts, signatories).fields.filter((field) => field.overflow);
+  if (tooLong.length) {
+    const labels = ctx.templates.template(templateKey).fields.filter((field) => tooLong.some((item) => item.key === field.key)).map((field) => field.label.toLowerCase());
+    throw badRequest(`Some text is too long to fit on the certificate (${labels.join(', ') || 'a text box'}). Open it and shorten the text marked in red.`);
+  }
+  const content = contentFingerprint(ctx.db, row);
 
   if (row.kind === 'completion' && row.intern_id) {
     await ctx.onboard.fileCompletion(row.intern_id, pdf, fileName, actor);
-    run(ctx.db, 'UPDATE certificates SET issued_at = :now, updated_at = :now WHERE id = :id', { now: nowIso(), id });
+    run(ctx.db, 'UPDATE certificates SET issued_at = :now, issued_content = :content, updated_at = :now WHERE id = :id', { now: nowIso(), content, id });
     logActivity(ctx.db, row.intern_id, actor, `Issued the Certificate of Completion for ${detail!.intern.fullName}`);
     return;
   }
@@ -485,7 +519,12 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
     transaction(ctx.db, () => {
       const fileId = ctx.files.insert(ctx.db, prepared, actor);
       replaced = ctx.files.get(ctx.db, row.file_id);
-      run(ctx.db, 'UPDATE certificates SET file_id = :file, issued_at = :now, updated_at = :now WHERE id = :id', { file: fileId, now: nowIso(), id });
+      run(ctx.db, 'UPDATE certificates SET file_id = :file, issued_at = :now, issued_content = :content, updated_at = :now WHERE id = :id', {
+        file: fileId,
+        now: nowIso(),
+        content,
+        id,
+      });
       if (replaced) run(ctx.db, 'DELETE FROM files WHERE id = :id', { id: replaced.id });
     });
   } catch (error) {

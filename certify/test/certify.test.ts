@@ -270,6 +270,29 @@ describe('certificates for interns kept in Onboard', () => {
     expect(uploads().length).toBe(before);
   });
 
+  it('flags a certificate edited after it was issued, and will not issue text that runs off the page', async () => {
+    const made = await hr.post('/api/certificates').send({ internId: intern.id, kind: 'best_listing', awardPeriod: 'September 2026' });
+    const id = made.body.id as number;
+    const find = async () => ((await hr.get('/api/certificates?kind=best_listing')).body as { id: number; changedSinceIssued: boolean }[]).find((item) => item.id === id)!;
+    const asIssued = { issueDate: '2026-10-01', awardPeriod: 'September 2026', overrides: {} };
+    expect((await hr.post(`/api/certificates/${id}/issue`).send(asIssued)).status).toBe(200);
+    expect((await find()).changedSinceIssued).toBe(false);
+
+    const changed = await hr.put(`/api/certificates/${id}`).send({ ...asIssued, awardPeriod: 'August 2026' });
+    expect(changed.body.changedSinceIssued).toBe(true);
+    expect((await find()).changedSinceIssued).toBe(true);
+    // Changed back to what was issued: the PDF matches again.
+    expect((await hr.put(`/api/certificates/${id}`).send(asIssued)).body.changedSinceIssued).toBe(false);
+
+    // Far too much text for the citation: refused when issued from the list, as the editor refuses it.
+    await hr.put(`/api/certificates/${id}`).send({ ...asIssued, overrides: { citation: 'For outstanding work on listings. '.repeat(25) } });
+    const result = (await hr.post('/api/certificates/batch-save').send({ ids: [id] })).body.results[0];
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('too long');
+    await hr.delete(`/api/certificates/${id}`);
+    purgeTrash(ctx, Date.now() + 31 * 60_000);
+  }, 30_000); // two PDFs are drawn
+
   it('makes a free-hand certificate for someone outside the intern list', async () => {
     expect((await hr.post('/api/certificates').send({ kind: 'custom', recipientName: 'Sample Person' })).status).toBe(400);
     const layouts = (await hr.get('/api/certificate-templates?kind=custom')).body as { key: string; default: boolean }[];

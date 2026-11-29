@@ -1,7 +1,7 @@
 import { Copy, Printer, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, reminderMessage } from '@apg/shared';
+import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, officeDay, reminderMessage } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { QrCode } from '../components/QrCode.tsx';
@@ -18,13 +18,24 @@ const DAY_CHOICES = [7, 14, 30, 60];
  * their record; links still open are kept. Then a ready-made message per intern to copy, and QR slips to print and
  * hand out. There is no "copy all": each message holds a private link and goes to that intern only.
  */
+/** Something an intern link collects is still missing: a requirement, or a detail such as the mobile number. */
+function owesSomething(intern: InternSummary): boolean {
+  return intern.requirementsComplete < intern.requirementsTotal || intern.detailsMissing > 0;
+}
+
 export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternSummary[]; scope: string; onClose: () => void }) {
   const { settings } = useSession();
   const toast = useToast();
   const base = linkBase(settings?.linkBaseUrl);
-  // Ticked at first: interns still here, not finished by HR, without a link that still opens.
+  // Ticked at first: interns still here, not finished by HR, without a link that still opens, who still owe a paper
+  // or a detail the link asks for.
   const [chosen, setChosen] = useState<Set<number>>(
-    () => new Set(interns.filter((intern) => !intern.archived && !intern.outcome && !intern.linkOpenUntil).map((intern) => intern.id)),
+    () =>
+      new Set(
+        interns
+          .filter((intern) => !intern.archived && !intern.outcome && !intern.linkOpenUntil && owesSomething(intern))
+          .map((intern) => intern.id),
+      ),
   );
   const [days, setDays] = useState(14);
   const [busy, setBusy] = useState(false);
@@ -61,7 +72,7 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
 
   const urlOf = (record: InternRecord) => `${base}/submit/${record.link!.token}`;
   const messageOf = (record: InternRecord) =>
-    reminderMessage({ profile: record.profile, requirements: record.requirements, url: urlOf(record), linkExpiresOn: record.link!.expiresAt.slice(0, 10) });
+    reminderMessage({ profile: record.profile, requirements: record.requirements, url: urlOf(record), linkExpiresOn: officeDay(record.link!.expiresAt) });
 
   function printSlips() {
     setPrinting(true);
@@ -117,7 +128,7 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
               <span className="batch-links-who">
                 <strong>{record.fullName}</strong>
                 <span>
-                  {done.made.includes(record.id) ? 'New link' : 'Link kept'} · open until {formatDateShort(record.link!.expiresAt.slice(0, 10))}
+                  {done.made.includes(record.id) ? 'New link' : 'Link kept'} · open until {formatDateShort(officeDay(record.link!.expiresAt))}
                 </span>
               </span>
               <button
@@ -142,7 +153,7 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
                     <strong className="qr-slip-name">{record.fullName}</strong>
                     <QrCode text={urlOf(record)} label={`QR code for ${record.fullName}`} size={128} />
                     <span className="qr-slip-text">Scan with your phone camera to fill in your details and upload your requirements.</span>
-                    <span className="qr-slip-until">Open until {formatDateLong(record.link!.expiresAt.slice(0, 10))} · for {record.profile.firstName} only</span>
+                    <span className="qr-slip-until">Open until {formatDateLong(officeDay(record.link!.expiresAt))} · for {record.profile.firstName} only</span>
                   </div>
                 ))}
               </section>,
@@ -188,10 +199,12 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
           const note = intern.archived
             ? 'Archived: restore the record first'
             : intern.linkOpenUntil
-              ? `Link open until ${formatDateShort(intern.linkOpenUntil.slice(0, 10))} · kept`
+              ? `Link open until ${formatDateShort(officeDay(intern.linkOpenUntil))} · kept`
               : intern.outcome
                 ? 'Internship ended'
-                : 'Gets a new link';
+                : owesSomething(intern)
+                  ? 'Gets a new link'
+                  : 'Has everything in';
           return (
             <li key={intern.id}>
               <label className={`batch-links-choice${intern.archived ? ' is-disabled' : ''}`}>

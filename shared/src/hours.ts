@@ -1,5 +1,5 @@
 import { formatDateShort, isIsoDate, todayIso } from './format.ts';
-import { DEFAULT_WORK_DAYS, type WorkDay, workDayOf } from './workdays.ts';
+import { DEFAULT_WORK_DAYS, WORK_DAYS, type WorkDay, workDayOf } from './workdays.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -30,17 +30,24 @@ function utc(iso: string): number {
   return Date.UTC(y, m - 1, d);
 }
 
-/** The intern's work days, Monday to Friday when none are given. */
+/** The intern's work days, Monday to Friday when none (or none that are real days) are given. */
 function daysOf(days: readonly WorkDay[] | undefined): readonly WorkDay[] {
-  return days && days.length ? days : DEFAULT_WORK_DAYS;
+  const valid = (days ?? []).filter((day) => WORK_DAYS.includes(day));
+  return valid.length ? [...new Set(valid)] : DEFAULT_WORK_DAYS;
 }
 
-/** Work days (Monday to Friday unless given) from `from` to `to`, both included. 0 when `to` is before `from`. */
+/**
+ * Work days (Monday to Friday unless given) from `from` to `to`, both included. 0 when `to` is before `from`. Whole
+ * weeks are counted at once, so a mistyped year cannot make it walk through centuries day by day.
+ */
 export function weekdaysBetween(from: string, to: string, workDays?: readonly WorkDay[]): number {
   if (!isIsoDate(from) || !isIsoDate(to)) return 0;
   const days = daysOf(workDays);
-  let count = 0;
-  for (let t = utc(from); t <= utc(to); t += DAY_MS) {
+  const span = Math.round((utc(to) - utc(from)) / DAY_MS) + 1;
+  if (span <= 0) return 0;
+  const weeks = Math.floor(span / 7);
+  let count = weeks * days.length;
+  for (let t = utc(from) + weeks * 7 * DAY_MS; t <= utc(to); t += DAY_MS) {
     if (days.includes(workDayOf(new Date(t).getUTCDay()))) count += 1;
   }
   return count;
@@ -73,12 +80,16 @@ export interface HoursProgress {
   endIsEstimate: boolean;
 }
 
+const MAX_DAYS_AHEAD = 2600;
+
 const addDays = (iso: string, days: number) => new Date(utc(iso) + days * DAY_MS).toISOString().slice(0, 10);
 
 /** The date on which `count` more work days will have passed, counting `from` itself if it is a work day. */
 function afterWeekdays(from: string, count: number, workDays: readonly WorkDay[]): string {
-  let date = from;
-  let left = count;
+  // Every 7 days hold the same number of work days, so whole weeks are skipped at once; at most a week is walked.
+  const weeks = Math.max(0, Math.floor((count - 1) / workDays.length));
+  let date = addDays(from, weeks * 7);
+  let left = count - weeks * workDays.length;
   for (;;) {
     if (workDays.includes(workDayOf(new Date(utc(date)).getUTCDay()))) {
       left -= 1;
@@ -114,7 +125,8 @@ export function hoursProgress(
   if (startDate && required && !done) {
     const elapsed = today > startDate ? weekdaysBetween(startDate, addDays(today, -1), days) : 0;
     pacePerWeekday = elapsed >= 3 && rendered > 0 ? Math.min(8, rendered / elapsed) : 8;
-    const daysNeeded = Math.max(1, Math.ceil(remaining / pacePerWeekday));
+    // At most about ten years ahead: a slower pace than that says the hours are out of date, not when they will finish.
+    const daysNeeded = Math.min(MAX_DAYS_AHEAD, Math.max(1, Math.ceil(remaining / pacePerWeekday)));
     projectedEnd = afterWeekdays(today < startDate ? startDate : today, daysNeeded, days);
   }
   const shownEnd = endDate ?? projectedEnd;

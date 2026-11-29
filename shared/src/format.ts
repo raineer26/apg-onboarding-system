@@ -31,6 +31,19 @@ export function addDaysIso(iso: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * The office's calendar day (Manila) of a stored timestamp. Timestamps are kept in UTC, eight hours behind, so cutting
+ * the date off one shows the day before for anything made before 8 AM.
+ */
+export function officeDay(timestamp: string): string {
+  return todayIso(new Date(timestamp));
+}
+
+/** The very end of the office day `days` from today, as a timestamp (Manila keeps +08:00 all year, with no DST). */
+export function endOfOfficeDay(days: number, now: Date = new Date()): string {
+  return new Date(`${addDaysIso(todayIso(now), days)}T23:59:59.999+08:00`).toISOString();
+}
+
 export function isIsoDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
