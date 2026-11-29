@@ -73,7 +73,7 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
   {
     title: 'How it ended',
     fields: [
-      { key: 'outcome', type: 'outcome', hint: 'Set when the internship ends. It shows instead of Finished.' },
+      { key: 'outcome', type: 'outcome', hint: 'Set when the internship ends. It then shows as the status, instead of Hours done or Ongoing.' },
       { key: 'remarks', type: 'textarea', span: 2, hint: 'Anything HR should remember, e.g. stayed on as a volunteer.' },
     ],
   },
@@ -88,7 +88,8 @@ interface Props {
 /** Add or edit an intern's profile. Archive and Delete are in the record's More menu. */
 export function ProfileDialog({ record, onClose, onSaved }: Props) {
   const toast = useToast();
-  const [values, setValues] = useState<FormValues>(() => toForm(record?.profile ?? EMPTY_PROFILE));
+  const [opened] = useState<FormValues>(() => toForm(record?.profile ?? EMPTY_PROFILE));
+  const [values, setValues] = useState<FormValues>(opened);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const formId = 'profile-form';
@@ -166,10 +167,11 @@ export function ProfileDialog({ record, onClose, onSaved }: Props) {
       description={record ? record.fullName : 'Only the name is needed now. The intern can fill in the rest through their link.'}
       size="wide"
       onClose={onClose}
+      dirty={!busy && JSON.stringify(values) !== JSON.stringify(opened)}
       footer={
         <>
 
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
             Cancel
           </button>
           <button type="submit" form={formId} className="btn btn-primary" disabled={busy}>

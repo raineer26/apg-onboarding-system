@@ -46,9 +46,9 @@ export function adminRoutes(ctx: AppContext): Router {
     handle((req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const changes: Partial<AppSettings> = {};
-      for (const key of ['companyName', 'companyAddress', 'linkBaseUrl'] as const) {
+      for (const key of ['companyName', 'companyAddress', 'linkBaseUrl', 'hrContact'] as const) {
         if (!(key in body)) continue;
-        let value = str(body[key], key === 'companyAddress' ? 240 : 120);
+        let value = str(body[key], key === 'companyAddress' ? 240 : key === 'hrContact' ? 160 : 120);
         if (key === 'linkBaseUrl' && value) {
           try {
             const url = new URL(value);

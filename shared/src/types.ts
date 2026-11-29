@@ -34,7 +34,7 @@ export interface InternProfile {
   batch: number | null;
   /** The days the intern reports. The pace and the estimated end date count only these. */
   workDays: WorkDay[];
-  /** How the internship ended, set by HR; shown instead of "Finished". Empty while it is going on. */
+  /** How the internship ended, set by HR; shown as the status from then on. Empty while it is going on. */
   outcome: InternOutcome;
   /** HR's notes about the intern (the HR sheet's "Notes/Remarks"). */
   remarks: string;
@@ -174,13 +174,14 @@ export const INTERNSHIP_STATUS_LABEL: Record<InternshipStatus, string> = {
   not_scheduled: 'No dates yet',
   upcoming: 'Upcoming',
   ongoing: 'Ongoing',
-  finished: 'Finished',
+  // Not "Finished", which read like Completed: the hours are done, and HR has yet to mark the internship Completed.
+  finished: 'Hours done',
   completed: 'Completed',
   incomplete: 'Incomplete',
   terminated: 'Terminated',
 };
 
-/** Finished by the hours and dates, or Completed by HR: due a Certificate of Completion. */
+/** Hours done (or past the end date with no hours to count), or Completed by HR: due a Certificate of Completion. */
 export function earnsCertificate(status: InternshipStatus): boolean {
   return status === 'finished' || status === 'completed';
 }
@@ -619,6 +620,8 @@ export interface AppSettings {
   linkBaseUrl: string;
   /** The first batch asked for scanned copies; earlier batches handed in physical copies only. Null: every batch. */
   scansFromBatch: number | null;
+  /** How interns reach HR (a mobile number, an email): shown when an intern link no longer works. Empty: not shown. */
+  hrContact: string;
 }
 
 const APG_NAME = 'Alpha Premier Group of Companies OPC';
@@ -630,6 +633,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   companyAddress: APG_ADDRESS,
   linkBaseUrl: '',
   scansFromBatch: null,
+  hrContact: '',
 };
 
 export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
@@ -637,6 +641,7 @@ export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
   companyAddress: 'Office address',
   linkBaseUrl: 'Link address',
   scansFromBatch: 'Scanned copies start with Batch',
+  hrContact: 'HR contact for interns',
 };
 
 /** APG Certify's settings: what certificates print besides the person's own details. */

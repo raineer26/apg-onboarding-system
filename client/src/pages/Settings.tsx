@@ -8,6 +8,7 @@ import { HelpTip } from '../components/HelpTip.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
 import { backFromSettings, formatTimestamp, LargerTextSetting, LoadFailed, Shell, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
+import { useLeaveGuard } from '../components/LeaveGuard.tsx';
 import { useSession } from '../session.tsx';
 import { AttendanceImportPanel } from './AttendanceImportPanel.tsx';
 import { SheetImportPanel } from './SheetImportPanel.tsx';
@@ -15,7 +16,7 @@ import { BackupPanel } from './BackupPanel.tsx';
 import { useToast } from '../toasts.tsx';
 
 type FieldError = { message: string; field?: string } | null;
-type TextSetting = 'companyName' | 'companyAddress' | 'linkBaseUrl';
+type TextSetting = 'companyName' | 'companyAddress' | 'linkBaseUrl' | 'hrContact';
 
 function SettingsInput({
   name,
@@ -90,9 +91,10 @@ function AccountDialog({ user, onClose, onSaved }: { user?: HrUser; onClose: () 
       title={user ? 'Reset password' : 'Add HR account'}
       description={user ? `${user.name} · ${user.email}` : 'Only add HR staff who manage intern records.'}
       onClose={onClose}
+      dirty={!busy && (password !== '' || (!user && (name.trim() !== '' || email.trim() !== '')))}
       footer={
         <>
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
             Cancel
           </button>
           <button type="submit" form="account-form" className="btn btn-primary" disabled={busy}>
@@ -159,9 +161,10 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       title="Change my password"
       onClose={onClose}
+      dirty={!busy && (current !== '' || next !== '')}
       footer={
         <>
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
             Cancel
           </button>
           <button type="submit" form="password-form" className="btn btn-primary" disabled={busy}>
@@ -247,7 +250,7 @@ export function SettingsPage() {
   const lanAddresses = settingsLoad.result.state === 'ready' ? settingsLoad.result.data.lanAddresses : [];
 
   // What is saved, to show "Save changes" only where something was changed.
-  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.linkBaseUrl, settings.scansFromBatch]);
+  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.hrContact, settings.linkBaseUrl, settings.scansFromBatch]);
   const [saved, setSaved] = useState<AppSettings | null>(null);
   useEffect(() => {
     if (settingsLoad.result.state === 'ready') setSaved(settingsLoad.result.data.settings);
@@ -255,7 +258,8 @@ export function SettingsPage() {
   const changed = (pick: (settings: AppSettings) => unknown) =>
     Boolean(isAdmin && values && saved && JSON.stringify(pick(values)) !== JSON.stringify(pick(saved)));
   const dirty = Boolean(isAdmin && values && saved && comparable(values) !== comparable(saved));
-  const detailsChanged = changed((settings) => settings.companyName);
+  const leaveGuard = useLeaveGuard(dirty);
+  const detailsChanged = changed((settings) => [settings.companyName, settings.hrContact]);
   const linkChanged = changed((settings) => settings.linkBaseUrl);
   const scansChanged = changed((settings) => settings.scansFromBatch);
   const saveBar = (show: boolean) =>
@@ -272,6 +276,7 @@ export function SettingsPage() {
   return (
     <Shell
       back={backFromSettings('/', 'Back to Interns')}
+      overlay={leaveGuard}
       title="Settings"
       toolbar={
         dirty ? (
@@ -419,6 +424,14 @@ export function SettingsPage() {
                   <span className="panel-meta">On intern links and print sheets</span>
                 </div>
                 <SettingsInput name="companyName" values={values} error={error} onChange={update} />
+                <SettingsInput
+                  name="hrContact"
+                  values={values}
+                  error={error}
+                  onChange={update}
+                  placeholder="e.g. HR office, mobile number or email"
+                  hint="Shown to an intern whose link has expired, so they know whom to ask for a new one."
+                />
                 {saveBar(detailsChanged)}
               </section>
               <section className="panel" aria-labelledby="requirement-settings">

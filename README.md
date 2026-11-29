@@ -46,7 +46,10 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     count shows a small card with up to five names and why (for example which physical copies they owe).
   - Search (press `/`) and, beside it and always shown, three dropdowns: **which interns** (Current interns, Past
     interns, All interns, or one batch, newest first, each with a count; a batch shows everyone in it, past interns
-    included, with their status), **internship status** and **requirements**. A small **More** button opens school,
+    included, with their status), **internship status** (only the statuses someone in view has, each with a count:
+    Ongoing, Upcoming, Hours done and No dates yet from the dates and hours, then Completed, Incomplete and Terminated
+    as HR marked them; "Ending within 30 days" and "Behind on hours" are the Needs attention counts and show as a chip
+    when on) and **requirements**. A small **More** button opens school,
     role and Group by. Changed filters show "Showing N of M" and **Clear all** under the row. Grouped, the whole list
     is put in group order before it is split into pages, so each heading shows the group's full count and a group
     that runs onto the next page starts it with "(continued)". The "copy missing" filters leave out interns whose
@@ -142,7 +145,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   round **‹** Back button on the left of the title; hovering it says where it goes. Settings' goes to the page HR came
   from (for example "Back to Interns" or "Back to Juan A. Dela Cruz"), with its filters.
 - **Reminders**: the submission-link dialog writes a ready-to-send message listing exactly what the intern still owes,
-  with the link, and shows a QR code the intern can scan (also saved as an image for printing).
+  with the link (**Copy message**, or **Copy link** for the link alone), and shows a QR code the intern can scan.
+  Click the code to show it big on the screen for the intern to scan there; **Save QR image** saves it as a picture.
 - **Guided tour** (both apps): the page dims, one part at a time is highlighted, and a short card says what it is for,
   with **Back**, **Next** and **Skip tour** (Escape also leaves; the arrow keys go back and forward). Onboard has a tour of
   the Interns page and of an intern's record; Certify of the Certificates page and of the editor. On a first visit a
@@ -153,6 +157,13 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   before the 12-hour sign-in ends.
 - **Two people at once**: Edit profile saves only the fields that were changed. If someone else changed one of those
   fields while the window was open, nothing is saved and the message names the field, so neither change is lost.
+- **Asks before losing anything**: removing a scanned copy, an issued document or the ID picture, clearing "Already
+  given", deleting a certificate in Certify or removing a signature picture first asks "Are you sure?" (Undo still
+  follows where there is one). A form closed with unsaved changes (Edit profile, Add intern, Suspend, a school, HR
+  accounts and passwords, Save as template) asks "Discard your changes?", and leaving Settings with unsaved changes
+  asks "Leave without saving?"; closing or reloading the browser tab gets the browser's own warning.
+- **Status words**: "Hours done" (was "Finished") means the required hours are complete and HR has yet to mark the
+  internship Completed; Completed, Incomplete and Terminated are set in Edit profile → Outcome.
 - **Quiet motion**: progress fills in when a page opens (the OJT hours ring counts up from empty, the hours bars and
   the checklist line grow in) and cards fade in one after another. Each lasts under a second, and all of it is off
   when the computer is set to reduce motion.
@@ -172,17 +183,27 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   Ticked at first are the interns who still owe a requirement or a detail the link asks for (mobile number, school,
   course, emergency contact); the others say "Has everything in". A link works to the end of its last day in the
   office (Manila time), and that is the date shown everywhere.
-  Each intern gets their own link (in their History), with a **Copy message** button per intern (no "copy all": each
-  message goes to that intern only) and **Print QR slips** (one page, three slips to a row: name, QR code, until when).
+  Each intern gets their own link (in their History). The window then shows either **Links**, with **Copy link** and
+  **Copy message** per intern (no "copy all": each link is private and goes to that intern only), or **QR codes**:
+  each intern's code with their name, to scan straight off the screen. Clicking a code shows it big, with Previous /
+  Next (or the arrow keys) to go through the batch one intern at a time. **Save image** saves one intern's code as a
+  picture, and **Save QR codes as a picture** saves all of them in one picture (names above, four to a row), to show
+  or print. Nothing needs printing first.
   The intern opens a phone-friendly page in three steps:
   1. **Your details**: name, gender (required; sets He or She on the certificate), mobile, email, home address,
      emergency contact, school and course. Every field is checked as they type and again on the server: names in
      letters only, an 11-digit Philippine mobile number (typed any common way, saved as 0917 123 4567), a real email,
      a full address, and an emergency contact who is someone else. Names are tidied (capitals, spaces). **Save and
-     continue** saves them.
+     continue** saves them. What they typed but did not save survives a reload or a wrong tap Back in the same tab
+     ("We kept what you typed…", with **Start over**), and the browser warns before the tab is closed.
+     Nothing typed is kept once the tab is closed, since some open the link on a shared computer.
   2. **Requirements**: each file is sent to HR the moment it finishes uploading, and its card turns green with
-     "Sent to HR", the file name and the time. **Take photos** snaps each page of a paper document and sends them as
-     one PDF (up to 10 pages). A paper that is not ready yet can be marked **I'll send this later**: the intern can
+     "Sent to HR", the file name and the time. While sending, the card shows a progress bar with the percentage and a
+     **Cancel** button; if nothing gets through for 45 seconds it stops and says so. A failed upload stays on the card
+     with **Try again** (the same file goes again, no picking it twice) until it works or is dismissed. A big photo
+     chosen with **Upload file** is made smaller first (as with Take photos), so it goes quickly and fits under 15 MB.
+     **Take photos** snaps each page of a paper document and sends them as one PDF (up to 10 pages, said on the card
+     before anything is sent). A paper that is not ready yet can be marked **I'll send this later**: the intern can
      still submit, HR's record shows "Intern will send it later", and sending the file later clears it. To submit,
      every requirement is either sent or marked for later.
   3. **Review and submit**: everything at a glance, a confirmation box, then **Submit to HR**. A confirmation screen
@@ -192,6 +213,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   The page is one centred column (phone first): a short greeting with the link's expiry date as a chip, a compact
   1-2-3 step bar, fields in titled groups (two per row at most on a laptop, one on a phone), requirement cards marked
   **Sent to HR**, **Will send later** or **Not sent yet**, and a sticky bar with Back and the next step.
+
+  If the page cannot load (a dropped connection), it offers **Try again**. If the link has expired or was turned off,
+  it says so and names whom to ask when HR has filled in **HR contact for interns** (Settings → Company).
 
   A link reaches only that intern's record, never shows any stored file, expires on a set date, and HR can turn it off
   at any time.

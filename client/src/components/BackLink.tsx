@@ -6,7 +6,7 @@ import { historyDepth, useRouter } from '../router.tsx';
  * came from inside the system; otherwise opens `fallback`, e.g. the intern list.
  */
 export function BackLink({ fallback, label, direct = false }: { fallback: string; label: string; direct?: boolean }) {
-  const { navigate } = useRouter();
+  const { navigate, attempt } = useRouter();
   return (
     <a
       href={fallback}
@@ -17,8 +17,11 @@ export function BackLink({ fallback, label, direct = false }: { fallback: string
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         // `direct`: go to `fallback` itself (Settings' "Back to …" names that page, wherever the history leads).
-        if (!direct && historyDepth() > 0) window.history.back();
-        else navigate(fallback);
+        // Through `attempt`, so a page with unsaved changes asks first.
+        attempt(() => {
+          if (!direct && historyDepth() > 0) window.history.back();
+          else navigate(fallback);
+        });
       }}
     >
       <ChevronLeft aria-hidden />

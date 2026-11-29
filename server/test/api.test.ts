@@ -662,6 +662,11 @@ describe('intern records and the checklist', () => {
       await agent.delete(`/api/interns/${intern.id}/link`);
       expect((await request(app).get(`/api/submit/${token}`)).status).toBe(410);
       expect((await request(app).get('/api/submit/not-a-real-token-at-all')).status).toBe(410);
+      // Says whom to ask once HR has filled in their contact (Settings, Company); without it, just "Ask APG HR".
+      expect((await request(app).get(`/api/submit/${token}`)).body.error).toBe('This link has expired or was turned off. Ask APG HR for a new link.');
+      expect((await agent.put('/api/settings').send({ hrContact: 'HR office, local 104' })).body.settings.hrContact).toBe('HR office, local 104');
+      expect((await request(app).get(`/api/submit/${token}`)).body.error).toBe('This link has expired or was turned off. Ask APG HR for a new link: HR office, local 104.');
+      await agent.put('/api/settings').send({ hrContact: '' });
     });
   });
 

@@ -56,7 +56,9 @@ people) and a "Cleaners" tab (a weekly cleaning roster). Its columns grew over t
   ("002/19/2026", "Sept. 14 2027") counts as the paper being in, with no day. The Excel export leaves the unknown
   blank and adds the certificate and remarks columns.
 - **Intern links for a whole batch** (2026-11-27): Interns list → Intern links makes each chosen intern's own private
-  link at once (links still open are kept), with a message per intern to copy and printable QR slips.
+  link at once (links still open are kept). Then Links (Copy link, Copy message per intern) or QR codes (scan off the
+  screen, a big view one intern at a time, Save image per intern, or all of them in one picture). The printable QR
+  slips were replaced by the picture on 2026-11-29.
   `POST /api/links/batch` (`{ internIds, days }`); the list's summaries carry `linkOpenUntil`. No general sign-up link
   (a shared link would let anyone reach another intern's record by typing their APG ID).
 - **Suspensions** (2026-11-27, rare: after two or three lates): More → Suspend on the record (weekdays, first day, last

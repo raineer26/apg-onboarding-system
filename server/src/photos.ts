@@ -1,11 +1,11 @@
 import multer from 'multer';
 import { PDFDocument } from 'pdf-lib';
-import { MAX_UPLOAD_BYTES } from '@apg/shared';
+import { MAX_PHOTO_PAGES, MAX_UPLOAD_BYTES } from '@apg/shared';
 import { badRequest } from './http.ts';
 import { detectMimeType } from './storage.ts';
 
-/** Up to this many photos (pages) in one go. */
-export const MAX_PHOTO_PAGES = 10;
+/** Up to this many photos (pages) in one go (shared, so the intern page can say so before anything is sent). */
+export { MAX_PHOTO_PAGES };
 
 /** Photos for one document, held in memory until they are turned into a PDF. */
 export const photoUpload = multer({

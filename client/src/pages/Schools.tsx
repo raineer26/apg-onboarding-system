@@ -35,9 +35,10 @@ export function SchoolDialog({
   const toast = useToast();
   const { user } = useSession();
   const editing = school && school.id !== null ? (school as SchoolContact & { id: number; name: string }) : null;
-  const [values, setValues] = useState<SchoolValues>(() =>
+  const [opened] = useState<SchoolValues>(() =>
     school ? { name: school.name, coordinator: school.coordinator, email: school.email, phone: school.phone, address: school.address, notes: school.notes } : { ...EMPTY, name: defaultName },
   );
+  const [values, setValues] = useState<SchoolValues>(opened);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -79,6 +80,7 @@ export function SchoolDialog({
         description={editing ? editing.name : 'Interns are linked to a school by the school name on their profile.'}
         size="wide"
         onClose={onClose}
+        dirty={!busy && JSON.stringify(values) !== JSON.stringify(opened)}
         footer={
           <>
             {editing && user.role === 'admin' ? (
@@ -88,7 +90,7 @@ export function SchoolDialog({
                 </button>
               </span>
             ) : null}
-            <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+            <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
               Cancel
             </button>
             <button type="submit" form={formId} className="btn btn-primary" disabled={busy}>

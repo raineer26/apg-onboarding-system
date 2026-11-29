@@ -214,6 +214,8 @@ interface ShellProps {
   description?: ReactNode;
   toolbar?: ReactNode;
   toolbarNote?: ReactNode;
+  /** Something drawn over the page, such as "Leave without saving?" (see useLeaveGuard). */
+  overlay?: ReactNode;
   children: ReactNode;
 }
 
@@ -307,14 +309,20 @@ export function AppFrame({ app, children }: { app: AppInfo; children: ReactNode 
  * menu shows where you are); inner pages use it to say what they belong to. The description is for live facts such
  * as counts, not instructions.
  */
-export function Shell({ kicker, back, title, titleExtra, description, toolbar, toolbarNote, children }: ShellProps) {
+export function Shell({ kicker, back, title, titleExtra, description, toolbar, toolbarNote, overlay, children }: ShellProps) {
   const slots = useContext(FrameContext);
   const appTitle = useContext(AppInfoContext)?.title ?? 'APG';
   useEffect(() => {
     const text = typeof title === 'string' ? title : '';
     document.title = text ? `${text} · ${appTitle}` : appTitle;
   }, [title, appTitle]);
-  if (!slots) return <div className="page-content">{children}</div>;
+  if (!slots)
+    return (
+      <div className="page-content">
+        {overlay}
+        {children}
+      </div>
+    );
   const heading = (
     <>
       {kicker ? <p className="kicker">{kicker}</p> : null}
@@ -352,6 +360,7 @@ export function Shell({ kicker, back, title, titleExtra, description, toolbar, t
   return (
     <>
       {slots.title ? createPortal(head, slots.title) : null}
+      {overlay}
       <div className="page-content">{children}</div>
     </>
   );

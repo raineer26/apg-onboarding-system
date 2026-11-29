@@ -167,6 +167,14 @@ body:has(.submit-actions) .toast-region { bottom: calc(92px + env(safe-area-inse
 .submit-pill::before { content: ''; flex: none; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; }
 .submit-pill.is-sent { color: var(--success); background: rgba(152, 210, 168, .1); border-color: rgba(152, 210, 168, .35); }
 .submit-pill.is-later { color: var(--amber); background: rgba(233, 176, 76, .1); border-color: rgba(233, 176, 76, .35); }
+/* Upload progress and a failed upload, on a requirement card. */
+.submit-progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; margin-top: 12px; }
+.submit-progress-bar { grid-column: 1 / -1; height: 8px; overflow: hidden; background: rgba(255, 255, 255, .08); border-radius: 999px; }
+.submit-progress-bar span { display: block; height: 100%; background: var(--gold-bright, #d8b56a); border-radius: inherit; transition: width 200ms ease-out; }
+.submit-progress-text { color: var(--muted); font-size: .8125rem; }
+.submit-failed { flex-wrap: wrap; margin-top: 12px; }
+.submit-failed-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .submit-progress-bar span { transition: none; } }
 .submit-pill.is-busy { color: var(--gold-bright); background: rgba(198, 162, 84, .1); border-color: rgba(198, 162, 84, .4); }
 .submit-pill:is(.is-sent, .is-later, .is-busy)::before { background: currentColor; }
 .submit-pill.is-busy::before { animation: pulse 1s ease-in-out infinite; }

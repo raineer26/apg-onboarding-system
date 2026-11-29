@@ -250,9 +250,10 @@ function SaveTemplateDialog({ certificateId, suggestion, onClose, onSaved }: { c
       title="Save as template"
       description="Keeps this certificate's design, wording and signatories. The name, employee ID and members are left out, so it is ready for the next person or group."
       onClose={onClose}
+      dirty={!busy && name !== suggestion}
       footer={
         <>
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
             Cancel
           </button>
           {taken ? (

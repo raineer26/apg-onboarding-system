@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
 import { QrCode, downloadQrPng } from '../components/QrCode.tsx';
+import { QrBigView } from '../components/QrBigView.tsx';
 import { LoadFailed, formatTimestamp, useLoad } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -122,6 +123,7 @@ export function LinkDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [showBig, setShowBig] = useState(false);
   const link = record.link;
   const active = Boolean(link && !link.revoked && !link.expired);
   const base = linkBase(settings?.linkBaseUrl);
@@ -248,8 +250,11 @@ export function LinkDialog({
               </div>
             </div>
             <figure className="link-qr">
-              <QrCode text={url} label={`QR code for ${record.profile.firstName}'s intern link`} />
-              <figcaption>Scan with a phone camera to open the link.</figcaption>
+              {/* Click to show it big, for the intern to scan straight off the screen. */}
+              <button type="button" className="batch-qr-show" onClick={() => setShowBig(true)} aria-label={`Show ${record.profile.firstName}'s QR code big`}>
+                <QrCode text={url} label={`QR code for ${record.profile.firstName}'s intern link`} />
+              </button>
+              <figcaption>Scan with a phone camera to open the link. Click it to show it big.</figcaption>
               <button
                 type="button"
                 className="btn btn-text btn-small"
@@ -260,6 +265,14 @@ export function LinkDialog({
               </button>
             </figure>
           </div>
+          {showBig ? (
+            <QrBigView
+              cards={[{ text: url, title: record.fullName, note: `Open until ${formatDateLong(officeDay(link.expiresAt))} · for ${record.profile.firstName} only` }]}
+              index={0}
+              onIndex={() => {}}
+              onClose={() => setShowBig(false)}
+            />
+          ) : null}
           {isLocalOnly(base) ? (
             <div className="notice is-warning" style={{ marginTop: 12 }}>
               <TriangleAlert />

@@ -40,7 +40,7 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
     'danger',
     current
       .filter((intern) => earnsCertificate(intern.internshipStatus) && !issued.has(intern.id))
-      .map((intern) => ({ id: intern.id, name: intern.fullName, note: intern.endDate ? `Finished ${formatDateShort(intern.endDate)}` : 'Finished' })),
+      .map((intern) => ({ id: intern.id, name: intern.fullName, note: intern.internshipStatus === 'completed' ? 'Marked Completed' : 'Hours done' })),
   );
   push(
     'physical',

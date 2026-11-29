@@ -54,7 +54,11 @@ export function submitRoutes(ctx: AppContext): Router {
 
   function internFromLink(req: Request): { internId: number; expiresAt: string } {
     const found = internForToken(db, String(req.params.token ?? ''));
-    if (!found) throw new HttpError(410, 'This link has expired or was turned off. Ask APG HR for a new link.');
+    if (!found) {
+      // Where to ask, when HR has filled it in (Settings, Company): the intern cannot reach anything else from here.
+      const contact = getSettings(db).hrContact.trim();
+      throw new HttpError(410, `This link has expired or was turned off. Ask APG HR for a new link${contact ? `: ${contact}` : ''}.`);
+    }
     return found;
   }
 

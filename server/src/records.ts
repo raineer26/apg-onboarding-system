@@ -577,7 +577,7 @@ export function internForToken(db: Db, token: string): { internId: number; expir
 export function getSettings(db: Db): AppSettings {
   const settings: AppSettings = { ...DEFAULT_SETTINGS };
   for (const row of all<{ key: string; value: string }>(db, 'SELECT key, value FROM settings')) {
-    if (row.key === 'companyName' || row.key === 'companyAddress' || row.key === 'linkBaseUrl') settings[row.key] = row.value;
+    if (row.key === 'companyName' || row.key === 'companyAddress' || row.key === 'linkBaseUrl' || row.key === 'hrContact') settings[row.key] = row.value;
     else if (row.key === 'scansFromBatch') settings.scansFromBatch = /^\d{1,4}$/.test(row.value) && Number(row.value) > 0 ? Number(row.value) : null;
   }
   return settings;

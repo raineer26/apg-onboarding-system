@@ -1,4 +1,4 @@
-/* Intern links for a whole batch: who gets one, then each intern's message to copy, and QR slips to print. */
+/* Intern links for a whole batch: who gets one, then each intern's link, message or QR code. */
 
 .batch-links-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
 .batch-links-pick { display: flex; gap: 2px; }
@@ -15,14 +15,11 @@
 .batch-links-who span { color: var(--quiet); }
 .batch-links-days { max-width: 220px; margin-top: 14px; }
 
-/* The QR slips exist only while printing: one page of cut-out slips, three to a row. */
-.qr-slips { display: none; }
-@media print {
-  body > *:not(.qr-slips) { display: none !important; }
-  html, body { background: #fff !important; }
-  .qr-slips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; color: #000; font-family: 'Poppins', sans-serif; }
-  .qr-slip { display: grid; justify-items: center; gap: 6px; padding: 14px 10px 12px; text-align: center; border: 1px dashed #999; break-inside: avoid; }
-  .qr-slip-name { font-size: 11pt; font-weight: 600; }
-  .qr-slip-text { font-size: 8pt; line-height: 1.35; }
-  .qr-slip-until { color: #444; font-size: 7.5pt; }
-}
+/* After making them: Links (copy each) or QR codes (scan off the screen, or save as pictures). */
+.batch-links-view { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; }
+.batch-links-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.batch-qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; max-height: min(52vh, 470px); margin: 0; padding: 0 2px 0 0; overflow-y: auto; list-style: none; }
+.batch-qr-card { display: grid; justify-items: center; gap: 6px; padding: 12px 10px 8px; text-align: center; background: rgba(0, 0, 0, .18); border: 1px solid rgba(198, 162, 84, .12); border-radius: var(--radius-md); }
+.batch-qr-card > strong { max-width: 100%; overflow: hidden; font-size: var(--fs-12); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.batch-qr-until { color: var(--quiet); font-size: var(--fs-12); }
+

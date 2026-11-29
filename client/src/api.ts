@@ -54,6 +54,67 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return data as T;
 }
 
+/**
+ * Sends a form with files and reports how much has gone (fetch cannot). It stops with a clear message when nothing gets
+ * through for `stallMs` (a phone that lost its signal would otherwise look stuck), and `signal` cancels it.
+ */
+export function uploadWithProgress<T>(
+  path: string,
+  form: FormData,
+  options: { method?: 'PUT' | 'POST'; onProgress?: (fraction: number) => void; signal?: AbortSignal; stallMs?: number } = {},
+): Promise<T> {
+  const stallMs = options.stallMs ?? 45_000;
+  return new Promise<T>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(options.method ?? 'PUT', `/api${path}`);
+    request.setRequestHeader('Accept', 'application/json');
+    let timer: number | undefined;
+    let stalled = false;
+    const watch = (ms: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        stalled = true;
+        request.abort();
+      }, ms);
+    };
+    request.upload.onprogress = (event) => {
+      watch(stallMs);
+      if (event.lengthComputable && event.total) options.onProgress?.(event.loaded / event.total);
+    };
+    // Everything is sent; the server may still be turning photos into a PDF, so give it longer.
+    request.upload.onload = () => {
+      options.onProgress?.(1);
+      watch(stallMs * 2);
+    };
+    request.onload = () => {
+      window.clearTimeout(timer);
+      let data: { error?: string; field?: string; fields?: Record<string, string> } | null = null;
+      try {
+        data = JSON.parse(request.responseText);
+      } catch {
+        data = null;
+      }
+      if (request.status >= 200 && request.status < 300) resolve(data as T);
+      else reject(new ApiError(request.status, data?.error ?? `The server answered with an error (${request.status}).`, data?.field, data?.fields));
+    };
+    request.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new ApiError(0, "Couldn't reach the server. Check the connection and try again."));
+    };
+    request.onabort = () => {
+      window.clearTimeout(timer);
+      reject(
+        stalled
+          ? new ApiError(0, `The upload stopped: nothing got through for ${Math.round(stallMs / 1000)} seconds. Check the connection, then try again.`)
+          : new DOMException('The upload was cancelled.', 'AbortError'),
+      );
+    };
+    options.signal?.addEventListener('abort', () => request.abort());
+    watch(stallMs);
+    request.send(form);
+  });
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return 'Something went wrong. Try again.';

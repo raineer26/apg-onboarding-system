@@ -4,6 +4,7 @@ import {
   ACCEPT_ATTRIBUTE,
   ACCEPT_DESCRIPTION,
   type InternEditableField,
+  MAX_PHOTO_PAGES,
   MAX_UPLOAD_BYTES,
   PROFILE_FIELD_LABELS,
   REQUIREMENTS,
@@ -16,8 +17,9 @@ import {
   normalizeMobile,
   tidyName,
 } from '@apg/shared';
-import { ApiError, api, errorMessage } from '../api.ts';
+import { ApiError, api, errorMessage, uploadWithProgress } from '../api.ts';
 import { Brand, formatTimestamp } from '../components/ui.tsx';
+import { useUnsavedWarning } from '../components/Dialog.tsx';
 import { useToast } from '../toasts.tsx';
 import './submit.css';
 
@@ -98,7 +100,23 @@ function DetailsStep({
   onSaved: (view: SubmissionView) => void;
 }) {
   const toast = useToast();
-  const [values, setValues] = useState<Values>(() => ({ ...view.profile }) as Values);
+  // What they typed but did not save yet is kept for this browser tab (not on the phone for good, since some open the
+  // link on a shared computer), so a reload or a wrong tap back does not lose it.
+  const draftKey = `apg-details-draft:${token.slice(0, 16)}`;
+  const [opened] = useState<{ values: Values; restored: boolean }>(() => {
+    const fromServer = { ...view.profile } as Values;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as Partial<Values> | null;
+      if (saved && FIELD_ORDER.some((field) => typeof saved[field] === 'string' && saved[field] !== (fromServer[field] ?? ''))) {
+        return { values: { ...fromServer, ...saved }, restored: true };
+      }
+    } catch {
+      // Storage can be blocked; the form still works, it just cannot keep a draft.
+    }
+    return { values: fromServer, restored: false };
+  });
+  const [values, setValues] = useState<Values>(opened.values);
+  const [restored, setRestored] = useState(opened.restored);
   const [touched, setTouched] = useState<Set<InternEditableField>>(() => new Set());
   const [showAll, setShowAll] = useState(false);
   const [serverErrors, setServerErrors] = useState<Errors>({});
@@ -108,6 +126,15 @@ function DetailsStep({
   const visibleError = (field: InternEditableField) => (showAll || touched.has(field) ? errors[field] : undefined);
   const dirty = FIELD_ORDER.some((field) => (values[field] ?? '') !== (view.profile[field] ?? ''));
   const errorCount = Object.keys(errors).length;
+  useUnsavedWarning(dirty && !saving);
+  useEffect(() => {
+    try {
+      if (dirty) sessionStorage.setItem(draftKey, JSON.stringify(values));
+      else sessionStorage.removeItem(draftKey);
+    } catch {
+      // See above.
+    }
+  }, [dirty, values, draftKey]);
 
   const set = (field: InternEditableField, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -139,6 +166,12 @@ function DetailsStep({
     setSaving(true);
     try {
       const data = await api<SubmissionView>(`/submit/${token}/profile`, { method: 'PATCH', body: values, quiet401: true });
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        // See above.
+      }
+      setRestored(false);
       toast('Your details are saved.');
       onSaved(data);
     } catch (err) {
@@ -181,6 +214,24 @@ function DetailsStep({
   return (
     <form onSubmit={save} noValidate className="submit-step">
       <p className="submit-step-note">All fields are needed unless marked optional. Nothing is sent until you press Save.</p>
+      {restored && dirty ? (
+        <div className="notice is-warning" role="status">
+          <Info />
+          <span>
+            We kept what you typed before the page reloaded. It is not sent yet: check it, then press Save.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setValues({ ...view.profile } as Values);
+                setRestored(false);
+              }}
+            >
+              Start over
+            </button>
+          </span>
+        </div>
+      ) : null}
       {GROUPS.map((group, index) => (
         <fieldset key={group.title} className="submit-group">
           <legend>{group.title}</legend>
@@ -282,14 +333,27 @@ function RequirementUpload({
   const [variant, setVariant] = useState(item.variant ?? def.variants?.[0]?.value ?? '');
   const [busy, setBusy] = useState(false);
   const [justSent, setJustSent] = useState(false);
+  // How much of the upload has gone (0 to 1) while sending; a failed upload stays shown, with Try again.
+  const [progress, setProgress] = useState<number | null>(null);
+  const [failed, setFailed] = useState<{ message: string; retry: () => void } | null>(null);
+  const cancelRef = useRef<AbortController | null>(null);
   // Photos of a paper document, one per page, sent together as one PDF.
   const [pages, setPages] = useState<{ blob: Blob; url: string }[]>([]);
 
   async function addPhotos(files: File[]) {
-    for (const file of files) {
+    const room = MAX_PHOTO_PAGES - pages.length;
+    if (files.length > room) {
+      toast(
+        room > 0
+          ? `One PDF holds up to ${MAX_PHOTO_PAGES} pages, so only the first ${room} ${room === 1 ? 'photo was' : 'photos were'} added.`
+          : `One PDF holds up to ${MAX_PHOTO_PAGES} pages. Send these first, or remove a page.`,
+        'error',
+      );
+    }
+    for (const file of files.slice(0, Math.max(0, room))) {
       try {
         const blob = await shrinkPhoto(file);
-        setPages((current) => [...current, { blob, url: URL.createObjectURL(blob) }]);
+        setPages((current) => (current.length >= MAX_PHOTO_PAGES ? current : [...current, { blob, url: URL.createObjectURL(blob) }]));
       } catch {
         toast(`${file.name} could not be read as a photo.`, 'error');
       }
@@ -305,22 +369,47 @@ function RequirementUpload({
 
   async function send(form: FormData, path: 'file' | 'photos', done: string) {
     setBusy(true);
-    if (def.variants && variant) form.append('variant', variant);
+    setFailed(null);
+    setProgress(0);
+    if (def.variants && variant) form.set('variant', variant);
+    const controller = new AbortController();
+    cancelRef.current = controller;
     try {
-      onView(await api<SubmissionView>(`/submit/${token}/requirements/${def.key}/${path}`, { method: 'PUT', form, quiet401: true }));
+      onView(
+        await uploadWithProgress<SubmissionView>(`/submit/${token}/requirements/${def.key}/${path}`, form, {
+          onProgress: setProgress,
+          signal: controller.signal,
+        }),
+      );
       toast(done);
       setJustSent(true);
       if (path === 'photos') clearPages();
     } catch (error) {
-      toast(errorMessage(error), 'error');
+      if ((error as Error).name === 'AbortError') toast('Upload cancelled. Nothing was sent.');
+      // Stays on the card until it works or they pick something else; the same file goes again with Try again.
+      else setFailed({ message: errorMessage(error), retry: () => void send(form, path, done) });
     } finally {
+      cancelRef.current = null;
+      setProgress(null);
       setBusy(false);
     }
   }
 
-  function upload(file: File) {
+  async function upload(chosen: File) {
+    setFailed(null);
+    // A big photo chosen with "Upload file" is made smaller first, as "Take photos" does: quicker on a phone, and
+    // under the 15 MB limit. PDFs, Word files and small pictures go as they are.
+    let file = chosen;
+    if (/^image\//.test(chosen.type) && chosen.size > 1_500_000) {
+      try {
+        const blob = await shrinkPhoto(chosen);
+        if (blob.size < chosen.size) file = new File([blob], `${chosen.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' });
+      } catch {
+        // Not a picture this browser can open (HEIC on some phones): send it as it is, and the server says if it can't take it.
+      }
+    }
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast(`${file.name} is larger than 15 MB. Scan it at a lower resolution and try again.`, 'error');
+      setFailed({ message: `${chosen.name} is larger than 15 MB. Scan it at a lower resolution, or use Take photos instead.`, retry: () => inputRef.current?.click() });
       return;
     }
     const form = new FormData();
@@ -348,7 +437,7 @@ function RequirementUpload({
         </span>
         <h3>{def.label}</h3>
         {busy ? (
-          <span className="submit-pill is-busy">Saving…</span>
+          <span className="submit-pill is-busy">{progress !== null && progress < 1 ? `Sending ${Math.round(progress * 100)}%` : 'Saving…'}</span>
         ) : sent ? (
           <span className="submit-pill is-sent">Sent to HR</span>
         ) : item.later ? (
@@ -368,9 +457,45 @@ function RequirementUpload({
           </p>
         ) : (
           <p className="submit-hint">
-            {def.hint} {ACCEPT_DESCRIPTION[def.accepts]}, up to 15 MB.
+            {def.hint} {ACCEPT_DESCRIPTION[def.accepts]}, up to 15 MB. Or take photos of the paper, up to {MAX_PHOTO_PAGES} pages.
           </p>
         )}
+        {busy && progress !== null ? (
+          <div className="submit-progress">
+            <div
+              className="submit-progress-bar"
+              role="progressbar"
+              aria-label={`Sending the ${def.label}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress * 100)}
+            >
+              <span style={{ width: `${Math.max(4, Math.round(progress * 100))}%` }} />
+            </div>
+            <span className="submit-progress-text">
+              {progress < 1 ? `Sending… ${Math.round(progress * 100)}%` : 'Sent. HR is saving it…'}
+            </span>
+            {progress < 1 ? (
+              <button type="button" className="btn btn-text btn-small" onClick={() => cancelRef.current?.abort()}>
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {failed && !busy ? (
+          <div className="notice is-error submit-failed" role="alert">
+            <CircleAlert />
+            <span>{failed.message}</span>
+            <span className="submit-failed-actions">
+              <button type="button" className="btn btn-outline btn-small" onClick={failed.retry}>
+                Try again
+              </button>
+              <button type="button" className="btn btn-text btn-small" onClick={() => setFailed(null)}>
+                Dismiss
+              </button>
+            </span>
+          </div>
+        ) : null}
         <div className="submit-req-actions">
           {def.variants ? (
             <label className="submit-req-variant">
@@ -388,7 +513,7 @@ function RequirementUpload({
             <Upload aria-hidden />
             {sent ? 'Replace file' : 'Upload file'}
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={() => cameraRef.current?.click()} disabled={busy || pages.length >= MAX_PHOTO_PAGES}>
             <Camera aria-hidden />
             {pages.length ? 'Add a page' : 'Take photos'}
           </button>
@@ -413,7 +538,7 @@ function RequirementUpload({
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (file) upload(file);
+              if (file) void upload(file);
             }}
           />
         </div>
@@ -426,7 +551,7 @@ function RequirementUpload({
         {pages.length ? (
           <div className="submit-photos">
             <p className="submit-hint">
-              {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready. Take a photo of each page, then send them together.
+              {pages.length} of up to {MAX_PHOTO_PAGES} pages ready. Take a photo of each page, then send them together.
             </p>
             <ol className="submit-photo-thumbs">
               {pages.map((page, index) => (
@@ -682,6 +807,7 @@ export function SubmitPage({ token }: { token: string }) {
   const [view, setView] = useState<SubmissionView | null>(null);
   const [failure, setFailure] = useState<{ status: number; message: string } | null>(null);
   const [step, setStep] = useState<Step>('details');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     document.title = 'Intern onboarding · Alpha Premier';
@@ -693,7 +819,7 @@ export function SubmitPage({ token }: { token: string }) {
         setStep(data.submittedAt && !data.changedSinceSubmit ? 'done' : detailsOk ? 'requirements' : 'details');
       })
       .catch((err) => setFailure({ status: err instanceof ApiError ? err.status : 0, message: errorMessage(err) }));
-  }, [token]);
+  }, [token, attempt]);
 
   const go = (next: Step) => {
     setStep(next);
@@ -716,6 +842,19 @@ export function SubmitPage({ token }: { token: string }) {
           </span>
           <h1>{failure.status === 410 ? 'This link no longer works' : "Couldn't open this page"}</h1>
           <p>{failure.message}</p>
+          {failure.status !== 410 ? (
+            // A dropped connection or a busy server: trying again usually works, without finding the link again.
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setFailure(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
+          ) : null}
         </div>
       </div>
     );

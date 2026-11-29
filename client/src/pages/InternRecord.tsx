@@ -54,7 +54,7 @@ import {
 import logo from '../assets/logo-phoenix.png';
 import { api, errorMessage } from '../api.ts';
 import { ApgIdCard } from '../components/ApgIdCard.tsx';
-import { ConfirmDialog } from '../components/Dialog.tsx';
+import { ConfirmDialog, useConfirm } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { MoreMenu } from '../components/MoreMenu.tsx';
 import { HelpTip } from '../components/HelpTip.tsx';
@@ -175,9 +175,16 @@ interface RowProps {
 function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmElement, confirm] = useConfirm();
   const base = `/interns/${record.id}/requirements/${def.key}`;
 
   async function remove() {
+    const yes = await confirm({
+      title: `Remove the scanned copy of the ${def.label}?`,
+      message: <p style={{ color: 'var(--muted)' }}>It goes to the trash. Undo in the message that follows puts it back for 30 minutes; after that it is deleted for good.</p>,
+      confirmLabel: 'Remove scanned copy',
+    });
+    if (!yes) return;
     setBusy('remove');
     try {
       const result = await api<WithUndo<InternRecord>>(`${base}/file`, { method: 'DELETE' });
@@ -253,6 +260,7 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
   }
   return (
     <article className={`req-card is-${state.status}${picker.dragging ? ' is-dragging' : ''}`} aria-labelledby={titleId} {...picker.dropProps}>
+      {confirmElement}
       <div className="req-card-head">
         <span className="req-card-icon" aria-hidden>
           {REQUIREMENT_ICONS[def.key] ?? <FileText />}
@@ -488,6 +496,7 @@ function DocumentRow({
   const toast = useToast();
   const meta = ISSUED_DOCUMENTS.find((item) => item.key === doc.key)!;
   const [busy, setBusy] = useState(false);
+  const [confirmElement, confirm] = useConfirm();
   const base = `/interns/${record.id}/documents/${doc.key}/file`;
   const isCoc = doc.key === 'coc';
 
@@ -508,6 +517,14 @@ function DocumentRow({
   const picker = useFilePicker('scan', (file) => void upload(file));
 
   async function outside(issuedOn: string | null, clear = false) {
+    if (clear) {
+      const yes = await confirm({
+        title: 'Clear "Already given"?',
+        message: <p style={{ color: 'var(--muted)' }}>The record will no longer say the Certificate of Completion was given before the system. Choose this only if it was not given after all.</p>,
+        confirmLabel: 'Clear it',
+      });
+      if (!yes) return;
+    }
     setBusy(true);
     try {
       onRecord(
@@ -523,6 +540,12 @@ function DocumentRow({
   const given = isCoc && doc.source === 'outside';
 
   async function remove() {
+    const yes = await confirm({
+      title: `Remove the ${meta.label}?`,
+      message: <p style={{ color: 'var(--muted)' }}>It goes to the trash. Undo in the message that follows puts it back for 30 minutes; after that it is deleted for good.</p>,
+      confirmLabel: `Remove ${meta.label}`,
+    });
+    if (!yes) return;
     setBusy(true);
     try {
       const result = await api<WithUndo<InternRecord>>(base, { method: 'DELETE' });
@@ -537,6 +560,7 @@ function DocumentRow({
 
   return (
     <div className={`doc-row${picker.dragging ? ' is-dragging' : ''}`} {...picker.dropProps}>
+      {confirmElement}
       <div className="doc-main">
         <div className="doc-title">
           {isCoc ? <FileBadge aria-hidden /> : <Briefcase aria-hidden />}
@@ -891,6 +915,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
   const [editingHours, setEditingHours] = useState(false);
   const [tab, setTab] = useQueryState(TAB_DEFAULTS);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmElement, confirm] = useConfirm();
   const { user } = useSession();
   const toast = useToast();
   const idPictureRef = useRef<HTMLInputElement>(null);
@@ -909,6 +934,12 @@ export function InternRecordPage({ internId }: { internId: number }) {
   }
 
   async function removeIdPicture(internId: number) {
+    const yes = await confirm({
+      title: 'Remove the ID picture?',
+      message: <p style={{ color: 'var(--muted)' }}>The picture of the printed ID is deleted, and the drawn ID shows instead. You can upload a picture again at any time.</p>,
+      confirmLabel: 'Remove picture',
+    });
+    if (!yes) return;
     try {
       setData(await api<InternRecord>(`/interns/${internId}/id-card`, { method: 'DELETE' }));
       toast('ID picture removed. The drawn ID shows instead.');
@@ -954,6 +985,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
   return (
     <Shell
       back={{ fallback: '/', label: 'Back to Interns' }}
+      overlay={confirmElement}
       kicker={record.archived ? 'Intern record · archived' : 'Intern record'}
       title={record.fullName}
       description={schoolLine(record)}

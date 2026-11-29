@@ -54,18 +54,14 @@ type Filters = typeof DEFAULTS;
 /** How the list is shown, as opposed to which interns are in it. */
 const LAYOUT_KEYS = new Set<keyof Filters>(['group', 'sort', 'dir', 'view']);
 
-const INTERNSHIP_OPTIONS: { value: string; label: string }[] = [
-  { value: 'any', label: 'Any status' },
-  { value: 'ongoing', label: 'Ongoing' },
-  { value: 'ending', label: 'Ending within 30 days' },
-  { value: 'behind', label: 'Behind on hours' },
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: 'finished', label: 'Finished' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'incomplete', label: 'Incomplete' },
-  { value: 'terminated', label: 'Terminated' },
-  { value: 'not_scheduled', label: 'No dates yet' },
-];
+/**
+ * The Internship status dropdown, in this order: first the statuses worked out from the dates and hours, then how HR
+ * marked the internship as ended. Only the ones someone in view has are offered, each with its count.
+ */
+const STATUS_FILTERS: InternshipStatus[] = ['ongoing', 'upcoming', 'finished', 'not_scheduled', 'completed', 'incomplete', 'terminated'];
+
+/** Two slices of Ongoing that the Needs attention counts open. They show as a chip when on, not in the dropdown. */
+const ATTENTION_SLICES: Record<string, string> = { ending: 'Ending within 30 days', behind: 'Behind on hours' };
 
 const REQUIREMENT_OPTIONS: { value: string; label: string }[] = [
   { value: 'any', label: 'Any requirements' },
@@ -369,6 +365,20 @@ export function InternList() {
   if (filters.dept) chips.push({ key: 'dept', label: filters.dept });
   const filtered = (['q', 'show', 'internship', 'req', 'batch', 'school', 'dept'] as const).some((key) => filters[key] !== DEFAULTS[key]);
   const moreCount = chips.length;
+  // A Needs attention slice (ending soon, behind) is not in the dropdown, so it shows as a chip that clears it.
+  if (ATTENTION_SLICES[filters.internship]) chips.unshift({ key: 'internship', label: ATTENTION_SLICES[filters.internship] });
+  const statusOptions = useMemo(() => {
+    const counts = new Map<InternshipStatus, number>();
+    for (const intern of interns) {
+      if (matches(intern, { ...filters, internship: 'any' }, today)) counts.set(intern.internshipStatus, (counts.get(intern.internshipStatus) ?? 0) + 1);
+    }
+    const options = [{ value: 'any', label: 'Any status' }];
+    for (const status of STATUS_FILTERS) {
+      const count = counts.get(status) ?? 0;
+      if (count || filters.internship === status) options.push({ value: status, label: `${INTERNSHIP_STATUS_LABEL[status]} (${count})` });
+    }
+    return options;
+  }, [interns, filters, today]);
   const columns = filters.view === 'checklist' ? 2 + REQUIREMENTS.length : 5;
 
   const quick = (changes: Partial<Filters>) => update({ ...DEFAULTS, view: filters.view, group: filters.group, ...changes });
@@ -462,7 +472,13 @@ export function InternList() {
               ) : null}
             </select>
           </label>
-          <FilterSelect inline label="Internship status" value={filters.internship} onChange={(value) => update({ internship: value })} options={INTERNSHIP_OPTIONS} />
+          <FilterSelect
+            inline
+            label="Internship status"
+            value={ATTENTION_SLICES[filters.internship] ? 'any' : filters.internship}
+            onChange={(value) => update({ internship: value })}
+            options={statusOptions}
+          />
           <FilterSelect inline label="Requirements" value={filters.req} onChange={(value) => update({ req: value })} options={REQUIREMENT_OPTIONS} />
           <button
             type="button"

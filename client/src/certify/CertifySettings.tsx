@@ -8,6 +8,8 @@ import { BackupPanel } from '../pages/BackupPanel.tsx';
 import { backFromSettings, LargerTextSetting, LoadFailed, Shell, useLoad } from '../components/ui.tsx';
 import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
+import { useConfirm } from '../components/Dialog.tsx';
+import { useLeaveGuard } from '../components/LeaveGuard.tsx';
 
 type FieldError = { message: string; field?: string } | null;
 
@@ -26,6 +28,7 @@ function SignaturePicture({
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmElement, confirm] = useConfirm();
   const label = signatory.name || signatory.role || 'this signatory';
 
   async function upload(file: File) {
@@ -44,6 +47,12 @@ function SignaturePicture({
   }
 
   async function remove() {
+    const yes = await confirm({
+      title: `Remove the signature of ${label}?`,
+      message: <p style={{ color: 'var(--muted)' }}>Certificates issued from now on print without it until a new picture is uploaded. Certificates already issued keep theirs.</p>,
+      confirmLabel: 'Remove signature',
+    });
+    if (!yes) return;
     setBusy(true);
     try {
       const data = await api<{ settings: CertifySettings }>(`/signatories/${signatory.key}/signature`, { method: 'DELETE' });
@@ -58,6 +67,7 @@ function SignaturePicture({
 
   return (
     <div className="signature-picture">
+      {confirmElement}
       {signatory.signatureId ? (
         <>
           <img src={`/api/signatories/${signatory.key}/signature?v=${signatory.signatureId}`} alt={`Signature of ${label}`} />
@@ -148,6 +158,7 @@ export function CertifySettingsPage() {
   const detailsChanged = changed((settings) => [settings.companyName, settings.companyAddress]);
   const signatoriesChanged = changed((settings) => settings.signatories.map((item) => [item.key, item.name, item.role]));
   const dirty = detailsChanged || signatoriesChanged;
+  const leaveGuard = useLeaveGuard(dirty);
   const saveBar = (show: boolean) =>
     show ? (
       <div className="panel-save">
@@ -183,6 +194,7 @@ export function CertifySettingsPage() {
   return (
     <Shell
       back={backFromSettings('/', 'Back to Certificates')}
+      overlay={leaveGuard}
       title="Settings"
       toolbar={
         dirty ? (

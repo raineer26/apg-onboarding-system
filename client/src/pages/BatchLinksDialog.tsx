@@ -1,10 +1,11 @@
-import { Copy, Printer, TriangleAlert } from 'lucide-react';
+import { Copy, Download, Link2, Maximize2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, officeDay, reminderMessage } from '@apg/shared';
+import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, officeDay, reminderMessage, todayIso } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
-import { QrCode } from '../components/QrCode.tsx';
+import { QrBigView } from '../components/QrBigView.tsx';
+import { type QrCard, QrCode, downloadQrPng, downloadQrSheet } from '../components/QrCode.tsx';
+import { Segmented } from '../components/ui.tsx';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
@@ -15,8 +16,9 @@ const DAY_CHOICES = [7, 14, 30, 60];
 
 /**
  * Intern links for many interns at once (a whole batch): each gets their own private link, as with Intern link on
- * their record; links still open are kept. Then a ready-made message per intern to copy, and QR slips to print and
- * hand out. There is no "copy all": each message holds a private link and goes to that intern only.
+ * their record; links still open are kept. Then, per intern, the link or a ready-made message to copy, or their QR code
+ * to scan straight off the screen (shown big, one after another) or saved as a picture. There is no "copy all": each
+ * link is private and goes to that intern only.
  */
 /** Something an intern link collects is still missing: a requirement, or a detail such as the mobile number. */
 function owesSomething(intern: InternSummary): boolean {
@@ -41,7 +43,9 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ records: InternRecord[]; made: number[] } | null>(null);
-  const [printing, setPrinting] = useState(false);
+  // After making them: the links (to copy) or the QR codes (to scan or save), and which QR is shown big.
+  const [view, setView] = useState<'links' | 'qr'>('links');
+  const [big, setBig] = useState<number | null>(null);
 
   const picked = interns.filter((intern) => chosen.has(intern.id));
   const newCount = picked.filter((intern) => !intern.linkOpenUntil).length;
@@ -74,34 +78,38 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
   const messageOf = (record: InternRecord) =>
     reminderMessage({ profile: record.profile, requirements: record.requirements, url: urlOf(record), linkExpiresOn: officeDay(record.link!.expiresAt) });
 
-  function printSlips() {
-    setPrinting(true);
-    // Draw the slips first, then print; they hide again afterwards.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const after = () => {
-          setPrinting(false);
-          window.removeEventListener('afterprint', after);
-        };
-        window.addEventListener('afterprint', after);
-        window.print();
-      }),
-    );
-  }
+  const cardOf = (record: InternRecord): QrCard => ({
+    text: urlOf(record),
+    title: record.fullName,
+    note: `Open until ${formatDateLong(officeDay(record.link!.expiresAt))} · for ${record.profile.firstName} only`,
+  });
+  const copyLink = async (record: InternRecord) => {
+    const ok = await copyText(urlOf(record), null);
+    toast(ok ? `Link for ${record.profile.firstName} copied. Send it to them only.` : 'Copying did not work here. Open their record to copy it.', ok ? 'success' : 'info');
+  };
+  const copyMessage = async (record: InternRecord) => {
+    const ok = await copyText(messageOf(record), null);
+    toast(ok ? `Message for ${record.profile.firstName} copied. Send it to them only.` : 'Copying did not work here. Open their record to copy it.', ok ? 'success' : 'info');
+  };
 
   if (done) {
     const keptNow = done.records.length - done.made.length;
+    const cards = done.records.map(cardOf);
     return (
       <Dialog
         title="Intern links"
-        description="Send each message to that intern only: it holds their private link."
+        description="Each link opens one intern's own record: send it, or let them scan it, for that intern only."
         size="wide"
         onClose={onClose}
         footer={
           <>
-            <button type="button" className="btn btn-outline" onClick={printSlips}>
-              <Printer aria-hidden />
-              Print QR slips
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => downloadQrSheet(cards, `APG intern links · ${scope}`, `QR codes - ${scope.replace(/[\\/:*?"<>|]/g, '')} - ${todayIso()}.png`)}
+            >
+              <Download aria-hidden />
+              Save QR codes as a picture
             </button>
             <button type="button" className="btn btn-primary" onClick={onClose}>
               Done
@@ -122,44 +130,64 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
             </span>
           </div>
         ) : null}
-        <ul className="batch-links-list">
-          {done.records.map((record) => (
-            <li key={record.id}>
-              <span className="batch-links-who">
-                <strong>{record.fullName}</strong>
-                <span>
-                  {done.made.includes(record.id) ? 'New link' : 'Link kept'} · open until {formatDateShort(officeDay(record.link!.expiresAt))}
+        <div className="batch-links-view">
+          <Segmented
+            label="Show"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'links', label: 'Links' },
+              { value: 'qr', label: 'QR codes' },
+            ]}
+          />
+          {view === 'qr' ? <span className="field-hint">Click a code to show it big, then let each intern scan their own.</span> : null}
+        </div>
+        {view === 'links' ? (
+          <ul className="batch-links-list">
+            {done.records.map((record) => (
+              <li key={record.id}>
+                <span className="batch-links-who">
+                  <strong>{record.fullName}</strong>
+                  <span>
+                    {done.made.includes(record.id) ? 'New link' : 'Link kept'} · open until {formatDateShort(officeDay(record.link!.expiresAt))}
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-small"
-                onClick={async () => {
-                  const ok = await copyText(messageOf(record), null);
-                  toast(ok ? `Message for ${record.profile.firstName} copied. Send it to them only.` : 'Copying did not work here. Open their record to copy it.', ok ? 'success' : 'info');
-                }}
-              >
-                <Copy aria-hidden />
-                Copy message
-              </button>
-            </li>
-          ))}
-        </ul>
-        {printing
-          ? createPortal(
-              <section className="qr-slips" aria-hidden>
-                {done.records.map((record) => (
-                  <div key={record.id} className="qr-slip">
-                    <strong className="qr-slip-name">{record.fullName}</strong>
-                    <QrCode text={urlOf(record)} label={`QR code for ${record.fullName}`} size={128} />
-                    <span className="qr-slip-text">Scan with your phone camera to fill in your details and upload your requirements.</span>
-                    <span className="qr-slip-until">Open until {formatDateLong(officeDay(record.link!.expiresAt))} · for {record.profile.firstName} only</span>
-                  </div>
-                ))}
-              </section>,
-              document.body,
-            )
-          : null}
+                <span className="batch-links-actions">
+                  <button type="button" className="btn btn-outline btn-small" onClick={() => void copyLink(record)}>
+                    <Link2 aria-hidden />
+                    Copy link
+                  </button>
+                  <button type="button" className="btn btn-outline btn-small" onClick={() => void copyMessage(record)}>
+                    <Copy aria-hidden />
+                    Copy message
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="batch-qr-grid" aria-label="QR codes">
+            {done.records.map((record, index) => (
+              <li key={record.id} className="batch-qr-card">
+                <strong>{record.fullName}</strong>
+                <button type="button" className="batch-qr-show" onClick={() => setBig(index)} aria-label={`Show ${record.fullName}'s QR code big`}>
+                  <QrCode text={urlOf(record)} label={`QR code for ${record.fullName}'s intern link`} size={150} />
+                  <Maximize2 aria-hidden className="batch-qr-zoom" />
+                </button>
+                <span className="batch-qr-until">Open until {formatDateShort(officeDay(record.link!.expiresAt))}</span>
+                <button
+                  type="button"
+                  className="btn btn-text btn-small"
+                  onClick={() => downloadQrPng(urlOf(record), `${record.fullName} · APG requirements`, `QR - ${record.fullName}.png`)}
+                >
+                  <Download aria-hidden />
+                  Save image
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {big !== null ? <QrBigView cards={cards} index={big} onIndex={setBig} onClose={() => setBig(null)} /> : null}
       </Dialog>
     );
   }

@@ -97,9 +97,10 @@ export function SuspendDialog({ record, onClose, onSaved }: { record: InternReco
       title="Suspend intern"
       description={`${record.fullName} may not come in on the days chosen, until the last day or until you lift it.`}
       onClose={busy ? () => {} : onClose}
+      dirty={!busy && (days.length > 0 || startsOn !== todayIso() || endsOn !== '' || reason.trim() !== '')}
       footer={
         <>
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} data-dismiss>
             Cancel
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy || !days.length}>

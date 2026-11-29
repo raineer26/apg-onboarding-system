@@ -133,6 +133,9 @@ export const ACCEPT_DESCRIPTION: Record<FileKind, string> = {
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
+/** Up to this many photos (pages) go into one PDF from the intern page's "Take photos". */
+export const MAX_PHOTO_PAGES = 10;
+
 export type RequirementStatus = 'complete' | 'needs_original' | 'needs_scan' | 'missing' | 'not_needed';
 
 /**

@@ -970,6 +970,16 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .link-qr { display: grid; justify-items: center; gap: 8px; width: 196px; margin: 0; padding: 12px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .16); border-radius: var(--radius-lg); }
 .link-qr .qr-code { display: block; border-radius: 4px; }
 .link-qr figcaption { color: var(--muted); font-size: var(--fs-12); text-align: center; }
+/* A QR code to click for the big view (QrBigView), and the big view itself: Intern link and the batch window. */
+.batch-qr-show { position: relative; display: block; padding: 0; line-height: 0; background: none; border: 0; border-radius: 6px; cursor: zoom-in; }
+.batch-qr-show .qr-code { display: block; border-radius: 6px; }
+.batch-qr-zoom { position: absolute; right: 4px; bottom: 4px; width: 22px; height: 22px; padding: 3px; color: #000; background: rgba(255, 255, 255, .9); border-radius: 6px; opacity: 0; transition: opacity 160ms ease-out; }
+.batch-qr-show:hover .batch-qr-zoom, .batch-qr-show:focus-visible .batch-qr-zoom { opacity: 1; }
+.qr-big { display: grid; justify-items: center; gap: 10px; padding: 6px 0 2px; }
+.qr-big .qr-code { display: block; width: min(300px, 70vw); height: auto; border-radius: 8px; }
+.qr-big p { color: var(--muted); font-size: var(--fs-14); }
+.qr-big-nav { display: inline-flex; align-items: center; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .batch-qr-zoom { transition: none; } }
 .reminder { display: grid; gap: 6px; margin-top: 14px; }
 .reminder-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
 .reminder-head label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--fs-12); font-weight: 600; }

@@ -15,7 +15,7 @@ import {
   todayIso,
 } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
-import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
+import { ConfirmDialog, Dialog, useConfirm } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
 import { CertificateStatusText, LoadFailed, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
@@ -219,7 +219,19 @@ export function CertificatesPage() {
 
   const paging = usePaging(visible, [filters.q, filters.status, type], 'certificates');
 
+  const [confirmElement, confirm] = useConfirm();
   const remove = async (item: CertificateSummary) => {
+    const yes = await confirm({
+      title: `Delete ${item.internName ? `${item.internName}'s` : 'this'} certificate?`,
+      message: (
+        <p style={{ color: 'var(--muted)' }}>
+          The {certificateTitle(item)}
+          {item.status !== 'draft' ? ' (issued)' : ''} goes to the trash. Undo in the message that follows brings it back for 30 minutes.
+        </p>
+      ),
+      confirmLabel: 'Delete certificate',
+    });
+    if (!yes) return;
     try {
       const result = await api<{ undoId: number | null }>(`/certificates/${item.id}`, { method: 'DELETE' });
       list.reload();
@@ -589,6 +601,7 @@ export function CertificatesPage() {
         />
       ) : null}
       {copying ? <NewCertificateDialog copyFrom={copying} onClose={() => setCopying(null)} /> : null}
+      {confirmElement}
       {deleting ? (
         <ConfirmDialog
           title={`Delete the template "${deleting.name}"?`}

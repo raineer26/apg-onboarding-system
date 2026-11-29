@@ -12,9 +12,13 @@ import {
 interface RouterValue {
   path: string;
   navigate: (to: string, options?: { replace?: boolean }) => void;
+  /** Runs a way of leaving the page (navigate, Back) unless a page with unsaved changes asks first. */
+  attempt: (leave: () => void) => void;
+  /** A page with unsaved changes registers what to do when someone tries to leave; returns the way to remove it. */
+  guard: (onLeave: (proceed: () => void) => void) => () => void;
 }
 
-const RouterContext = createContext<RouterValue>({ path: '/', navigate: () => {} });
+const RouterContext = createContext<RouterValue>({ path: '/', navigate: () => {}, attempt: (leave) => leave(), guard: () => () => {} });
 
 /** How many pages deep into this system the current history entry is (0 = opened directly or reloaded fresh). */
 export function historyDepth(): number {
@@ -31,7 +35,30 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
+  // A page with unsaved changes (see useLeaveGuard) gets to ask before anything leaves it; `bypass` lets the leaving
+  // go ahead once it says yes, without asking again.
+  const guardRef = useRef<((proceed: () => void) => void) | null>(null);
+  const bypass = useRef(false);
+  const attempt = useCallback((leave: () => void) => {
+    const proceed = () => {
+      bypass.current = true;
+      try {
+        leave();
+      } finally {
+        bypass.current = false;
+      }
+    };
+    if (guardRef.current && !bypass.current) guardRef.current(proceed);
+    else proceed();
+  }, []);
+  const guard = useCallback((onLeave: (proceed: () => void) => void) => {
+    guardRef.current = onLeave;
+    return () => {
+      if (guardRef.current === onLeave) guardRef.current = null;
+    };
+  }, []);
+
+  const go = useCallback((to: string, options?: { replace?: boolean }) => {
     if (to === window.location.pathname + window.location.search) return;
     const before = window.location.pathname;
     if (options?.replace) window.history.replaceState({ depth: historyDepth() }, '', to);
@@ -42,8 +69,9 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     if (next === before) window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
     window.scrollTo({ top: 0 });
   }, []);
+  const navigate = useCallback((to: string, options?: { replace?: boolean }) => attempt(() => go(to, options)), [attempt, go]);
 
-  return <RouterContext.Provider value={{ path, navigate }}>{children}</RouterContext.Provider>;
+  return <RouterContext.Provider value={{ path, navigate, attempt, guard }}>{children}</RouterContext.Provider>;
 }
 
 export function useRouter(): RouterValue {
