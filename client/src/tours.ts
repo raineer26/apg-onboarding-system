@@ -60,7 +60,7 @@ export function onboardTour(path: string): TourDef | null {
         {
           target: '.id-flip',
           title: 'Their APG ID',
-          body: 'The printed ID from the attendance system. Click it to turn it over for their contact details and school coordinator.',
+          body: 'The printed ID from the attendance system. Click it to turn it over for their contact details.',
         },
         {
           target: '.title-hours',

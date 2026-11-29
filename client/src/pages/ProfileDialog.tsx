@@ -55,7 +55,7 @@ const SECTIONS: { title: string; fields: FieldSpec[] }[] = [
   {
     title: 'School',
     fields: [
-      { key: 'school', span: 3, autoComplete: 'off', hint: "Pick a suggested school so its OJT coordinator shows on the intern's record." },
+      { key: 'school', span: 3, autoComplete: 'off', hint: 'Pick a suggested school so it is spelled the same way for every intern from it.' },
       { key: 'course', span: 3 },
     ],
   },

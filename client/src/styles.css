@@ -472,11 +472,16 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .variant-pick button:hover:not(:disabled) { color: var(--ink); }
 .variant-pick button.is-on { color: #11100c; background: linear-gradient(180deg, #d8b866, #c6a254 55%, #b08d46); border-color: transparent; }
 .req-card-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
-.copy-slot { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; min-height: 40px; padding: 4px 5px 4px 10px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .2); border-radius: var(--radius-md); transition: border-color 140ms ease-out, background-color 140ms ease-out; }
+/* When a card is too narrow for the day beside "Physical copy" (zoom, Larger text, small screens), the day drops
+   under it instead of spilling past the card's edge. */
+.copy-slot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 4px; min-width: 0; min-height: 40px; padding: 4px 3px 4px 7px; background: rgba(0, 0, 0, .2); border: 1px solid rgba(198, 162, 84, .2); border-radius: var(--radius-md); transition: border-color 140ms ease-out, background-color 140ms ease-out; }
 .copy-slot.is-in { background: rgba(198, 162, 84, .09); border-color: rgba(198, 162, 84, .5); }
-.copy-slot .check { gap: 7px; min-height: 30px; white-space: nowrap; }
+.copy-slot .check { gap: 5px; min-height: 30px; white-space: nowrap; }
 /* The day a copy came in (or a certificate was given): a small date box that only shows its edge on hover. */
-.copy-date { flex: 0 1 auto; width: 128px; min-width: 0; max-width: 62%; height: 28px; margin-left: auto; padding: 0 6px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font: inherit; font-size: var(--fs-12); color-scheme: dark; }
+.copy-date { flex: 0 0 auto; width: auto; min-width: 0; height: 28px; margin-left: auto; padding: 0 1px 0 3px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: var(--radius-md); font: inherit; font-size: .6875rem; color-scheme: dark; }
+/* The day fits beside "Physical copy" on the narrowest card: no extra room around the calendar button. */
+.copy-date::-webkit-calendar-picker-indicator { margin-left: 2px; padding: 0; }
+.copy-date::-webkit-datetime-edit { padding: 0; }
 .copy-date:hover:not(:disabled) { color: var(--ink); border-color: rgba(198, 162, 84, .6); }
 .copy-date:focus-visible { color: var(--ink); outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 /* No day yet: only the calendar icon shows, so complete cards stay calm. */
@@ -508,7 +513,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .input-batch { max-width: 160px; }
 /* An earlier batch: the physical copy alone, across the card. */
 .req-card-copies.is-single { grid-template-columns: minmax(0, 1fr); }
-.copy-slot-label { color: var(--muted); font-size: var(--fs-12); font-weight: 600; white-space: nowrap; }
 .copy-slot.is-na { justify-content: center; padding: 4px 8px; color: var(--quiet); background: none; border-style: dashed; font-size: var(--fs-12); text-align: center; }
 /* The drop tile: the last card, for several files at once */
 .req-drop { display: grid; place-content: center; justify-items: center; gap: 4px; min-height: 150px; padding: 16px; color: var(--muted); background: none; border: 1.5px dashed rgba(198, 162, 84, .4); border-radius: var(--radius-lg); font: inherit; text-align: center; cursor: pointer; transition: border-color 140ms ease-out, background-color 140ms ease-out; }
@@ -631,8 +635,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .id-back-value a:hover { color: #f3d98a; text-decoration: underline; }
 .id-back-value .is-empty { color: #8f8a7d; font-weight: 500; }
 .id-back-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.id-back-link { padding: 0; color: #e2bd62; background: none; border: 0; font-size: 3.6cqw; font-weight: 600; cursor: pointer; }
-.id-back-link:hover { text-decoration: underline; }
 .id-back-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 3cqw; margin-top: auto; padding-top: 4cqw; }
 .id-back-who { display: grid; gap: .6cqw; min-width: 0; }
 .id-back-who strong { overflow: hidden; color: #e2bd62; font-size: 4.2cqw; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -1375,17 +1377,6 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .multi-upload-note.is-warning { color: var(--amber); }
 @media (max-width: 640px) { .multi-upload-row { grid-template-columns: 22px minmax(0, 1fr); } .multi-upload-target { grid-column: 2; } }
 
-/* A school's OJT coordinator: name, email, phone and address (on the intern's record) */
-.school-contact { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-12); }
-.school-contact li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.school-contact svg { flex: none; width: 13px; height: 13px; color: var(--gold); }
-.school-contact a { color: var(--gold-bright); text-decoration: none; }
-.school-contact a:hover { text-decoration: underline; }
-/* On the intern page */
-.school-coordinator dt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.school-coordinator dd .is-empty { color: var(--quiet); font-size: var(--fs-12); font-weight: 400; font-style: italic; }
-.school-coordinator .school-contact { display: grid; gap: 2px; }
-.school-coordinator .btn { height: 20px; padding: 0 4px; font-size: var(--fs-12); }
 
 /* ---------------------------------------------------------------------------------------------------------------
    APG Certify's home: the designs to start from, then the certificates made

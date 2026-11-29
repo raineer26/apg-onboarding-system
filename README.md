@@ -29,7 +29,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   - **Earlier batches, physical copies only**: scanned copies started with Batch 10 (Settings → Requirements →
     "Scanned copies start with Batch"). Interns in earlier batches handed in physical copies only, so their cards have
     the Physical copy box alone and an item is complete once it is ticked; they are not counted under "missing scanned
-    copies". A scan uploaded for one of them anyway stays on the card. Batch 10, later batches and interns with no
+    copies". A scan uploaded for one of them anyway shows on the card as a ticked Scanned copy line (with a tick box
+    like every other card, for a uniform look), but only the physical copy counts. Batch 10, later batches and interns with no
     batch yet need both copies. Leaving the setting empty asks every batch for scanned copies.
 
   Each card's icon, top edge and status line are green when complete, amber when one copy is missing, and coral when
@@ -86,8 +87,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   does not change the estimated end date: that follows the hours rendered, so days missed show there anyway.
 - **Intern record**: the intern's **APG ID**. The front is the picture of their printed ID from the attendance system
   (or, until there is one, a drawn card in the same design). Click it to turn it over: the back, styled like the
-  printed card's back, holds the contact details (mobile, email, address, emergency contact, school OJT
-  coordinator, He/She on certificates). The school and course are under the intern's name at the top; a small
+  printed card's back, holds the contact details (mobile, email, address, emergency contact, He/She on
+  certificates). The school and course are under the intern's name at the top; a small
   **hours chip** at the top right, before Intern link, shows hours rendered of required with a thin bar (it opens OJT
   details). Then three tabs:
   **Requirements** (a progress line and one card per requirement, plus a drop tile for several files), **OJT details**
@@ -139,14 +140,12 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   Hours count 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day. Payroll and bank details in the backup are
   never read or kept.
 - **Schools** (no page of their own since 2026-11-26): each intern's school and course are on their record. The
-  school's OJT coordinator (name, email, phone, office address and notes) shows on the back of the intern's ID card and
-  on the print sheet, and is added or changed there (**Add details** / **Edit**). Interns whose profiles name the same
-  school (capital letters and extra spaces don't matter) share its coordinator. Renaming a school there updates its
-  interns' profiles too: they move to the new name, or join that school if the name is already known (details typed
-  there fill in its blank ones). The profile form suggests known schools as the name is typed. To see a school's
-  interns, filter or group the Interns list by school, or find the school with Ctrl+K.
+  profile form suggests known schools as the name is typed, so a school is spelled the same way for all its interns.
+  To see a school's interns, filter or group the Interns list by school, or find the school with Ctrl+K. (The OJT
+  coordinator's details were taken off the screens on 2026-11-29: HR never used them and interns are not asked for
+  them. The school list behind the suggestions still has those columns, all empty.)
 - **Search everything**: press Ctrl+K to jump to an intern (by name, employee ID, school or course), a page, or a
-  school or coordinator (which lists that school's interns).
+  school (which lists that school's interns).
 - **Top right of every page**, in both apps: **?** (Help), a gear for **Settings** (lit while Settings or the Activity
   log is open; Settings is no longer a tab), a grid for **Systems**, and the signed-in name, whose menu has **Sign out**.
   Neither app has section tabs: Onboard's home is the Interns list and Certify's is the certificate maker. Every page

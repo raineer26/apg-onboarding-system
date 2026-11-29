@@ -34,8 +34,8 @@ const PAGES: Result[] = [
   { key: 'p-activity', group: 'Pages', icon: <History aria-hidden />, title: 'Activity log', sub: 'Who changed what', to: '/activity', haystack: 'activity log history changes' },
 ];
 
-/** APG Onboard's search: interns (name, employee ID, school, course), schools and coordinators (each opens the interns
- * from that school), and pages. */
+/** APG Onboard's search: interns (name, employee ID, school, course), schools (each opens the interns from that
+ * school), and pages. */
 export const ONBOARD_SEARCH: SearchSource = {
   pages: PAGES,
   placeholder: 'Search an intern, employee ID, school or page…',
@@ -65,9 +65,9 @@ export const ONBOARD_SEARCH: SearchSource = {
           group: 'Schools',
           icon: <GraduationCap aria-hidden />,
           title: school.name,
-          sub: ['Interns from this school', school.coordinator].filter(Boolean).join(' · '),
+          sub: 'Interns from this school',
           to: `/?school=${encodeURIComponent(school.name)}`,
-          haystack: `school ${school.name} ${school.coordinator} ${school.email} ${school.phone}`.toLowerCase(),
+          haystack: `school ${school.name}`.toLowerCase(),
         })),
       },
     ];

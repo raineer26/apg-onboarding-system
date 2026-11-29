@@ -99,7 +99,7 @@ export function Pager<T>({ paging, noun = 'rows' }: { paging: Paging<T>; noun?: 
       box.scrollTop = 0;
       return;
     }
-    const list = nav.current?.closest('[data-paged]') ?? document.querySelector('.table-wrap, .school-list');
+    const list = nav.current?.closest('[data-paged]') ?? document.querySelector('.table-wrap');
     if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: 'start' });
   };
   return (

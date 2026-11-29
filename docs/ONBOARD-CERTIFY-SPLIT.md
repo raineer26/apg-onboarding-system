@@ -38,7 +38,7 @@ What Keystone does **not** hold, so it stays in Onboard:
 - **Hours as a total.** Keystone has daily time-in/time-out rows; "hours rendered" is worked out from them (Onboard
   already does this: 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day).
 - **Required hours and end dates** (each school's own number), **school, course, email, mobile, address, emergency
-  contact**, the **requirements checklist and its files**, intern links, the schools' OJT coordinators.
+  contact**, the **requirements checklist and its files**, intern links.
 - **ID card pictures.** They stay on the computer that made the card (ID Maker) and the kiosk; only the `.apbackup`
   carries them today.
 

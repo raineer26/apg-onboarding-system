@@ -78,7 +78,6 @@ import { appUrl } from '../apps.ts';
 import { ProfileDialog } from './ProfileDialog.tsx';
 import { HistoryDialog, LinkDialog } from './RecordDialogs.tsx';
 import { SuspendDialog, SuspensionNotices } from './Suspensions.tsx';
-import { SchoolDialog } from './Schools.tsx';
 
 const TAB_DEFAULTS = { tab: 'requirements' };
 type RecordTab = 'requirements' | 'hours' | 'documents';
@@ -318,21 +317,22 @@ function RequirementRow({ record, def, state, onRecord, onView }: RowProps) {
 
       <div className={`req-card-copies${scanSlot ? '' : ' is-single'}`}>
         {scanSlot ? (
-        <div className={`copy-slot${state.submitted || !record.scansNeeded ? ' is-in' : ''}`}>
-          {record.scansNeeded ? (
-            <label className="check" title="Tick when the scanned copy is in">
-              <input
-                type="checkbox"
-                aria-label={`${def.label}: scanned copy received`}
-                checked={state.submitted}
-                disabled={disabled}
-                onChange={(event) => void patch({ submitted: event.target.checked }, 'submitted')}
-              />
-              <span aria-hidden>Scanned copy</span>
-            </label>
-          ) : (
-            <span className="copy-slot-label">Scanned copy</span>
-          )}
+        <div className={`copy-slot${state.submitted ? ' is-in' : ''}`}>
+          {/* A tick box on every card, so they all look the same. For a batch from before scanned copies started, the
+              line shows only when a scan was sent anyway (uploading ticks it); it does not count toward complete. */}
+          <label
+            className="check"
+            title={record.scansNeeded ? 'Tick when the scanned copy is in' : 'Tick when the scanned copy is in (not required for this batch: only the physical copy counts)'}
+          >
+            <input
+              type="checkbox"
+              aria-label={`${def.label}: scanned copy received${record.scansNeeded ? '' : ' (not required for this batch)'}`}
+              checked={state.submitted}
+              disabled={disabled}
+              onChange={(event) => void patch({ submitted: event.target.checked }, 'submitted')}
+            />
+            <span aria-hidden>Scanned copy</span>
+          </label>
           {state.file ? (
             <FilePreview file={state.file} onView={() => onView({ file: state.file!, title: def.label })} />
           ) : (
@@ -777,12 +777,11 @@ function BackRow({ icon, label, children }: { icon: ReactNode; label: string; ch
  * until there is a picture; clicking it turns the card over to the back, which holds the contact details in the
  * style of the printed card's back.
  */
-function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => void }) {
+function IdFlip({ record }: { record: InternRecord }) {
   const p = record.profile;
   const [flipped, setFlipped] = useState(false);
   const [pictureFailed, setPictureFailed] = useState(false);
   useEffect(() => setPictureFailed(false), [record.idCard?.id]);
-  const [editingSchool, setEditingSchool] = useState(false);
   const frontRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
   const turnedByUser = useRef(false);
@@ -801,8 +800,6 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
   };
 
   const name = [p.firstName, p.lastName, p.suffix].map((part) => part.trim()).filter(Boolean).join(' ');
-  const school = record.school;
-  const coordinator = school ? [school.coordinator, school.phone || school.email].filter(Boolean).join(' · ') : '';
   const emergency = [p.emergencyContactName, p.emergencyContactPhone].map((part) => part.trim()).filter(Boolean).join(' · ');
 
   return (
@@ -871,14 +868,6 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
             <BackRow icon={<PhoneCall />} label="Emergency contact">
               {emergency || dash}
             </BackRow>
-            <BackRow icon={<GraduationCap />} label="OJT coordinator">
-              {coordinator || <span className="is-empty">{p.school.trim() ? (school ? 'No details yet' : 'School not in the directory') : '—'}</span>}
-              {p.school.trim() ? (
-                <button type="button" className="id-back-link" onClick={() => setEditingSchool(true)}>
-                  {school ? 'Edit' : 'Add'}
-                </button>
-              ) : null}
-            </BackRow>
             <BackRow icon={<FileBadge />} label="Gender">
               {p.gender === 'male' ? 'Male' : p.gender === 'female' ? 'Female' : dash}
             </BackRow>
@@ -896,17 +885,6 @@ function IdFlip({ record, onChanged }: { record: InternRecord; onChanged: () => 
           </button>
         </div>
       </div>
-      {editingSchool ? (
-        <SchoolDialog
-          school={school ?? undefined}
-          defaultName={p.school.trim()}
-          onSaved={() => {
-            setEditingSchool(false);
-            onChanged();
-          }}
-          onClose={() => setEditingSchool(false)}
-        />
-      ) : null}
     </div>
   );
 }
@@ -1056,7 +1034,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
     >
       <div className="record-grid">
         <div className="record-side">
-          <IdFlip record={record} onChanged={reload} />
+          <IdFlip record={record} />
         </div>
         <div className="record-main">
           <SuspensionNotices record={record} onRecord={setData} />

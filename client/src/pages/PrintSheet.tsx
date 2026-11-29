@@ -49,7 +49,6 @@ export function PrintSheet({ internId }: { internId: number }) {
     ['Employee ID', p.employeeId],
     ['School', p.school],
     ['Course or program', p.course],
-    ['OJT coordinator', record.school ? [record.school.coordinator, record.school.email, record.school.phone].filter(Boolean).join(' · ') : ''],
     ['Role', p.department],
     ['Email', p.email],
     ['Mobile', p.phone],
