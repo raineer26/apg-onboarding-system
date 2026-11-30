@@ -13,7 +13,10 @@ import {
   ISSUED_DOCUMENTS,
   type IssuedDocument,
   type IssuedDocumentKey,
+  INTERN_INTERNSHIP_FIELDS,
+  type InternInternshipField,
   type ProfileField,
+  type ProfileProposal,
   REQUIREMENTS,
   type RequirementCell,
   type RequirementKey,
@@ -414,7 +417,51 @@ export function loadRecord(db: Db, id: number): InternRecord {
     submittedAt: row.submitted_at ?? null,
     scansNeeded,
     suspensions: all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE intern_id = :id ORDER BY starts_on DESC, id DESC', { id }).map(toSuspension),
+    proposals: openProposals(db, id),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Internship details sent through the intern's link that differ from the record (they wait for HR)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface ProposalRow {
+  id: number;
+  intern_id: number;
+  field: string;
+  value: string;
+  current: string;
+  activity_id: number | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolution: string | null;
+}
+
+export function toProposal(row: ProposalRow): ProfileProposal {
+  return {
+    id: row.id,
+    field: row.field as InternInternshipField,
+    value: row.value,
+    current: row.current,
+    createdAt: row.created_at,
+    resolution: row.resolution === 'used' || row.resolution === 'kept' ? row.resolution : null,
+  };
+}
+
+/** The proposals still waiting for HR, one per field at most, in the order the fields are shown. */
+export function openProposals(db: Db, internId: number): ProfileProposal[] {
+  const rows = all<ProposalRow>(db, 'SELECT * FROM profile_proposals WHERE intern_id = :id AND resolved_at IS NULL', { id: internId });
+  return INTERN_INTERNSHIP_FIELDS.flatMap((field) => rows.filter((row) => row.field === field).map(toProposal));
+}
+
+/** Closes a waiting proposal: "used" (HR took it), "kept" (HR kept the record's value) or "withdrawn" (the intern sent the record's value after all). */
+export function closeProposal(db: Db, id: number, resolution: 'used' | 'kept' | 'withdrawn', by: string): void {
+  run(db, 'UPDATE profile_proposals SET resolved_at = :now, resolution = :resolution, resolved_by = :by WHERE id = :id AND resolved_at IS NULL', {
+    now: nowIso(),
+    resolution,
+    by,
+    id,
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -497,7 +544,7 @@ export function listSummaries(db: Db): InternSummary[] {
       return {
         id: row.id,
         fullName: formatFullName(profile),
-        sortName: formatSortName(profile),
+        sortName: formatSortName(profile),
         firstName: profile.firstName,
         lastName: profile.lastName,
         hoursAsOf: row.hours_as_of ?? null,
@@ -625,13 +672,14 @@ export function safeJsonArray(text: string): unknown[] {
   }
 }
 
-export function logActivity(db: Db, internId: number | null, actor: string, action: string): void {
-  run(db, 'INSERT INTO activity (intern_id, actor, action, created_at) VALUES (:intern, :actor, :action, :now)', {
+/** Adds an entry to the activity log and returns its id. */
+export function logActivity(db: Db, internId: number | null, actor: string, action: string): number {
+  return run(db, 'INSERT INTO activity (intern_id, actor, action, created_at) VALUES (:intern, :actor, :action, :now)', {
     intern: internId,
     actor,
     action,
     now: nowIso(),
-  });
+  }).lastInsertRowid;
 }
 
 export function listActivity(db: Db, internId: number, limit = 100): ActivityEntry[] {

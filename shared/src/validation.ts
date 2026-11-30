@@ -1,4 +1,6 @@
-import type { InternEditableField, InternProfile } from './types.ts';
+import { addDaysIso, formatDateLong, formatHours, isIsoDate, todayIso } from './format.ts';
+import type { InternEditableField, InternInternshipField, InternProfile } from './types.ts';
+import { DEFAULT_WORK_DAYS, WORK_DAYS, type WorkDay, dayList, formatWorkDays } from './workdays.ts';
 
 /** Rules for what an intern types on their link page. The page checks as they type; the server checks again. */
 
@@ -78,4 +80,57 @@ export function checkInternDetails(values: Pick<InternProfile, InternEditableFie
   if (text('school').length < 3) errors.school = text('school') ? 'Type the full name of your school.' : 'Type your school.';
   if (text('course').length < 2) errors.course = 'Type your course or program, like BS Information Technology.';
   return errors;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The internship details on the link page: required OJT hours, start date, work days
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What the intern answers about their internship (as typed: hours may still be text). */
+export interface InternshipAnswers {
+  requiredHours: string | number;
+  startDate: string | null;
+  workDays: readonly string[];
+}
+
+/**
+ * Checks the internship answers on the link page. All three are needed: the school sets the hours, the intern knows
+ * their first day and the days they report.
+ */
+export function checkInternship(values: InternshipAnswers, today = todayIso()): Partial<Record<InternInternshipField, string>> {
+  const errors: Partial<Record<InternInternshipField, string>> = {};
+  const hoursText = String(values.requiredHours ?? '').trim().replace(/,/g, '');
+  const hours = Number(hoursText);
+  if (!hoursText) errors.requiredHours = 'Type the OJT hours your school requires, like 486.';
+  else if (!Number.isFinite(hours) || hours <= 0 || hours > 5000) errors.requiredHours = 'Type the hours as a number, like 486.';
+  else if (Math.round(hours * 100) !== hours * 100) errors.requiredHours = 'Use at most two decimals, like 486.5.';
+  const start = values.startDate ?? '';
+  if (!start) errors.startDate = 'Choose your first day at APG.';
+  else if (!isIsoDate(start) || start < '2020-01-01' || start > addDaysIso(today, 366)) errors.startDate = 'Choose a real date, within the next year.';
+  const days = dayList(values.workDays as string[]);
+  if (!days.length || values.workDays.some((day) => !(WORK_DAYS as readonly string[]).includes(String(day)))) errors.workDays = 'Choose the days you report to APG.';
+  return errors;
+}
+
+/** An internship detail as it is kept and compared: "600", "2026-06-29", "mon,tue,wed". */
+export function internshipValue(profile: Pick<InternProfile, InternInternshipField>, field: InternInternshipField): string {
+  if (field === 'requiredHours') return profile.requiredHours ? formatHours(profile.requiredHours) : '';
+  if (field === 'startDate') return profile.startDate ?? '';
+  return dayList(profile.workDays).join(',');
+}
+
+/** True while the record has nothing for this detail yet (work days: still the default Mon–Fri). */
+export function internshipUnset(profile: Pick<InternProfile, InternInternshipField>, field: InternInternshipField): boolean {
+  if (field === 'requiredHours') return !profile.requiredHours;
+  if (field === 'startDate') return !profile.startDate;
+  const days = dayList(profile.workDays);
+  return !days.length || days.join(',') === DEFAULT_WORK_DAYS.join(',');
+}
+
+/** An internship detail in words: "600 h", "June 29, 2026", "Mon–Sat". */
+export function internshipText(field: InternInternshipField, value: string): string {
+  if (!value) return 'none';
+  if (field === 'requiredHours') return `${formatHours(Number(value))} h`;
+  if (field === 'startDate') return formatDateLong(value);
+  return formatWorkDays(dayList(value.split(',')) as WorkDay[]) || 'none';
 }

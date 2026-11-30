@@ -3,6 +3,7 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from 're
 import type { NotificationItem, NotificationsView } from '@apg/shared';
 import { api } from '../api.ts';
 import { Link, useRouter } from '../router.tsx';
+import { ProposalButtons, proposalShort } from './ProfileProposals.tsx';
 import { formatTimestamp } from './ui.tsx';
 
 /** How often the count is checked while the page is open (and again whenever the window comes back into view). */
@@ -86,7 +87,8 @@ export function NotificationBell() {
 
   function openItem(item: NotificationItem) {
     setOpen(false);
-    if (item.internId) navigate(`/interns/${item.internId}`);
+    // An internship answer that differs from the record opens on OJT details, where it is shown with Use and Keep.
+    if (item.internId) navigate(`/interns/${item.internId}${item.proposal ? '?tab=hours' : ''}`);
   }
 
   const unseen = view?.unseen ?? 0;
@@ -135,6 +137,20 @@ export function NotificationBell() {
                       {timeAgo(item.createdAt)}
                     </time>
                   </button>
+                  {/* Beside the line, not inside it: the line itself opens the record. */}
+                  {item.proposal && item.internId ? (
+                    <div className="notify-choice">
+                      {item.proposal.resolution ? (
+                        <span className="notify-choice-done">
+                          {item.proposal.resolution === 'used'
+                            ? `Used: the record now has ${proposalShort(item.proposal.field, item.proposal.value)}`
+                            : `Kept ${proposalShort(item.proposal.field, item.proposal.current)}`}
+                        </span>
+                      ) : (
+                        <ProposalButtons internId={item.internId} proposal={item.proposal} onAnswered={() => void load()} />
+                      )}
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

@@ -384,9 +384,10 @@ describe('intern records and the checklist', () => {
     expect(officeDay(body.records[0].link!.expiresAt)).toBe(addDaysIso(todayIso(), 30));
     expect(officeDay('2026-11-28T23:30:00.000Z')).toBe('2026-11-29'); // 7:30 AM in Manila, the next day in UTC terms
     expect(body.records[1].link!.token).toBe(bens);
-    // The list says what each one still owes a link for: Ana has no mobile number, school, course or emergency contact.
+    // The list says what each one still owes a link for: Ana has no mobile number, school, course, emergency contact,
+    // required OJT hours or start date.
     const listed = ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === ana)!;
-    expect(listed.detailsMissing).toBe(4);
+    expect(listed.detailsMissing).toBe(6);
     // Each link is the intern's own.
     expect(body.records[0].link!.token).not.toBe(bens);
     expect(((await request(app).get(`/api/submit/${body.records[0].link!.token}`)).body as SubmissionView).firstName).toBe('Ana');
@@ -554,13 +555,14 @@ describe('intern records and the checklist', () => {
       const view = await request(app).get(`/api/submit/${token}`);
       expect(view.status).toBe(200);
       expect((view.body as SubmissionView).firstName).toBe('Ana');
-      expect(JSON.stringify(view.body)).not.toContain('requiredHours');
+      // The internship as the record has it: the intern answers these too.
+      expect((view.body as SubmissionView).internship).toEqual({ requiredHours: 486, startDate: '2026-06-01', workDays: ['mon', 'tue', 'wed', 'thu', 'fri'], pending: [] });
 
       // Every detail is checked together; the answer names each field that needs fixing.
-      const partial = await request(app).patch(`/api/submit/${token}/profile`).send({ phone: '12345', requiredHours: 1 });
+      const partial = await request(app).patch(`/api/submit/${token}/profile`).send({ phone: '12345', requiredHours: 'lots' });
       expect(partial.status).toBe(400);
       expect(Object.keys(partial.body.fields)).toEqual(
-        expect.arrayContaining(['gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone']),
+        expect.arrayContaining(['gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone', 'requiredHours']),
       );
       expect(partial.body.fields.phone).toMatch(/11-digit/);
       const details = {
@@ -576,7 +578,6 @@ describe('intern records and the checklist', () => {
         emergencyContactPhone: '0917 000 0000',
         school: 'Sample State University',
         course: 'BS Information Technology',
-        requiredHours: 1,
       };
       const sameNumber = await request(app).patch(`/api/submit/${token}/profile`).send(details);
       expect(sameNumber.body).toMatchObject({ field: 'emergencyContactPhone', error: expect.stringMatching(/someone else/) });
@@ -595,6 +596,104 @@ describe('intern records and the checklist', () => {
       expect(up.status).toBe(200);
       const clearance = (up.body as SubmissionView).requirements.find((r) => r.key === 'clearance')!;
       expect(clearance).toMatchObject({ submitted: true, variant: 'nbi', fileName: 'nbi.pdf' });
+    });
+
+    it('fills internship details the record does not have; others wait for HR to use or keep', async () => {
+      const send = (body: Record<string, unknown>) => request(app).patch(`/api/submit/${token}/profile`).send(body);
+      const recordOf = async () => (await agent.get(`/api/interns/${intern.id}`)).body as InternRecord;
+      const lastAction = async () => ((await agent.get(`/api/interns/${intern.id}/activity`)).body as { action: string }[])[0].action;
+
+      // Checked like the other details.
+      expect((await send({ requiredHours: '0' })).body.field).toBe('requiredHours');
+      expect((await send({ requiredHours: '486.555' })).body.field).toBe('requiredHours');
+      expect((await send({ startDate: '2019-12-31' })).body.field).toBe('startDate');
+      expect((await send({ startDate: '' })).body.field).toBe('startDate');
+      expect((await send({ workDays: ['mon', 'someday'] })).body.field).toBe('workDays');
+
+      // HR already set 486 h, so 600 h waits; the start date is the same; work days were still the default, so they fill.
+      const sent = await send({ requiredHours: '600', startDate: '2026-06-01', workDays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'] });
+      expect(sent.status).toBe(200);
+      expect((sent.body as SubmissionView).internship).toEqual({ requiredHours: 600, startDate: '2026-06-01', workDays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'], pending: ['requiredHours'] });
+      let record = await recordOf();
+      expect(record.profile.requiredHours).toBe(486);
+      expect(record.profile.workDays).toEqual(['mon', 'tue', 'wed', 'thu', 'fri', 'sat']);
+      expect(record.proposals).toMatchObject([{ field: 'requiredHours', value: '600', current: '486', resolution: null }]);
+      expect(await lastAction()).toBe('Says their school requires 600 h of OJT; the record has 486 h');
+
+      // Their own answer they may correct themselves; sending again replaces the one waiting.
+      await send({ workDays: ['mon', 'tue', 'wed', 'thu'] });
+      await send({ requiredHours: '650' });
+      record = await recordOf();
+      expect(record.profile.workDays).toEqual(['mon', 'tue', 'wed', 'thu']);
+      expect(record.proposals).toMatchObject([{ field: 'requiredHours', value: '650' }]);
+
+      // The bell has Use and Keep on the newest line only.
+      const bell = (await agent.get('/api/notifications')).body as NotificationsView;
+      expect(bell.items[0]).toMatchObject({ action: 'Says their school requires 650 h of OJT; the record has 486 h', proposal: { id: record.proposals[0].id, value: '650' } });
+      expect(bell.items.find((item) => item.action.includes('600 h'))!.proposal).toBeNull();
+
+      // Keep: the record stays, the bell says so, and it cannot be answered twice.
+      const kept = await agent.post(`/api/interns/${intern.id}/proposals/${record.proposals[0].id}`).send({ use: false });
+      expect(kept.status).toBe(200);
+      expect((kept.body as InternRecord).proposals).toEqual([]);
+      expect((kept.body as InternRecord).profile.requiredHours).toBe(486);
+      expect(await lastAction()).toBe('Kept the required OJT hours at 486 h (the intern sent 650 h)');
+      expect(((await agent.get('/api/notifications')).body as NotificationsView).items[0].proposal).toMatchObject({ resolution: 'kept' });
+      expect((await agent.post(`/api/interns/${intern.id}/proposals/${record.proposals[0].id}`).send({ use: true })).status).toBe(409);
+      expect((await agent.post(`/api/interns/${intern.id}/proposals/${record.proposals[0].id}`).send({})).status).toBe(400);
+
+      // Use: the record takes it.
+      await send({ startDate: '2026-06-08' });
+      record = await recordOf();
+      const used = await agent.post(`/api/interns/${intern.id}/proposals/${record.proposals[0].id}`).send({ use: true });
+      expect((used.body as InternRecord).profile.startDate).toBe('2026-06-08');
+      expect(await lastAction()).toBe('Used the start date the intern sent: June 8, 2026 (was June 1, 2026)');
+
+      // HR typing a value in the profile decides it too; sending the record's value withdraws it.
+      await send({ requiredHours: '500' });
+      expect((await agent.patch(`/api/interns/${intern.id}`).send({ requiredHours: 500 })).body.proposals).toEqual([]);
+      await send({ requiredHours: '520' });
+      expect((await send({ requiredHours: '500' })).body.internship.pending).toEqual([]);
+      expect((await recordOf()).proposals).toEqual([]);
+
+      // Back as it was for the tests that follow.
+      await agent.patch(`/api/interns/${intern.id}`).send({ requiredHours: 486, startDate: '2026-06-01', workDays: ['mon', 'tue', 'wed', 'thu', 'fri'] });
+    });
+
+    it('takes the internship from a new intern, and needs it before submitting', async () => {
+      const made = (await agent.post('/api/interns').send({ firstName: 'Noel', lastName: 'Santos' })).body as InternRecord;
+      const link = (await agent.post(`/api/interns/${made.id}/link`).send({ days: 7 })).body as InternRecord;
+      const own = (body: Record<string, unknown>) => request(app).patch(`/api/submit/${link.link!.token}/profile`).send(body);
+      const details = {
+        firstName: 'Noel',
+        middleName: '',
+        lastName: 'Santos',
+        suffix: '',
+        gender: 'male',
+        phone: '0917 555 0101',
+        email: 'noel.santos@example.test',
+        address: '8 Rizal Ave., Brgy. Poblacion, Makati City',
+        emergencyContactName: 'Rosa Santos',
+        emergencyContactPhone: '0917 555 0202',
+        school: 'Sample State University',
+        course: 'BS Accountancy',
+      };
+      expect((await own(details)).status).toBe(200);
+      const early = await request(app).post(`/api/submit/${link.link!.token}/submit`).send({ confirm: true });
+      expect(early.status).toBe(400);
+      expect(Object.keys(early.body.fields)).toEqual(['requiredHours', 'startDate']);
+
+      const filled = await own({ requiredHours: '486', startDate: '2026-06-15', workDays: 'mon,tue,wed,thu,fri' });
+      expect((filled.body as SubmissionView).internship.pending).toEqual([]);
+      let record = (await agent.get(`/api/interns/${made.id}`)).body as InternRecord;
+      expect(record.profile).toMatchObject({ requiredHours: 486, startDate: '2026-06-15' });
+      expect(((await agent.get(`/api/interns/${made.id}/activity`)).body as { action: string }[])[0].action).toBe('Updated required OJT hours, start date');
+      // A typo of their own they fix without HR.
+      await own({ requiredHours: '468' });
+      record = (await agent.get(`/api/interns/${made.id}`)).body as InternRecord;
+      expect(record.profile.requiredHours).toBe(468);
+      expect(record.proposals).toEqual([]);
+      await agent.delete(`/api/interns/${made.id}`);
     });
 
     it('joins photos of a paper document into one PDF, one page per photo', async () => {

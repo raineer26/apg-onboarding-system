@@ -42,7 +42,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   this HR account last looked: files uploaded, details changed, "send later", submitted. Opening it lists the latest,
   newest first (the new ones highlighted), each opening that intern's record, and marks them as seen. Each HR account
   keeps its own place; HR's own changes do not ring it; the full history stays in the activity log. The count is
-  checked every minute and whenever the window comes back into view.
+  checked every minute and whenever the window comes back into view. When an intern sends required OJT hours, a start
+  date or work days that differ from what the record already has, the line says so ("Says their school requires 600 h
+  of OJT; the record has 486 h") with **Use 600 h** and **Keep 486 h** under it; once answered it says which.
 - **Intern list**:
   - A **Needs attention** strip, most urgent first, with every count shown (they wrap onto a second line only on a
     narrow screen):
@@ -92,7 +94,9 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   **hours chip** at the top right, before Intern link, shows hours rendered of required with a thin bar (it opens OJT
   details). Then three tabs:
   **Requirements** (a progress line and one card per requirement, plus a drop tile for several files), **OJT details**
-  and **Documents**. OJT details starts with the internship in one line (dates and status, batch, work days), then a ring with the progress as a percentage beside the hours remaining, and a **Pace** card (On track or
+  and **Documents**. OJT details starts with anything the intern sent through their link that differs from the record
+  (required OJT hours, start date or work days), each with **Use** and **Keep** (the tab then reads "OJT details · 1 to
+  check"), then the internship in one line (dates and status, batch, work days), then a ring with the progress as a percentage beside the hours remaining, and a **Pace** card (On track or
   Behind schedule, and the hours a work day needed to finish by the end date, or the intern's pace and estimated finish
   when there is no end date). Once the hours are complete, the Pace card becomes **Next step**, with **Open in
   Certify**. Once the Certificate of Completion is issued (or recorded as given), the next step is **Mark Completed
@@ -197,7 +201,7 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
   Interns list's "which interns" dropdown and press **Intern links**: tick who gets one (links still open are kept, as
   a new one would stop them; archived interns cannot be ticked), choose how long new links work, then **Make links**.
   Ticked at first are the interns who still owe a requirement or a detail the link asks for (mobile number, school,
-  course, emergency contact); the others say "Has everything in". A link works to the end of its last day in the
+  course, emergency contact, required OJT hours, start date); the others say "Has everything in". A link works to the end of its last day in the
   office (Manila time), and that is the date shown everywhere.
   Each intern gets their own link (in their History). The window then shows either **Links**, with **Copy link** and
   **Copy message** per intern (no "copy all": each link is private and goes to that intern only), or **QR codes**:
@@ -213,6 +217,14 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
      continue** saves them. What they typed but did not save survives a reload or a wrong tap Back in the same tab
      ("We kept what you typed…", with **Start over**), and the browser warns before the tab is closed.
      Nothing typed is kept once the tab is closed, since some open the link on a shared computer.
+     **Your internship**, in the same step: required OJT hours (set by their school), first day at APG and the days they
+     report (a button per day, Mon–Fri at first). All three are needed to submit; hours above 0 with at most two
+     decimals, a real date no more than a year ahead. The end date stays with HR. An answer fills the record only where
+     it has nothing yet (work days: still the default Mon–Fri), or where the record still has the intern's own earlier
+     answer, so they can fix a typo. Where HR, the HR sheet or the attendance system already set something else, the
+     record keeps it and the answer waits for HR: the page says "Sent. HR will check it against your record", the bell
+     and the record's OJT details show it with **Use** and **Keep**, and HR typing a value in the profile also settles it.
+     Sending the record's value withdraws it; sending another replaces the one waiting.
   2. **Requirements**: each file is sent to HR the moment it finishes uploading, and its card turns green with
      "Sent to HR", the file name and the time. While sending, the card shows a progress bar with the percentage and a
      **Cancel** button; if nothing gets through for 45 seconds it stops and says so. A failed upload stays on the card
@@ -222,7 +234,8 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
      before anything is sent). A paper that is not ready yet can be marked **I'll send this later**: the intern can
      still submit, HR's record shows "Intern will send it later", and sending the file later clears it. To submit,
      every requirement is either sent or marked for later.
-  3. **Review and submit**: everything at a glance, a confirmation box, then **Submit to HR**. A confirmation screen
+  3. **Review and submit**: everything at a glance (with the internship, "HR will check it" beside any answer still
+     waiting), a confirmation box, then **Submit to HR**. A confirmation screen
      shows when it was received. HR sees "submitted on …" in the Intern link dialog and in the record's history; if
      the intern changes something afterwards, the page asks them to submit again.
 
@@ -274,8 +287,18 @@ The plan for connecting both to APG Keystone later is in [docs/ONBOARD-CERTIFY-S
     list in one step, with the ticks as they were left.
   - In **Certificates made**, tick rows for the bulk actions: **Open ticked** (go through them in the editor),
     **Set date given** (one date on every ticked draft; issued ones keep theirs), **Issue** (any that still need a
-    detail, or whose text is too long to fit, are listed and not issued), **Download as ZIP**, and **Delete** (with a
+    detail, or whose text is too long to fit, are listed and not issued), **Download**, and **Delete** (with a
     confirmation, and Undo for 30 minutes).
+  - **Download** (in the ticked bar) gives the ticked certificates three ways: **One PDF for printing** (all of them in
+    one file, one certificate per page, in the order shown), **Separate PDFs (ZIP)** (one PDF each), or **Separate
+    pictures (ZIP)** (one JPG each at print quality, 300 dpi, A4). Each file inside is named after the certificate and
+    the person, like the PDFs: `Certificate of Completion - Juan S. Dela Cruz.jpg`, `Best in Listing - Juan S. Dela
+    Cruz (November 2026).pdf`; the download itself is named after what they are, how many and the day:
+    `Certificate of Completion - 4 for printing - 2026-11-30.pdf`, `Best in Listing (November 2026) - 3 pictures -
+    2026-11-30.zip`, or `APG certificates - 6 PDFs - 2026-11-30.zip` for a mix. Issued certificates are downloaded as
+    issued (a Certificate of Completion as filed on the intern's record in Onboard); drafts as they are now, marked
+    `- draft`. Pictures are drawn in the browser from those same PDFs (PDF.js, loaded only when pictures are made), so
+    they match the PDFs exactly. The editor's **More** menu has **Download as picture** for one certificate.
   - A certificate edited after it was issued shows **Changed since issued** in the list and a notice in the editor
     until it is issued again (changing it back to what was issued clears it), since the issued PDF has the earlier
     text.
@@ -420,7 +443,8 @@ The system is built around that:
   after 12 hours.
 - Files are never served as public links. Each one is checked by its real content (PDF, JPG, PNG, Word) before it is
   stored under a random name.
-- Intern links can only add information and upload scanned copies. They never send files back.
+- Intern links can only add information and upload scanned copies. They never send files back. Internship details HR
+  already set are never overwritten from a link: a different answer waits for HR to use or keep.
 - Sign-in attempts and intern-link requests are rate-limited, and writes from other websites are blocked. Ten wrong
   passwords lock out only that browser for 15 minutes; sign-ins through Certify count per browser too (Certify passes
   the browser's address to Onboard with the app key, and Onboard ignores that address without the key).

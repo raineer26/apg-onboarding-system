@@ -14,6 +14,7 @@ import { appUrl } from '../apps.ts';
 import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { useConfirm } from '../components/Dialog.tsx';
+import { ProposalNotices } from '../components/ProfileProposals.tsx';
 import { InternshipStatusText } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -310,6 +311,7 @@ export function HoursPanel({
       <h2 id="hours-heading" className="visually-hidden">
         OJT details
       </h2>
+      <ProposalNotices record={record} onRecord={onRecord} />
       <OjtFacts record={record} />
       {editing ? <UpdateHours record={record} onRecord={onRecord} onDone={onEditDone} /> : null}
 

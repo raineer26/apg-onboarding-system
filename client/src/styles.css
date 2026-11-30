@@ -243,6 +243,12 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .notice.is-error { color: var(--danger); background: rgba(239, 170, 146, .07); border-color: rgba(239, 170, 146, .4); }
 .notice.is-warning { color: var(--amber); background: rgba(233, 176, 76, .06); border-color: rgba(233, 176, 76, .35); }
 .notice strong { color: inherit; }
+/* On OJT details: what the intern sent through their link that differs from the record, with Use and Keep. */
+.proposal-notices { display: grid; gap: 8px; margin-bottom: 14px; }
+.proposal-notice { flex-wrap: wrap; align-items: center; font-size: var(--fs-14); }
+.proposal-text { flex: 1 1 260px; min-width: 0; }
+.proposal-from { color: var(--quiet); }
+.proposal-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .load-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 8px 8px 12px; color: var(--danger); background: rgba(239, 170, 146, .07); border: 1px solid rgba(239, 170, 146, .4); border-radius: var(--radius-md); font-size: var(--fs-12); }
 .empty-state { padding: 40px 24px; color: var(--muted); text-align: center; }
 .dialog-message { color: var(--muted); }
@@ -524,7 +530,11 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .row-more { display: inline-flex; opacity: 0; transition: opacity 140ms ease-out; }
 :is(.req-card, .doc-row):is(:hover, :focus-within) .row-more { opacity: 1; }
 @media (hover: none) { .row-more { opacity: 1; } }
-.doc-icons { display: inline-flex; align-items: center; justify-content: flex-start; gap: 2px; width: 94px; }
+/* On Documents rows the hover-only tools take no room until shown, so every row's buttons line up on the right edge. */
+.doc-row .row-more { display: none; }
+.doc-row:is(:hover, :focus-within) .row-more { display: inline-flex; }
+@media (hover: none) { .doc-row .row-more { display: inline-flex; } }
+.doc-icons { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
 /* No file yet: no empty space where the eye goes, so every row's buttons end at the same edge. */
 .doc-icons:empty { display: none; }
 .req-upload { color: var(--muted); border: 1px dashed rgba(198, 162, 84, .45); }
@@ -1236,6 +1246,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator { filter: invert(.75
 .notify-text strong { font-weight: 600; }
 .notify-text span { color: var(--muted); overflow-wrap: anywhere; }
 .notify-time { grid-column: 3; color: var(--quiet); font-size: var(--fs-12); white-space: nowrap; }
+/* An internship answer from the link that differs from the record: Use or Keep under the line, lined up with the text. */
+.notify-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 6px; padding: 0 10px 0 28px; }
+.notify-choice-done { color: var(--quiet); font-size: var(--fs-12); }
 .notify-empty { padding: 18px 14px; color: var(--muted); font-size: var(--fs-14); }
 .notify-foot { display: flex; justify-content: flex-end; padding: 6px 8px; border-top: 1px solid var(--line); }
 .help-hint { position: absolute; top: calc(100% + 12px); right: -10px; z-index: 60; display: grid; gap: 10px; width: min(300px, calc(100vw - 32px)); height: auto; padding: 12px 14px 10px; color: var(--muted); font-size: var(--fs-12); font-weight: 400; line-height: 1.5; letter-spacing: 0; text-align: left; white-space: normal; background: var(--surface-raised); border: 1px solid var(--line-bright); border-radius: var(--radius-md); box-shadow: 0 16px 38px rgba(0, 0, 0, .6); animation: fade-up 240ms var(--ease-soft) 500ms backwards; }

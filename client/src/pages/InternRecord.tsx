@@ -73,6 +73,7 @@ import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
 import { undoAction } from '../undo.ts';
 import { HoursPanel } from './HoursPanel.tsx';
+import { RECORD_CHANGED_EVENT } from '../components/ProfileProposals.tsx';
 import { MultiUploadDialog } from './MultiUploadDialog.tsx';
 import { appUrl } from '../apps.ts';
 import { ProfileDialog } from './ProfileDialog.tsx';
@@ -616,11 +617,11 @@ function DocumentRow({
             </span>
           </span>
         ) : null}
-        {/* Same slot on every row: the eye, then (on hover) replace and remove. */}
+        {/* The eye sits at the row's right edge, in line with the buttons on the other rows; replace and remove take no
+            room until the row is hovered or focused, and then appear just left of the eye. */}
         <span className="doc-icons">
           {doc.file ? (
             <>
-              <FilePreview align="end" file={doc.file} onView={() => onView({ file: doc.file!, title: meta.label })} />
               <span className="row-more">
                 <TipButton align="end" tip={busy ? 'Uploading…' : isCoc ? 'Upload a signed copy instead' : `Replace the ${meta.label}`} onClick={picker.open} disabled={busy}>
                   <Upload aria-hidden />
@@ -629,6 +630,7 @@ function DocumentRow({
                   <Trash2 aria-hidden />
                 </TipButton>
               </span>
+              <FilePreview align="end" file={doc.file} onView={() => onView({ file: doc.file!, title: meta.label })} />
             </>
           ) : null}
         </span>
@@ -906,6 +908,16 @@ export function InternRecordPage({ internId }: { internId: number }) {
   const toast = useToast();
   const idPictureRef = useRef<HTMLInputElement>(null);
 
+  // HR answered one of this intern's link answers from the bell: show the record as it is now.
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const next = (event as CustomEvent<InternRecord>).detail;
+      if (next?.id === internId) setData(next);
+    };
+    window.addEventListener(RECORD_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(RECORD_CHANGED_EVENT, onChanged);
+  }, [internId, setData]);
+
   // The picture of the printed ID: for interns the attendance system has no picture of (or a newer card).
   async function uploadIdPicture(internId: number, file: File) {
     if (file.size > MAX_UPLOAD_BYTES) return toast('That picture is larger than 15 MB.', 'error');
@@ -1055,7 +1067,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
               }}
               options={[
                 { value: 'requirements', label: 'Requirements' },
-                { value: 'hours', label: 'OJT details' },
+                { value: 'hours', label: `OJT details${record.proposals.length ? ` · ${record.proposals.length} to check` : ''}` },
                 { value: 'documents', label: `Documents${documentCount ? ` · ${documentCount}` : ''}` },
               ]}
             />

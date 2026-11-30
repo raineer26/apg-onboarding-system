@@ -1,4 +1,4 @@
-import { Award, CalendarDays, Copy, Download, Eye, FileBadge, Pencil, Save, Search, Sparkles, Trash2, Users } from 'lucide-react';
+import { Award, CalendarDays, Copy, Download, Eye, FileArchive, FileBadge, Image as ImageIcon, Pencil, Printer, Save, Search, Sparkles, Trash2, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   CERTIFICATE_KINDS,
@@ -17,6 +17,7 @@ import {
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog, useConfirm } from '../components/Dialog.tsx';
 import { FileViewer } from '../components/FileViewer.tsx';
+import { MoreMenu } from '../components/MoreMenu.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
 import { CertificateStatusText, LoadFailed, Segmented, Shell, formatTimestampDate, useLoad } from '../components/ui.tsx';
 import { useQueryState, useRouter } from '../router.tsx';
@@ -24,6 +25,7 @@ import { useToast } from '../toasts.tsx';
 import { undoAction } from '../undo.ts';
 import { CertificateArt } from './CertificateArt.tsx';
 import { NewCertificateDialog, type Starter } from './NewCertificateDialog.tsx';
+import { downloadFromServer, downloadPictures } from './certificateDownloads.ts';
 import { editorPath, forgetTicked, rememberTicked, rememberedTicked } from './certificateSet.ts';
 
 const DEFAULTS = { q: '', status: 'all', type: '', year: '' };
@@ -201,6 +203,20 @@ export function CertificatesPage() {
   const [selected, setSelected] = useState<Set<number>>(() => new Set(rememberedTicked()));
   useEffect(forgetTicked, []);
   const [working, setWorking] = useState<'save' | null>(null);
+  /** Pictures being made for download: how many are done. */
+  const [pictures, setPictures] = useState<{ done: number; total: number } | null>(null);
+
+  async function savePictures(items: CertificateSummary[]) {
+    setPictures({ done: 0, total: items.length });
+    try {
+      await downloadPictures(items, (done, total) => setPictures({ done, total }));
+      toast(items.length === 1 ? 'Picture saved.' : `${items.length} pictures saved in one ZIP.`, 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setPictures(null);
+    }
+  }
   const [dating, setDating] = useState(false);
   const [deletingTicked, setDeletingTicked] = useState(false);
   const [saveResults, setSaveResults] = useState<BatchSaveResult[] | null>(null);
@@ -463,10 +479,38 @@ export function CertificatesPage() {
                 {working === 'save' ? 'Issuing…' : `Issue ${toIssue.length}`}
               </button>
             ) : null}
-            <a className="btn btn-outline btn-small" href={`/api/certificates/zip?ids=${ticked.map((item) => item.id).join(',')}`} download>
-              <Download aria-hidden />
-              Download as ZIP
-            </a>
+            {ticked.length ? (
+              <MoreMenu
+                label={pictures ? `Pictures ${pictures.done} of ${pictures.total}…` : ticked.length > 1 ? `Download ${ticked.length}` : 'Download'}
+                icon={<Download aria-hidden />}
+                buttonClassName="btn btn-outline btn-small"
+                disabled={pictures !== null}
+                items={[
+                  {
+                    label: ticked.length > 1 ? 'One PDF for printing' : 'PDF',
+                    icon: <Printer aria-hidden />,
+                    hint: ticked.length > 1 ? `All ${ticked.length} in one file, one certificate per page` : 'The certificate as a PDF',
+                    onSelect: () => downloadFromServer(`/api/certificates/print?ids=${ticked.map((item) => item.id).join(',')}`),
+                  },
+                  ...(ticked.length > 1
+                    ? [
+                        {
+                          label: 'Separate PDFs (ZIP)',
+                          icon: <FileArchive aria-hidden />,
+                          hint: 'One PDF each, named by certificate and name',
+                          onSelect: () => downloadFromServer(`/api/certificates/zip?ids=${ticked.map((item) => item.id).join(',')}`),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: ticked.length > 1 ? 'Separate pictures (ZIP)' : 'Picture (JPG)',
+                    icon: <ImageIcon aria-hidden />,
+                    hint: ticked.length > 1 ? 'One JPG each, print quality (300 dpi)' : 'Print quality (300 dpi)',
+                    onSelect: () => void savePictures(ticked),
+                  },
+                ]}
+              />
+            ) : null}
             <button type="button" className="btn btn-outline btn-small is-danger" onClick={() => setDeletingTicked(true)} disabled={working !== null || !ticked.length}>
               <Trash2 aria-hidden />
               Delete

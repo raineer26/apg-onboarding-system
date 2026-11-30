@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { PDFDocument } from 'pdf-lib';
 import type { InternRecord } from '@apg/shared';
 // APG Onboard, started for real: Certify reaches it over HTTP exactly as it does on the office computer.
 import { createApp as createOnboardApp, createContext as createOnboardContext } from '../../server/src/app.ts';
@@ -451,6 +452,35 @@ describe('signatories, copies and several at once', () => {
     expect(body.readUInt32LE(0)).toBe(0x04034b50);
     expect(body.includes(Buffer.from('Best in Listing - Batch One (December 2026).pdf'))).toBe(true);
     expect(body.includes(Buffer.from('- draft.pdf'))).toBe(true);
+    // Named after what they are: both are Best in Listing for December 2026.
+    expect(zip.headers['content-disposition']).toContain('Best in Listing (December 2026) - 2 PDFs - ');
+
+    // All of them in one PDF for printing: one page per certificate, in the order chosen.
+    const getBinary = (url: string) =>
+      staff
+        .get(url)
+        .buffer(true)
+        .parse((response, done) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+    const print = await getBinary(`/api/certificates/print?ids=${certIds.join(',')}`);
+    expect(print.status).toBe(200);
+    expect(print.headers['content-type']).toContain('application/pdf');
+    expect(print.headers['content-disposition']).toContain('Best in Listing (December 2026) - 2 for printing - ');
+    const printed = await PDFDocument.load(print.body as Buffer);
+    expect(printed.getPageCount()).toBe(2);
+    // Mixed kinds are "APG certificates".
+    const mixed = await getBinary(`/api/certificates/print?ids=${[certIds[0], completion.body.certificates[0].id].join(',')}`);
+    expect(mixed.headers['content-disposition']).toContain('APG certificates - 2 for printing - ');
+    expect((await staff.get('/api/certificates/print?ids=')).status).toBe(400);
+
+    // One certificate as it is downloaded with others: the issued PDF, under its own name.
+    const one = await getBinary(`/api/certificates/${certIds[0]}/file`);
+    expect(one.status).toBe(200);
+    expect(one.headers['content-disposition']).toContain('Best in Listing - Batch One (December 2026).pdf');
+    expect((one.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
     for (const item of [...made.body.certificates, ...completion.body.certificates]) await hr.delete(`/api/certificates/${item.id}`);
   });
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  certificateBundleName,
+  checkInternship,
+  internshipText,
+  internshipUnset,
+  internshipValue,
   EMPLOYEE_ID_PATTERN,
   EMPTY_PROFILE,
   normalizeEmployeeId,
@@ -369,13 +374,13 @@ describe('reminder message', () => {
       'CV or Résumé: soft copy and physical copy',
     ]);
     const message = reminderMessage({
-      profile: { firstName: 'Ana', phone: '0917', school: 'X', course: '', emergencyContactName: 'Y' },
+      profile: { firstName: 'Ana', phone: '0917', school: 'X', course: '', emergencyContactName: 'Y', requiredHours: 0, startDate: '2026-06-01' },
       requirements,
       url: 'http://192.168.1.14:4310/submit/abc',
       linkExpiresOn: '2026-12-07',
     });
     expect(message).toContain('Hi Ana!');
-    expect(message).toContain('• Your details: course');
+    expect(message).toContain('• Your details: course, required OJT hours');
     expect(message).toContain('http://192.168.1.14:4310/submit/abc');
     expect(message).toContain('December 7, 2026');
     expect(message).toContain('hand the physical copies');
@@ -384,7 +389,7 @@ describe('reminder message', () => {
   it('thanks the intern when nothing is missing', () => {
     const requirements = REQUIREMENTS.map((def) => state(def.key, true, true));
     const message = reminderMessage({
-      profile: { firstName: 'Ana', phone: '1', school: '1', course: '1', emergencyContactName: '1' },
+      profile: { firstName: 'Ana', phone: '1', school: '1', course: '1', emergencyContactName: '1', requiredHours: 486, startDate: '2026-06-01' },
       requirements,
     });
     expect(message).toBe('Hi Ana! This is APG HR. Thank you, we have all your internship requirements.');
@@ -513,5 +518,47 @@ describe('batches, work days and outcomes', () => {
     expect(requirementStatus(medical, { submitted: false, hasFile: false, originalReceived: false, notNeeded: true })).toBe('not_needed');
     expect(requirementDone('not_needed')).toBe(true);
     expect(requirementDone('needs_scan')).toBe(false);
+  });
+});
+
+describe('downloading several certificates', () => {
+  const completion = { kind: 'completion' as const, awardPeriod: '', awardTitle: '' };
+  const listing = { kind: 'best_listing' as const, awardPeriod: 'November 2026', awardTitle: '' };
+  const custom = { kind: 'custom' as const, awardPeriod: '', awardTitle: 'Mr. and Ms. APG' };
+  it('names the file after what the certificates are, with how many and the day', () => {
+    expect(certificateBundleName([completion, completion, completion, completion], 'print', '2026-11-30')).toBe('Certificate of Completion - 4 for printing - 2026-11-30.pdf');
+    expect(certificateBundleName([listing, listing], 'pictures', '2026-11-30')).toBe('Best in Listing (November 2026) - 2 pictures - 2026-11-30.zip');
+    expect(certificateBundleName([custom], 'pdfs', '2026-11-30')).toBe('Mr. and Ms. APG - 1 PDF - 2026-11-30.zip');
+    expect(certificateBundleName([listing], 'pictures', '2026-11-30')).toBe('Best in Listing (November 2026) - 1 picture - 2026-11-30.zip');
+  });
+  it('calls a mix "APG certificates" and keeps characters Windows refuses out of the name', () => {
+    expect(certificateBundleName([completion, listing], 'pdfs', '2026-11-30')).toBe('APG certificates - 2 PDFs - 2026-11-30.zip');
+    expect(certificateBundleName([{ ...custom, awardTitle: 'Best: Team/Of the Year?' }], 'print', '2026-11-30')).toBe('Best TeamOf the Year - 1 for printing - 2026-11-30.pdf');
+  });
+});
+
+describe('the internship on the intern link', () => {
+  it('needs the hours, a real first day and at least one work day', () => {
+    const ok = { requiredHours: '486', startDate: '2026-06-01', workDays: ['mon', 'tue'] };
+    expect(checkInternship(ok, '2026-11-30')).toEqual({});
+    expect(Object.keys(checkInternship({ requiredHours: '', startDate: null, workDays: [] }, '2026-11-30'))).toEqual(['requiredHours', 'startDate', 'workDays']);
+    expect(checkInternship({ ...ok, requiredHours: '1,000' }, '2026-11-30')).toEqual({});
+    expect(checkInternship({ ...ok, requiredHours: '486.5' }, '2026-11-30')).toEqual({});
+    expect(checkInternship({ ...ok, requiredHours: '-5' }, '2026-11-30').requiredHours).toMatch(/number/);
+    expect(checkInternship({ ...ok, requiredHours: '486.125' }, '2026-11-30').requiredHours).toMatch(/two decimals/);
+    expect(checkInternship({ ...ok, startDate: '2028-01-01' }, '2026-11-30').startDate).toMatch(/next year/);
+    expect(checkInternship({ ...ok, workDays: ['mon', 'funday'] }, '2026-11-30').workDays).toBeTruthy();
+  });
+
+  it('treats no hours, no start date and the default Mon–Fri as not filled in yet', () => {
+    const blank = { requiredHours: 0, startDate: null, workDays: [...EMPTY_PROFILE.workDays] };
+    expect(internshipUnset(blank, 'requiredHours') && internshipUnset(blank, 'startDate') && internshipUnset(blank, 'workDays')).toBe(true);
+    const set = { requiredHours: 486.5, startDate: '2026-06-01', workDays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as typeof blank.workDays };
+    expect(internshipUnset(set, 'workDays')).toBe(false);
+    expect(internshipValue(set, 'requiredHours')).toBe('486.5');
+    expect(internshipValue(set, 'workDays')).toBe('mon,tue,wed,thu,fri,sat');
+    expect(internshipText('requiredHours', '486.5')).toBe('486.5 h');
+    expect(internshipText('startDate', '2026-06-01')).toBe('June 1, 2026');
+    expect(internshipText('workDays', 'mon,tue,wed,thu,fri,sat')).toBe('Mon–Sat');
   });
 });

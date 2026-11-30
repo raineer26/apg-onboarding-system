@@ -96,6 +96,10 @@ html:has(.submit-shell) { scroll-padding: 84px 0 120px; }
 .submit-group legend { float: left; display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 14px; padding: 0; color: var(--gold); font-size: .75rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
 .submit-group legend::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(198, 162, 84, .3), transparent); }
 .submit-group legend + * { clear: both; }
+.submit-group-note { margin: -4px 0 14px; }
+/* The day buttons a finger can hit on a phone. */
+.submit-shell .workday { min-width: 48px; height: 40px; font-size: .8125rem; }
+.submit-shell .field-label { color: var(--ink); font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .submit-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 /* Quarters of the row: names and contacts two to a row, the address across, Suffix and Gender a quarter each. */
 @media (min-width: 640px) {
@@ -225,6 +229,7 @@ body:has(.submit-actions) .toast-region { bottom: calc(92px + env(safe-area-inse
 .submit-review-list dt { color: var(--quiet); font-size: .8125rem; line-height: 1.4; }
 .submit-review-list dd { margin: 0; color: var(--ink); font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
 .submit-review-missing { color: var(--danger); font-weight: 500; }
+.submit-review-waiting { color: var(--quiet); font-weight: 400; }
 @media (min-width: 640px) {
   .submit-review-list > div { grid-template-columns: 180px minmax(0, 1fr); align-items: baseline; gap: 16px; }
 }

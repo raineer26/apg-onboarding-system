@@ -4,6 +4,8 @@ import {
   ACCEPT_ATTRIBUTE,
   ACCEPT_DESCRIPTION,
   type InternEditableField,
+  INTERN_INTERNSHIP_FIELDS,
+  type InternInternshipField,
   MAX_PHOTO_PAGES,
   MAX_UPLOAD_BYTES,
   PROFILE_FIELD_LABELS,
@@ -12,7 +14,11 @@ import {
   SUFFIX_OPTIONS,
   type SubmissionView,
   checkInternDetails,
+  checkInternship,
   formatDateLong,
+  formatHours,
+  internshipText,
+  todayIso,
   officeDay,
   normalizeMobile,
   tidyName,
@@ -20,12 +26,30 @@ import {
 import { ApiError, api, errorMessage, uploadWithProgress } from '../api.ts';
 import { Brand, formatTimestamp } from '../components/ui.tsx';
 import { useUnsavedWarning } from '../components/Dialog.tsx';
+import { WorkDaysPicker } from '../components/WorkDaysPicker.tsx';
 import { useToast } from '../toasts.tsx';
 import './submit.css';
 
 type Step = 'details' | 'requirements' | 'review' | 'done';
-type Values = Record<InternEditableField, string>;
-type Errors = Partial<Record<InternEditableField, string>>;
+/** Everything on the details step: personal and school details, then the internship (hours, start date, work days). */
+type FormField = InternEditableField | InternInternshipField;
+type Values = Record<FormField, string>;
+type Errors = Partial<Record<FormField, string>>;
+
+/** The form's values as the page opened: the record, with any internship answer still waiting for HR. */
+function fromView(view: SubmissionView): Values {
+  return {
+    ...(view.profile as Record<InternEditableField, string>),
+    requiredHours: view.internship.requiredHours ? formatHours(view.internship.requiredHours) : '',
+    startDate: view.internship.startDate ?? '',
+    workDays: view.internship.workDays.join(','),
+  };
+}
+
+/** The internship answers' problems, worded for the intern. */
+function internshipErrors(values: Values): Errors {
+  return checkInternship({ requiredHours: values.requiredHours, startDate: values.startDate || null, workDays: values.workDays.split(',').filter(Boolean) }, todayIso());
+}
 
 // --- Step 1: details -------------------------------------------------------------------------------------------
 
@@ -80,7 +104,7 @@ const GROUPS: { title: string; fields: FieldSpec[] }[] = [
 
 const OPTIONAL = new Set<InternEditableField>(['middleName', 'suffix']);
 /** The order fields are checked and focused in. */
-const FIELD_ORDER: InternEditableField[] = ['firstName', 'middleName', 'lastName', 'suffix', 'gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone', 'school', 'course'];
+const FIELD_ORDER: FormField[] = ['firstName', 'middleName', 'lastName', 'suffix', 'gender', 'phone', 'email', 'address', 'emergencyContactName', 'emergencyContactPhone', 'school', 'course', 'requiredHours', 'startDate', 'workDays'];
 
 /**
  * A field's problem, read out with the field (its aria-describedby points here). Not an alert of its own: when Save
@@ -88,6 +112,11 @@ const FIELD_ORDER: InternEditableField[] = ['firstName', 'middleName', 'lastName
  */
 function FieldError({ message }: { message?: string }) {
   return message ? <span className="field-error">{message}</span> : null;
+}
+
+/** Under an internship answer HR has yet to decide on (the record already had something else). */
+function Waiting({ field, view }: { field: InternInternshipField; view: SubmissionView }) {
+  return view.internship.pending.includes(field) ? <span className="field-hint">Sent. HR will check it against your record.</span> : null;
 }
 
 function DetailsStep({
@@ -104,7 +133,7 @@ function DetailsStep({
   // link on a shared computer), so a reload or a wrong tap back does not lose it.
   const draftKey = `apg-details-draft:${token.slice(0, 16)}`;
   const [opened] = useState<{ values: Values; restored: boolean }>(() => {
-    const fromServer = { ...view.profile } as Values;
+    const fromServer = fromView(view);
     try {
       const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as Partial<Values> | null;
       if (saved && FIELD_ORDER.some((field) => typeof saved[field] === 'string' && saved[field] !== (fromServer[field] ?? ''))) {
@@ -117,14 +146,15 @@ function DetailsStep({
   });
   const [values, setValues] = useState<Values>(opened.values);
   const [restored, setRestored] = useState(opened.restored);
-  const [touched, setTouched] = useState<Set<InternEditableField>>(() => new Set());
+  const [touched, setTouched] = useState<Set<FormField>>(() => new Set());
   const [showAll, setShowAll] = useState(false);
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const errors: Errors = { ...checkInternDetails(values as SubmissionView['profile']), ...serverErrors };
-  const visibleError = (field: InternEditableField) => (showAll || touched.has(field) ? errors[field] : undefined);
-  const dirty = FIELD_ORDER.some((field) => (values[field] ?? '') !== (view.profile[field] ?? ''));
+  const original = fromView(view);
+  const errors: Errors = { ...checkInternDetails(values as SubmissionView['profile']), ...internshipErrors(values), ...serverErrors };
+  const visibleError = (field: FormField) => (showAll || touched.has(field) ? errors[field] : undefined);
+  const dirty = FIELD_ORDER.some((field) => (values[field] ?? '') !== (original[field] ?? ''));
   const errorCount = Object.keys(errors).length;
   useUnsavedWarning(dirty && !saving);
   useEffect(() => {
@@ -136,7 +166,7 @@ function DetailsStep({
     }
   }, [dirty, values, draftKey]);
 
-  const set = (field: InternEditableField, value: string) => {
+  const set = (field: FormField, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setServerErrors((current) => {
       if (!(field in current)) return current;
@@ -165,14 +195,24 @@ function DetailsStep({
     }
     setSaving(true);
     try {
-      const data = await api<SubmissionView>(`/submit/${token}/profile`, { method: 'PATCH', body: values, quiet401: true });
+      // The internship answers go only when changed: one HR has yet to decide on is not sent again with every save.
+      const body: Partial<Values> = {};
+      for (const field of Object.keys(values) as FormField[]) {
+        if (!(INTERN_INTERNSHIP_FIELDS as readonly string[]).includes(field) || values[field] !== original[field]) body[field] = values[field];
+      }
+      const data = await api<SubmissionView>(`/submit/${token}/profile`, { method: 'PATCH', body, quiet401: true });
       try {
         sessionStorage.removeItem(draftKey);
       } catch {
         // See above.
       }
       setRestored(false);
-      toast('Your details are saved.');
+      const waiting = data.internship.pending.filter((field) => !view.internship.pending.includes(field));
+      toast(
+        waiting.length
+          ? `Your details are saved. HR already had something else for your ${waiting.map((field) => PROFILE_FIELD_LABELS[field].toLowerCase().replace('ojt', 'OJT')).join(' and ')}, so they will check it.`
+          : 'Your details are saved.',
+      );
       onSaved(data);
     } catch (err) {
       const fields = err instanceof ApiError ? (err.fields ?? (err.field ? { [err.field]: err.message } : null)) : null;
@@ -223,7 +263,7 @@ function DetailsStep({
               type="button"
               className="link-button"
               onClick={() => {
-                setValues({ ...view.profile } as Values);
+                setValues(fromView(view));
                 setRestored(false);
               }}
             >
@@ -291,6 +331,65 @@ function DetailsStep({
           </div>
         </fieldset>
       ))}
+
+      <fieldset className="submit-group">
+        <legend>Your internship</legend>
+        <p className="submit-hint submit-group-note">Your school sets the required hours; check your OJT papers if you are not sure. HR can correct these later.</p>
+        <div className="submit-grid">
+          <div className="field submit-field s-1">
+            <label htmlFor="submit-requiredHours">{PROFILE_FIELD_LABELS.requiredHours}</label>
+            <input
+              id="submit-requiredHours"
+              className="input tabular"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="e.g. 486"
+              value={values.requiredHours}
+              aria-invalid={Boolean(visibleError('requiredHours'))}
+              aria-describedby="submit-requiredHours-error"
+              onChange={(event) => set('requiredHours', event.target.value.replace(/[^\d.,]/g, ''))}
+              onBlur={() => setTouched((current) => new Set(current).add('requiredHours'))}
+            />
+            <span id="submit-requiredHours-error">
+              {visibleError('requiredHours') ? <FieldError message={visibleError('requiredHours')} /> : <Waiting field="requiredHours" view={view} />}
+            </span>
+          </div>
+          <div className="field submit-field s-1">
+            <label htmlFor="submit-startDate">First day at APG</label>
+            <input
+              id="submit-startDate"
+              className="input"
+              type="date"
+              min="2020-01-01"
+              value={values.startDate}
+              aria-invalid={Boolean(visibleError('startDate'))}
+              aria-describedby="submit-startDate-error"
+              onChange={(event) => set('startDate', event.target.value)}
+              onBlur={() => setTouched((current) => new Set(current).add('startDate'))}
+            />
+            <span id="submit-startDate-error">
+              {visibleError('startDate') ? <FieldError message={visibleError('startDate')} /> : <Waiting field="startDate" view={view} />}
+            </span>
+          </div>
+          <div className="field submit-field s-2">
+            <span className="field-label" id="submit-workDays-label">
+              Days you report
+            </span>
+            <WorkDaysPicker
+              id="submit-workDays"
+              value={values.workDays}
+              onChange={(value) => {
+                set('workDays', value);
+                setTouched((current) => new Set(current).add('workDays'));
+              }}
+            />
+            <span id="submit-workDays-error">
+              {visibleError('workDays') ? <FieldError message={visibleError('workDays')} /> : <Waiting field="workDays" view={view} />}
+            </span>
+          </div>
+        </div>
+      </fieldset>
 
       {showAll && errorCount ? (
         <div className="notice is-error" role="alert">
@@ -627,6 +726,12 @@ async function shrinkPhoto(file: File): Promise<Blob> {
 
 // --- Step 3: review and submit ---------------------------------------------------------------------------------
 
+/** The internship answers are all there and make sense (as the page shows them: an answer waiting for HR counts). */
+function detailsInternshipOk(view: SubmissionView): boolean {
+  const { requiredHours, startDate, workDays } = view.internship;
+  return Object.keys(checkInternship({ requiredHours: requiredHours || '', startDate, workDays }, todayIso())).length === 0;
+}
+
 function ReviewStep({ token, view, onView, onEdit }: { token: string; view: SubmissionView; onView: (view: SubmissionView) => void; onEdit: (step: Step) => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -634,7 +739,7 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
   const p = view.profile;
   const unanswered = view.requirements.filter((item) => !item.fileName && !item.later);
   const later = view.requirements.filter((item) => !item.fileName && item.later);
-  const detailsOk = Object.keys(checkInternDetails(p)).length === 0;
+  const detailsOk = Object.keys(checkInternDetails(p)).length === 0 && detailsInternshipOk(view);
   const ready = detailsOk && unanswered.length === 0;
   const fullName = [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ');
   const rows: [string, string][] = [
@@ -646,6 +751,13 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
     ['Emergency contact', [p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(' · ')],
     ['School', [p.school, p.course].filter(Boolean).join(' · ')],
   ];
+  const internship = view.internship;
+  const internshipRows: [string, string, boolean][] = [
+    [PROFILE_FIELD_LABELS.requiredHours, internship.requiredHours ? internshipText('requiredHours', String(internship.requiredHours)) : '', internship.pending.includes('requiredHours')],
+    ['First day at APG', internship.startDate ? formatDateLong(internship.startDate) : '', internship.pending.includes('startDate')],
+    ['Days you report', internship.workDays.length ? internshipText('workDays', internship.workDays.join(',')) : '', internship.pending.includes('workDays')],
+  ];
+
 
   async function submit() {
     if (!confirmed) {
@@ -677,6 +789,15 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
             <div key={label}>
               <dt>{label}</dt>
               <dd>{value || <span className="submit-review-missing">Missing</span>}</dd>
+            </div>
+          ))}
+          {internshipRows.map(([label, value, waiting]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {value || <span className="submit-review-missing">Missing</span>}
+                {value && waiting ? <span className="submit-review-waiting"> · HR will check it</span> : null}
+              </dd>
             </div>
           ))}
         </dl>
@@ -760,7 +881,7 @@ const STEPS: { key: Exclude<Step, 'done'>; label: string; short: string }[] = [
 
 /** Three numbered dots on a line, each with its name and where it stands; tap one to go to that step. */
 function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo: (step: Step) => void }) {
-  const detailsOk = Object.keys(checkInternDetails(view.profile)).length === 0;
+  const detailsOk = Object.keys(checkInternDetails(view.profile)).length === 0 && detailsInternshipOk(view);
   const sent = view.requirements.filter((item) => item.fileName).length;
   const later = view.requirements.filter((item) => !item.fileName && item.later).length;
   const done: Record<Exclude<Step, 'done'>, boolean> = {
@@ -823,7 +944,7 @@ export function SubmitPage({ token }: { token: string }) {
       .then((data) => {
         setView(data);
         // Pick up where they left off.
-        const detailsOk = Object.keys(checkInternDetails(data.profile)).length === 0;
+        const detailsOk = Object.keys(checkInternDetails(data.profile)).length === 0 && detailsInternshipOk(data);
         setStep(data.submittedAt && !data.changedSinceSubmit ? 'done' : detailsOk ? 'requirements' : 'details');
       })
       .catch((err) => setFailure({ status: err instanceof ApiError ? err.status : 0, message: errorMessage(err) }));

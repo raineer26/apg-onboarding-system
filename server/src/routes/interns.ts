@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   EMPTY_PROFILE,
+  INTERN_INTERNSHIP_FIELDS,
   type InternProfile,
   type ProfileField,
   PROFILE_FIELD_LABELS,
@@ -14,6 +15,9 @@ import {
   INTERNSHIP_STATUS_LABEL,
   isIsoDate,
   todayIso,
+  formatDateLong,
+  internshipText,
+  internshipValue,
 } from '@apg/shared';
 import {
   deleteIntern,
@@ -36,6 +40,7 @@ import { HttpError, badRequest, currentUser, handle, idParam, notFound } from '.
 import {
   checkDates,
   checkEmployeeId,
+  closeProposal,
   createLink,
   ensureRequirementRow,
   getInternRow,
@@ -45,6 +50,7 @@ import {
   listSummaries,
   loadRecord,
   logActivity,
+  openProposals,
   parseProfile,
   revokeLink,
   rowToProfile,
@@ -132,6 +138,13 @@ export function internRoutes(ctx: AppContext): Router {
       }
       if (changed.length > 0) {
         updateIntern(db, id, changes);
+        // HR set a detail the intern also sent through their link: that answer is decided (used when HR typed the same).
+        const after = { ...before, ...changes };
+        for (const proposal of openProposals(db, id)) {
+          if (changed.includes(proposal.field)) {
+            closeProposal(db, proposal.id, internshipValue(after, proposal.field) === proposal.value ? 'used' : 'kept', user.name);
+          }
+        }
         if (changed.includes('completedHours')) run(db, 'UPDATE interns SET hours_as_of = :day WHERE id = :id', { day: hoursAsOf, id });
         const names = changed.map((field) => (field === 'gender' ? 'gender' : PROFILE_FIELD_LABELS[field].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())));
         logActivity(
@@ -162,6 +175,42 @@ export function internRoutes(ctx: AppContext): Router {
           });
           logActivity(db, id, user.name, archived ? 'Archived the record' : 'Restored the record from the archive');
         }
+      }
+      res.json(loadRecord(db, id));
+    }),
+  );
+
+  /**
+   * An internship detail the intern sent through their link that differs from the record: HR uses it (the record
+   * takes it) or keeps the record as it is. Shown on the bell and on the intern's OJT details.
+   */
+  router.post(
+    '/interns/:id/proposals/:proposalId',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      const proposalId = idParam(req, 'proposalId');
+      const use = (req.body as { use?: unknown } | undefined)?.use;
+      if (typeof use !== 'boolean') throw badRequest('Choose Use or Keep.');
+      const proposal = openProposals(db, id).find((item) => item.id === proposalId);
+      if (!proposal) throw new HttpError(409, 'This was already answered. Open the intern again to see the record as it is now.');
+      const before = rowToProfile(getInternRow(db, id));
+      const field = proposal.field;
+      const label = PROFILE_FIELD_LABELS[field].toLowerCase().replace('ojt', 'OJT');
+      const sent = internshipText(field, proposal.value);
+      const had = internshipText(field, internshipValue(before, field));
+      if (use) {
+        const changes = parseProfile({ [field]: field === 'workDays' ? proposal.value.split(',') : proposal.value }, [field]);
+        if (changes.startDate && before.endDate && before.endDate < changes.startDate) {
+          throw badRequest(`That start date is after the end date (${formatDateLong(before.endDate)}). Change the end date first, then use it.`, 'startDate');
+        }
+        checkDates({ ...before, ...changes });
+        updateIntern(db, id, changes);
+        closeProposal(db, proposal.id, 'used', user.name);
+        logActivity(db, id, user.name, `Used the ${label} the intern sent: ${sent} (was ${had})`);
+      } else {
+        closeProposal(db, proposal.id, 'kept', user.name);
+        logActivity(db, id, user.name, `Kept the ${label} at ${had} (the intern sent ${sent})`);
       }
       res.json(loadRecord(db, id));
     }),

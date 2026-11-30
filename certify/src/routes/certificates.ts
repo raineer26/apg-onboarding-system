@@ -1,14 +1,17 @@
 import fs from 'node:fs';
 import { Router } from 'express';
+import { PDFDocument } from 'pdf-lib';
 import {
   type CertificateDraft,
   type CertificateEditorData,
   type CertificateKind,
   type CertificateMember,
   type CertificateSample,
+  type CertificateSummary,
   type CertifyInternDetail,
   EMPTY_PROFILE,
   type InternProfile,
+  certificateBundleName,
   certificateKindInfo,
   certificateTexts,
   certificateValues,
@@ -67,6 +70,19 @@ function optionalInternId(value: unknown): number | null {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
+/** A Content-Disposition value for a file name, with the UTF-8 form for names with accents (ñ, é). */
+function disposition(name: string, inline = false): string {
+  const ascii = name.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+  return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+/** A downloaded certificate: the file's bytes, its name and what it is (a PDF, or a picture for an uploaded signed copy). */
+interface DownloadFile {
+  data: Buffer;
+  name: string;
+  type: string;
+}
+
 /** The made-up person on the design previews. */
 const SAMPLE_PROFILE: InternProfile = {
   ...EMPTY_PROFILE,
@@ -103,6 +119,44 @@ export function certificateRoutes(ctx: CertifyContext): Router {
       printSignatures: row.print_signatures === 1,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * The file a certificate is downloaded as, alone or with others: the issued PDF where there is one (for a Certificate
+   * of Completion, the one filed on the intern's record in Onboard, which may be an uploaded signed copy), otherwise the
+   * current draft, drawn now.
+   */
+  async function downloadFile(row: CertificateRow, summary: CertificateSummary): Promise<DownloadFile> {
+    if (summary.file) {
+      try {
+        let data: Buffer | null = null;
+        if (row.kind === 'completion' && row.intern_id) {
+          data = Buffer.from(await (await ctx.onboard.completionFile(row.intern_id)).arrayBuffer());
+        } else {
+          const stored = ctx.files.get(db, summary.file.id);
+          data = stored ? fs.readFileSync(ctx.files.pathFor(stored.storage_name)) : null;
+        }
+        if (data) {
+          const type = summary.file.mimeType || 'application/pdf';
+          const name = summary.file.originalName;
+          const withExt = type === 'application/pdf' && !name.toLowerCase().endsWith('.pdf') ? `${name}.pdf` : name;
+          return { data, name: withExt, type };
+        }
+      } catch {
+        // Not reachable just now: the draft is drawn instead.
+      }
+    }
+    const rendered = await renderCertificate(ctx, row, summary.status === 'draft');
+    return { data: Buffer.from(rendered.pdf), name: rendered.fileName, type: 'application/pdf' };
+  }
+
+  /** The certificates in ?ids=, in the order given, each with its list summary. */
+  async function chosen(query: unknown): Promise<{ row: CertificateRow; summary: CertificateSummary }[]> {
+    const ids = parseIds(String(query ?? '').split(','));
+    if (!ids.length) throw badRequest('Choose at least one certificate.');
+    const rows = ids.map((id) => getCertificateRow(db, id));
+    const summaries = new Map((await listCertificates(ctx)).map((item) => [item.id, item]));
+    return rows.map((row) => ({ row, summary: summaries.get(row.id)! }));
   }
 
   async function editorData(row: CertificateRow): Promise<CertificateEditorData> {
@@ -166,51 +220,71 @@ export function certificateRoutes(ctx: CertifyContext): Router {
     }),
   );
 
-  /** One ZIP with the chosen certificates: the issued PDF where there is one, otherwise the current draft. */
+  /**
+   * One ZIP with the chosen certificates, one PDF each (the issued PDF where there is one, otherwise the current draft),
+   * each named after the certificate and the person: "Certificate of Completion - Juan S. Dela Cruz.pdf".
+   */
   router.get(
     '/certificates/zip',
     handle(async (req, res) => {
-      const ids = parseIds(String(req.query.ids ?? '').split(','));
-      if (!ids.length) throw badRequest('Choose at least one certificate.');
-      const rows = ids.map((id) => getCertificateRow(db, id));
-      const summaries = new Map((await listCertificates(ctx)).map((item) => [item.id, item]));
+      const list = await chosen(req.query.ids);
       const used = new Set<string>();
       const unique = (name: string) => {
         let candidate = name;
-        for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = name.replace(/\.pdf$/i, ` (${n}).pdf`);
+        for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = name.replace(/(\.[a-z0-9]+)?$/i, ` (${n})$1`);
         used.add(candidate.toLowerCase());
         return candidate;
       };
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="APG certificates ${new Date().toISOString().slice(0, 10)}.zip"`);
+      res.setHeader('Content-Disposition', disposition(certificateBundleName(list.map((item) => item.summary), 'pdfs', todayIso())));
       res.setHeader('Cache-Control', 'private, no-store');
       const zip = new ZipWriter(res);
-      for (const row of rows) {
-        const summary = summaries.get(row.id)!;
-        let data: Buffer | null = null;
-        let name = '';
-        if (summary.file) {
-          try {
-            if (row.kind === 'completion' && row.intern_id) {
-              data = Buffer.from(await (await ctx.onboard.completionFile(row.intern_id)).arrayBuffer());
-            } else {
-              const stored = ctx.files.get(db, summary.file.id);
-              data = stored ? fs.readFileSync(ctx.files.pathFor(stored.storage_name)) : null;
-            }
-          } catch {
-            data = null;
-          }
-          name = summary.file.originalName.toLowerCase().endsWith('.pdf') ? summary.file.originalName : `${summary.file.originalName}.pdf`;
-        }
-        if (!data) {
-          const rendered = await renderCertificate(ctx, row, summary.status === 'draft');
-          data = Buffer.from(rendered.pdf);
-          name = rendered.fileName;
-        }
-        await zip.add(unique(name), data);
+      for (const { row, summary } of list) {
+        const file = await downloadFile(row, summary);
+        await zip.add(unique(file.name), file.data);
       }
       await zip.finish();
       res.end();
+    }),
+  );
+
+  /**
+   * The chosen certificates in one PDF, one certificate per page in the order chosen, for printing them all at once.
+   * An uploaded signed copy that is a picture gets a page of its own, fitted to the certificate's page size.
+   */
+  router.get(
+    '/certificates/print',
+    handle(async (req, res) => {
+      const list = await chosen(req.query.ids);
+      const name = certificateBundleName(list.map((item) => item.summary), 'print', todayIso());
+      const merged = await PDFDocument.create();
+      merged.setTitle(name.replace(/\.pdf$/i, ''));
+      merged.setCreator('APG Internship Onboarding and Records System');
+      merged.setProducer('APG Internship Onboarding and Records System');
+      let pageSize: [number, number] = [841.89, 595.28]; // A4 landscape, until a certificate says otherwise
+      for (const { row, summary } of list) {
+        const file = await downloadFile(row, summary);
+        if (file.type === 'application/pdf') {
+          const source = await PDFDocument.load(file.data, { ignoreEncryption: true });
+          for (const page of await merged.copyPages(source, source.getPageIndices())) {
+            merged.addPage(page);
+            pageSize = [page.getWidth(), page.getHeight()];
+          }
+        } else if (file.type === 'image/jpeg' || file.type === 'image/png') {
+          const image = file.type === 'image/png' ? await merged.embedPng(file.data) : await merged.embedJpg(file.data);
+          const landscape = image.width >= image.height;
+          const [w, h] = landscape ? [Math.max(...pageSize), Math.min(...pageSize)] : [Math.min(...pageSize), Math.max(...pageSize)];
+          const page = merged.addPage([w, h]);
+          const scale = Math.min(w / image.width, h / image.height);
+          page.drawImage(image, { x: (w - image.width * scale) / 2, y: (h - image.height * scale) / 2, width: image.width * scale, height: image.height * scale });
+        }
+      }
+      if (!merged.getPageCount()) throw badRequest('None of the chosen certificates could be put in one PDF.');
+      const bytes = await merged.save();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', disposition(name));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(Buffer.from(bytes));
     }),
   );
 
@@ -271,6 +345,23 @@ export function certificateRoutes(ctx: CertifyContext): Router {
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'");
       res.send(Buffer.from(pdf));
+    }),
+  );
+
+  /**
+   * One certificate as it is downloaded with others (the issued file where there is one, otherwise the draft), under its
+   * proper name. The Certificates page turns these into pictures.
+   */
+  router.get(
+    '/certificates/:id/file',
+    handle(async (req, res) => {
+      const row = getCertificateRow(db, idParam(req));
+      const summary = await summaryFor(ctx, row);
+      const file = await downloadFile(row, summary);
+      res.setHeader('Content-Type', file.type);
+      res.setHeader('Content-Disposition', disposition(file.name));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(file.data);
     }),
   );
 

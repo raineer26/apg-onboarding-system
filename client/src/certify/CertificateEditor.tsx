@@ -10,6 +10,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  Image as ImageIcon,
   PenLine,
   Plus,
   Redo2,
@@ -60,6 +61,7 @@ import { useSession } from '../session.tsx';
 import { useToast } from '../toasts.tsx';
 import { CertificateArt } from './CertificateArt.tsx';
 import { MembersPicker, NewCertificateDialog, openCompletionCertificate } from './NewCertificateDialog.tsx';
+import { downloadEditorPicture } from './certificateDownloads.ts';
 import { editorPath, readCertificateSet } from './certificateSet.ts';
 
 type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -733,6 +735,19 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
                 hint: 'Reuse this wording for future certificates',
                 onSelect: async () => {
                   if (await saveNow()) setSavingTemplate(true);
+                },
+              },
+              {
+                label: 'Download as picture',
+                icon: <ImageIcon aria-hidden />,
+                hint: 'A JPG of what is shown, print quality (300 dpi)',
+                onSelect: async () => {
+                  if (!(await saveNow())) return;
+                  try {
+                    await downloadEditorPicture(id, inRecord && !changedSinceIssued);
+                  } catch (error) {
+                    toast(errorMessage(error), 'error');
+                  }
                 },
               },
             ]}

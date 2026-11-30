@@ -13,8 +13,8 @@ into two apps:
 | APG Onboard keeps | APG Certify takes |
 |---|---|
 | Interns list, intern page, ID card, requirements, OJT hours, work days and suspensions | Certificates page and the certificate editor |
-| Intern links (the intern's phone page), Remind intern | Templates, signatories, signature pictures |
-| Schools directory, attention strip, search | Batch prepare / issue / ZIP download |
+| Intern links (the intern's phone page, including required OJT hours, start date and work days; answers that differ from the record wait for HR to use or keep), Remind intern | Templates, signatories, signature pictures |
+| Schools directory, attention strip, search | Batch prepare / issue / download (one PDF for printing, PDFs or pictures in a ZIP) |
 | Attendance import (later: live sync), backups | Certificates for non-interns and groups |
 | The **Certificate of Completion slot** on the intern's Documents tab (shows the issued PDF) | Making and issuing the CoC |
 
@@ -37,8 +37,9 @@ What Keystone does **not** hold, so it stays in Onboard:
 
 - **Hours as a total.** Keystone has daily time-in/time-out rows; "hours rendered" is worked out from them (Onboard
   already does this: 8:00–17:00 less the 12:00–13:00 lunch, at most 8 a day).
-- **Required hours and end dates** (each school's own number), **school, course, email, mobile, address, emergency
-  contact**, the **requirements checklist and its files**, intern links.
+- **Required hours and end dates** (each school's own number; the intern can now give the hours, start date and work
+  days on their link), **school, course, email, mobile, address, emergency contact**, the **requirements checklist and
+  its files**, intern links.
 - **ID card pictures.** They stay on the computer that made the card (ID Maker) and the kiosk; only the `.apbackup`
   carries them today.
 

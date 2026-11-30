@@ -3,12 +3,15 @@ import { REQUIREMENTS, physicalDone, scanDone } from './requirements.ts';
 import type { InternProfile, RequirementState } from './types.ts';
 
 /** Profile details the intern can fill in themselves, worth asking for when they are still empty. */
-type DetailField = 'phone' | 'school' | 'course' | 'emergencyContactName';
+type DetailField = 'phone' | 'school' | 'course' | 'emergencyContactName' | 'requiredHours' | 'startDate';
 const DETAIL_FIELDS: { key: DetailField; label: string }[] = [
   { key: 'phone', label: 'mobile number' },
   { key: 'school', label: 'school' },
   { key: 'course', label: 'course' },
   { key: 'emergencyContactName', label: 'emergency contact' },
+  // Also asked on the intern link (work days are not: they start as Mon–Fri).
+  { key: 'requiredHours', label: 'required OJT hours' },
+  { key: 'startDate', label: 'start date' },
 ];
 
 export interface ReminderInput {
@@ -22,7 +25,9 @@ export interface ReminderInput {
 
 /** Profile details still empty that the intern can fill in on their page. */
 export function missingDetails(profile: ReminderInput['profile']): string[] {
-  return DETAIL_FIELDS.filter((field) => !String(profile[field.key] ?? '').trim()).map((field) => field.label);
+  return DETAIL_FIELDS.filter((field) => (field.key === 'requiredHours' ? !profile.requiredHours : !String(profile[field.key] ?? '').trim())).map(
+    (field) => field.label,
+  );
 }
 
 /** What the intern still owes HR, one line each. Empty when everything is in. */

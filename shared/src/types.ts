@@ -86,6 +86,29 @@ export const INTERN_EDITABLE_FIELDS = [
 
 export type InternEditableField = (typeof INTERN_EDITABLE_FIELDS)[number];
 
+/**
+ * The internship details an intern also answers through their link (the school sets the hours; they know their first
+ * day and their schedule). An answer fills the record only where the field is still empty (work days: still the default
+ * Mon–Fri). Where HR, the HR sheet or the attendance system already set something different, the answer waits as a
+ * proposal until HR uses it or keeps theirs, so nothing HR set is overwritten without HR choosing it.
+ */
+export const INTERN_INTERNSHIP_FIELDS = ['requiredHours', 'startDate', 'workDays'] as const satisfies readonly ProfileField[];
+
+export type InternInternshipField = (typeof INTERN_INTERNSHIP_FIELDS)[number];
+
+/** What an intern sent through their link for an internship detail HR had already filled differently. */
+export interface ProfileProposal {
+  id: number;
+  field: InternInternshipField;
+  /** As sent: "600", "2026-06-29", "mon,tue,wed,thu,fri,sat". */
+  value: string;
+  /** What the record had when it was sent, in the same form. */
+  current: string;
+  createdAt: string;
+  /** null while it waits for HR; "used" or "kept" once HR chose. */
+  resolution: 'used' | 'kept' | null;
+}
+
 export const PROFILE_FIELD_LABELS: Record<ProfileField, string> = {
   firstName: 'First name',
   middleName: 'Middle name',
@@ -328,6 +351,8 @@ export interface InternRecord {
   scansNeeded: boolean;
   /** Every suspension the intern has had, newest first (past ones too). */
   suspensions: Suspension[];
+  /** Internship details the intern sent through their link that differ from the record and wait for HR. */
+  proposals: ProfileProposal[];
 }
 
 /** One person from an attendance system backup, and what importing them would do here. */
@@ -471,6 +496,8 @@ export interface NotificationItem {
   createdAt: string;
   /** New since this HR account last opened the bell. */
   unseen: boolean;
+  /** When the intern sent an internship detail that differs from the record: HR can use it or keep theirs from the bell. */
+  proposal?: ProfileProposal | null;
 }
 
 export interface NotificationsView {
@@ -693,6 +720,11 @@ export interface SubmissionView {
   /** They changed details or files through the link after submitting. */
   changedSinceSubmit: boolean;
   profile: Pick<InternProfile, InternEditableField>;
+  /**
+   * Required OJT hours, start date and work days: what the record has, or what the intern sent where HR has yet to
+   * confirm it (those fields are listed in `pending`).
+   */
+  internship: { requiredHours: number; startDate: string | null; workDays: WorkDay[]; pending: InternInternshipField[] };
   requirements: {
     key: RequirementKey;
     submitted: boolean;

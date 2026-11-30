@@ -11,7 +11,20 @@ export interface MenuItem {
 }
 
 /** A "More" button that opens a short list of less-used actions. Arrow keys move, Esc or a click outside closes. */
-export function MoreMenu({ label = 'More', items }: { label?: string; items: MenuItem[] }) {
+export function MoreMenu({
+  label = 'More',
+  items,
+  icon,
+  buttonClassName = 'btn btn-outline',
+  disabled = false,
+}: {
+  label?: string;
+  items: MenuItem[];
+  /** Shown before the label, e.g. a download icon. */
+  icon?: ReactNode;
+  buttonClassName?: string;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -43,12 +56,14 @@ export function MoreMenu({ label = 'More', items }: { label?: string; items: Men
       <button
         ref={buttonRef}
         type="button"
-        className="btn btn-outline"
+        className={buttonClassName}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        disabled={disabled}
         onClick={() => setOpen((value) => !value)}
       >
+        {icon}
         {label}
         <ChevronDown aria-hidden className={`more-menu-chevron${open ? ' is-open' : ''}`} />
       </button>

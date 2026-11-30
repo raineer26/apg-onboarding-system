@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { type NotificationItem, type NotificationsView, formatFullName } from '@apg/shared';
+import { type ProposalRow, toProposal } from '../records.ts';
 import { type AppContext, INTERN_ACTOR } from '../context.ts';
 import { all, one, run } from '../db/index.ts';
 import { badRequest, currentUser, handle } from '../http.ts';
@@ -35,6 +36,17 @@ export function notificationRoutes(ctx: AppContext): Router {
           LIMIT :limit`,
         { actor: INTERN_ACTOR, limit: LIST_SIZE },
       );
+      // Internship details the intern sent that differ from the record: open ones get Use and Keep on the bell, decided
+      // ones say what HR chose. Withdrawn ones (the intern sent the record's value after all) show as a plain line.
+      const ids = rows.map((row) => row.id);
+      const proposals = new Map(
+        (ids.length
+          ? all<ProposalRow>(db, `SELECT * FROM profile_proposals WHERE activity_id IN (${ids.map((_, i) => `:a${i}`).join(', ')})`, Object.fromEntries(ids.map((value, i) => [`a${i}`, value])))
+          : []
+        )
+          .filter((row) => row.resolution !== 'withdrawn')
+          .map((row) => [row.activity_id, toProposal(row)]),
+      );
       const unseen =
         one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM activity WHERE actor = :actor AND id > :seen AND created_at >= :since', {
           actor: INTERN_ACTOR,
@@ -50,6 +62,7 @@ export function notificationRoutes(ctx: AppContext): Router {
         action: row.action,
         createdAt: row.created_at,
         unseen: row.id > seen && row.created_at >= since,
+        proposal: proposals.get(row.id) ?? null,
       }));
       const view: NotificationsView = { unseen, items };
       res.json(view);

@@ -721,6 +721,28 @@ export function certificateTitle(item: { kind: CertificateKind; awardPeriod: str
   return item.awardPeriod && info.award ? `${info.label} · ${item.awardPeriod}` : info.label;
 }
 
+/** How several certificates are downloaded together: one PDF each (in a ZIP), one picture each (in a ZIP), or all of them in one PDF for printing. */
+export type CertificateBundle = 'pdfs' | 'pictures' | 'print';
+
+/**
+ * The file name for several certificates downloaded together. Named after what they are when they are all the same
+ * ("Certificate of Completion - 4 for printing - 2026-11-30.pdf", "Best in Listing (November 2026) - 3 pictures -
+ * 2026-11-30.zip"), otherwise "APG certificates - 6 PDFs - 2026-11-30.zip". Each file inside keeps its own name: the
+ * certificate and the person ("Certificate of Completion - Juan S. Dela Cruz.pdf").
+ */
+export function certificateBundleName(
+  items: { kind: CertificateKind; awardPeriod: string; awardTitle: string }[],
+  bundle: CertificateBundle,
+  date: string,
+): string {
+  const titles = new Set(items.map((item) => plainText(certificateTitle(item)).replace(/ · (.+)$/, ' ($1)')));
+  const label = (titles.size === 1 ? [...titles][0] : 'APG certificates').replace(/[\\/:*?"<>|]/g, '').trim() || 'APG certificates';
+  const count = items.length;
+  if (bundle === 'print') return `${label} - ${count} for printing - ${date}.pdf`;
+  if (bundle === 'pictures') return `${label} - ${count} ${count === 1 ? 'picture' : 'pictures'} - ${date}.zip`;
+  return `${label} - ${count} ${count === 1 ? 'PDF' : 'PDFs'} - ${date}.zip`;
+}
+
 /** A design shown with sample words, for picking which certificate to make. */
 export interface CertificateSample {
   template: CertificateTemplateInfo;
