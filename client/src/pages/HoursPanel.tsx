@@ -389,7 +389,7 @@ export function HoursPanel({
             </div>
             <span className="hours-big is-text">Google reviews</span>
             <span className="hours-small">
-              {record.reviews.done} of {record.reviews.total} checked. The Certificate of Completion can be prepared in APG Certify once every review below is
+              {record.reviews.done} of {record.reviews.total} checked. The Certificate of Completion can be issued in APG Certify once every review below is
               verified or waived.
             </span>
           </div>

@@ -168,7 +168,7 @@ Completion**, where an admin can also switch the rule off).
 Until every place is verified or waived, Onboard and Certify refuse three things: issuing the Certificate of Completion,
 uploading a signed copy of it, and marking the internship **Completed**. Drafts can still be prepared, awards are not
 held, and marking an intern Incomplete or Terminated stays free. Interns who already have a certificate, and past
-(archived) interns, are not asked. Reviews waiting for HR show in **Needs attention**, on the bell, in the reminder
+interns (archived before the rule began), are not asked; archiving an intern later does not lift the rule. Reviews waiting for HR show in **Needs attention**, on the bell, in the reminder
 message and on the print sheet, and stay on the record after archiving.
 
 ### Imports

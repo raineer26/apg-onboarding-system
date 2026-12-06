@@ -571,7 +571,10 @@ describe('the internship on the intern link', () => {
 describe('Google reviews before the Certificate of Completion', () => {
   it('accepts only Google Maps links, since HR opens them', () => {
     expect(googleMapsLink('https://maps.app.goo.gl/AbC123')).toBe('https://maps.app.goo.gl/AbC123');
-    expect(googleMapsLink(' maps.app.goo.gl/AbC123?g_st=ic ')).toBe('https://maps.app.goo.gl/AbC123?g_st=ic');
+    // What a phone's Share adds to a short link is dropped, so the same link sent twice is recognised.
+    expect(googleMapsLink(' maps.app.goo.gl/AbC123?g_st=ic ')).toBe('https://maps.app.goo.gl/AbC123');
+    expect(googleMapsLink('https://www.google.com.ph/maps/place/Alpha')).toBe('https://www.google.com.ph/maps/place/Alpha');
+    expect(googleMapsLink('https://maps.google.co.uk/?cid=123')).toBe('https://maps.google.co.uk/?cid=123');
     expect(googleMapsLink('https://www.google.com/maps/place/Alpha+Premier/@14.58,121.06,17z')).toMatch(/^https:\/\/www\.google\.com\/maps\/place\//);
     expect(googleMapsLink('https://maps.google.com/?cid=123')).toBe('https://maps.google.com/?cid=123');
     expect(googleMapsLink('https://g.co/kgs/abc123')).toBe('https://g.co/kgs/abc123');
@@ -581,6 +584,11 @@ describe('Google reviews before the Certificate of Completion', () => {
       'my review',
       'https://example.com/maps',
       'https://maps.app.goo.gl.example.com/abc',
+      // Somebody else's site under a name that starts with "google".
+      'https://google.abc.de/maps/x',
+      'https://maps.google.abc.de/anything',
+      'https://www.google.example.ph/maps/x',
+      'https://evil.google.com/maps/x',
       'https://docs.google.com/document/d/abc',
       'https://sites.google.com/view/abc',
       'https://www.google.com/search?q=alpha+premier',
@@ -612,6 +620,11 @@ describe('Google reviews before the Certificate of Completion', () => {
     // Once something was sent it stays open, whatever the hours say later.
     expect(state(['sent', 'none'])).toMatchObject({ open: true, toCheck: 1, toSend: 1, done: 0, cleared: false });
     expect(state(['verified', 'not_found'], { percent: 100 })).toMatchObject({ done: 1, toSend: 1, cleared: false });
+    // A waiver alone is HR's doing: it does not open the step for the other place.
+    expect(state(['waived', 'none'])).toMatchObject({ open: false, done: 1, toSend: 1 });
+    // No required hours set: it opens once the internship is over, not before.
+    expect(state(['none', 'none'], { percent: null }).open).toBe(false);
+    expect(state(['none', 'none'], { percent: null, finished: true }).open).toBe(true);
     expect(state(['verified', 'waived'], { percent: 100 })).toMatchObject({ done: 2, toCheck: 0, toSend: 0, cleared: true });
     // Not asked: the rule is off, no places, a certificate already on record, or a past intern.
     for (const exempt of [{ required: false }, { places: [] }, { hasCertificate: true }, { archived: true }]) {

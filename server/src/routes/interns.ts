@@ -457,7 +457,11 @@ export function internRoutes(ctx: AppContext): Router {
       const row = getInternRow(db, id);
       const open = (req.body as { open?: unknown } | undefined)?.open;
       if (typeof open !== 'boolean') throw badRequest('Say whether to open the step.');
-      if (!loadRecord(db, id).reviews.asked) throw badRequest('Google reviews are not asked of this intern.');
+      const reviews = loadRecord(db, id).reviews;
+      if (!reviews.asked) throw badRequest('Google reviews are not asked of this intern.');
+      if (!open && reviews.items.some((item) => item.status === 'sent' || item.status === 'verified' || item.status === 'not_found')) {
+        throw new HttpError(409, 'The intern already sent a review, so the step stays open.');
+      }
       if (open !== Boolean(row.reviews_opened_at)) {
         run(db, 'UPDATE interns SET reviews_opened_at = :at, reviews_opened_by = :by, updated_at = :now WHERE id = :id', {
           at: open ? nowIso() : null,
@@ -478,11 +482,11 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       getInternRow(db, id);
-      const body = (req.body ?? {}) as { action?: unknown; note?: unknown };
+      const body = (req.body ?? {}) as { action?: unknown; note?: unknown; sentAt?: unknown };
       if (!isReviewAction(body.action)) throw badRequest('Choose Verified, Not found, Waive or Undo.');
       const item = loadRecord(db, id).reviews.items.find((entry) => entry.place.id === req.params.placeId);
       if (!item) throw notFound('That place is no longer on the list in Settings.');
-      checkReview(ctx, id, item.place, body.action, body.note, user);
+      checkReview(ctx, id, item.place, body.action, body.note, user, body.sentAt);
       res.json(loadRecord(db, id));
     }),
   );

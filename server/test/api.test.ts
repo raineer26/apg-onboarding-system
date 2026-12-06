@@ -1331,7 +1331,16 @@ describe('Google reviews before the Certificate of Completion', () => {
     const again = await send('virtual-office', 'https://maps.app.goo.gl/RicoVo2', false);
     expect((again.body as SubmissionView).reviews!.places[1]).toMatchObject({ status: 'sent', link: 'https://maps.app.goo.gl/RicoVo2', screenshotName: 'review.png', note: '' });
 
-    // The same link from another intern is pointed out to HR.
+    // An answer from a screen opened before the intern sent it again is refused: HR has not seen the new link.
+    const stale = await answer(staff, 'virtual-office', { action: 'verify', sentAt: '2026-01-01T00:00:00.000Z' });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/sent this review again/);
+    expect((await record()).reviews.items[1].status).toBe('sent');
+    // Something the intern sent keeps the step open: it cannot be closed again.
+    expect((await agent.post(`/api/interns/${id}/reviews/open`).send({ open: false })).status).toBe(409);
+
+    // The same link from another intern is pointed out to HR, with or without what a phone's Share adds to it.
+    expect((await send('virtual-office', 'https://maps.app.goo.gl/RicoVo2?g_st=ic', false)).status).toBe(200);
     const other = (await agent.post('/api/interns').send({ firstName: 'Lara', lastName: 'Ocampo', requiredHours: 100, completedHours: 95 })).body as InternRecord;
     const otherToken = ((await agent.post(`/api/interns/${other.id}/link`).send({ days: 7 })).body as InternRecord).link!.token;
     expect((await send('virtual-office', 'https://maps.app.goo.gl/RicoVo2', true, otherToken)).status).toBe(200);
@@ -1379,8 +1388,16 @@ describe('Google reviews before the Certificate of Completion', () => {
     expect((await agent.put(`/api/interns/${given}/documents/coc/outside`).send({})).status).toBe(200);
     expect((await record(given)).reviews).toMatchObject({ asked: false, cleared: true });
     expect((await agent.patch(`/api/interns/${given}`).send({ outcome: 'completed' })).status).toBe(200);
+    // A past intern (archived before the rule began) is not asked. Archiving someone now does not lift the rule:
+    // archive, mark Completed or upload the certificate, then restore, would get around HR's check.
     expect((await agent.patch(`/api/interns/${past}`).send({ archived: true })).status).toBe(200);
-    expect((await record(past)).reviews.asked).toBe(false);
+    expect((await record(past)).reviews).toMatchObject({ asked: true, cleared: false });
+    expect((await agent.patch(`/api/interns/${past}`).send({ outcome: 'completed' })).status).toBe(400);
+    expect((await agent.put(`/api/interns/${past}/documents/coc/file`).attach('file', PDF, 'signed.pdf')).status).toBe(400);
+    expect((await request(app).put(`/api/bridge/interns/${past}/coc`).set('X-APG-Bridge-Key', key()).field('actor', 'Test HR').attach('file', PDF, 'coc.pdf')).status).toBe(409);
+    ctx.db.prepare("UPDATE interns SET archived_at = '2026-01-15T00:00:00.000Z' WHERE id = ?").run(past);
+    expect((await record(past)).reviews).toMatchObject({ asked: false, cleared: true });
+    expect((await agent.patch(`/api/interns/${past}`).send({ outcome: 'completed' })).status).toBe(200);
     // Incomplete and Terminated are never held.
     expect((await agent.patch(`/api/interns/${held}`).send({ outcome: 'terminated' })).status).toBe(200);
     expect((await agent.patch(`/api/interns/${held}`).send({ outcome: '' })).status).toBe(200);

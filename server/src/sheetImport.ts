@@ -30,7 +30,7 @@ import { backupFileName, backupStatus, runFolderBackup, writeBackup } from './ba
 import type { AppContext } from './context.ts';
 import { type Db, all, nowIso, run, transaction } from './db/index.ts';
 import { badRequest } from './http.ts';
-import { ensureRequirementRow, insertIntern, logActivity, updateIntern } from './records.ts';
+import { ensureRequirementRow, insertIntern, logActivity, reviewsHold, updateIntern } from './records.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Reading the .xlsx: a ZIP of XML files (workbook.xml names the tabs, sharedStrings.xml holds the text, styles.xml
@@ -398,6 +398,7 @@ export function planSheetImport(db: Db, sheet: ParsedSheet): PlannedImport {
         claimedIds,
         requirementNow: (key) => requirementsNow.get(`${match.id}:${key}`),
         hasCertificate: match.coc_outside === 1 || withCertificate.has(match.id),
+        reviewsHeld: Boolean(reviewsHold(db, match.id)),
       });
       return planned;
     }
@@ -453,6 +454,8 @@ function fillMatch(
     claimedIds: Map<string, string>;
     requirementNow: (key: RequirementKey) => RequirementNow | undefined;
     hasCertificate: boolean;
+    /** Their Google reviews hold the Certificate of Completion (and Completed) back. */
+    reviewsHeld: boolean;
   },
 ): void {
   const { data, report, changes } = planned;
@@ -537,7 +540,11 @@ function fillMatch(
   }
 
   if (data.outcome) {
-    if (!match.outcome) fill('outcome', data.outcome, `Outcome: ${outcomeLabel(data.outcome)}${data.outcomeFrom === 'colour' ? ' (from the row colour)' : ''}`);
+    if (!match.outcome && data.outcome === 'completed' && context.reviewsHeld && !data.certificate) {
+      // Completed waits for the Google reviews here too: the import is no way around HR's check.
+      report.problems.push('The sheet says Completed, but their Google reviews are not checked yet, so the outcome is left empty and kept in the remarks.');
+      noted.push('outcome Completed');
+    } else if (!match.outcome) fill('outcome', data.outcome, `Outcome: ${outcomeLabel(data.outcome)}${data.outcomeFrom === 'colour' ? ' (from the row colour)' : ''}`);
     else if (match.outcome !== data.outcome) {
       differ('Outcome', outcomeLabel(data.outcome), outcomeLabel(match.outcome), `outcome ${outcomeLabel(data.outcome)}`);
     }

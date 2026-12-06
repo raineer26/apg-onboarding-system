@@ -42,7 +42,7 @@ function ReviewRow({
     setBusy(true);
     setError('');
     try {
-      onRecord(await api<InternRecord>(`/interns/${record.id}/reviews/${item.place.id}`, { method: 'POST', body: { action, note: words } }));
+      onRecord(await api<InternRecord>(`/interns/${record.id}/reviews/${item.place.id}`, { method: 'POST', body: { action, note: words, sentAt: item.sentAt ?? '' } }));
       setAsking(null);
       setNote('');
       toast(
@@ -202,6 +202,9 @@ export function GoogleReviewsCard({
   const [busy, setBusy] = useState(false);
   const reviews = record.reviews;
   const begun = reviews.items.some((item) => item.status !== 'none');
+  /** Something the intern sent keeps the step open, so it cannot be closed again. */
+  const sentSomething = reviews.items.some((item) => item.status === 'sent' || item.status === 'verified' || item.status === 'not_found');
+  const noHours = !record.profile.requiredHours;
   if (!reviews.items.length || (!reviews.asked && !begun)) return null;
 
   async function setOpen(open: boolean) {
@@ -224,13 +227,14 @@ export function GoogleReviewsCard({
         </h3>
         <div className="reviews-state">
           {!reviews.asked ? (
-            <span className="doc-hint">No longer asked: a Certificate of Completion is on record.</span>
+            <span className="doc-hint">Not asked now: a Certificate of Completion is on record, or the rule is off in Settings.</span>
           ) : reviews.cleared ? (
             <span className="status is-success">All checked</span>
           ) : !reviews.open ? (
             <>
               <span className="doc-hint">
-                <LockKeyhole aria-hidden /> Opens on their intern link at {REVIEWS_OPEN_PERCENT}% of the hours.
+                <LockKeyhole aria-hidden />{' '}
+                {noHours ? 'No required hours are set, so it opens on their intern link when the internship ends.' : `Opens on their intern link at ${REVIEWS_OPEN_PERCENT}% of the hours.`}
               </span>
               <button type="button" className="btn btn-outline btn-small" onClick={() => void setOpen(true)} disabled={busy}>
                 Open it now
@@ -241,7 +245,7 @@ export function GoogleReviewsCard({
               <span className="doc-hint tabular">
                 {reviews.done} of {reviews.total} checked · before the Certificate of Completion
               </span>
-              {reviews.openedEarly && !begun ? (
+              {reviews.openedEarly && !sentSomething ? (
                 <button type="button" className="btn btn-text btn-small" onClick={() => void setOpen(false)} disabled={busy} title="It then opens by itself at 90% of the hours">
                   Opened early · Close again
                 </button>

@@ -1032,7 +1032,7 @@ function ReviewCard({ token, place, locked, onView }: { token: string; place: Re
                     ref={fileRef}
                     type="file"
                     hidden
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = '';
@@ -1091,8 +1091,10 @@ function ReviewsStep({ token, view, onView, onBack }: { token: string; view: Sub
         <div className="notice submit-locked" role="status">
           <LockKeyhole />
           <span>
-            This step opens once you have rendered {reviews.opensAtPercent}% of your required hours
-            {reviews.percent !== null ? ` (you are at ${Math.floor(reviews.percent)}% now)` : ''}. Nothing is needed here yet.
+            {reviews.percent !== null
+              ? `This step opens once you have rendered ${reviews.opensAtPercent}% of your required hours (you are at ${Math.floor(reviews.percent)}% now).`
+              : 'This step opens near the end of your internship. HR will tell you when.'}{' '}
+            Nothing is needed here yet.
           </span>
         </div>
       )}
@@ -1152,7 +1154,7 @@ function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo:
     details: detailsOk ? 'Saved' : 'To fill in',
     requirements: later ? `${sent} sent · ${later} later` : `${sent} of ${view.requirements.length} sent`,
     review: view.submittedAt ? (view.changedSinceSubmit ? 'Changed since' : 'Submitted') : view.reviews ? 'To submit' : 'Last step',
-    reviews: !view.reviews?.open ? `Opens at ${view.reviews?.opensAtPercent ?? 90}%` : reviewsRedo ? `${reviewsRedo} to fix` : `${reviewsSent} of ${reviewPlaces.length} sent`,
+    reviews: !view.reviews?.open ? (view.reviews?.percent === null ? 'Opens later' : `Opens at ${view.reviews?.opensAtPercent ?? 90}%`) : reviewsRedo ? `${reviewsRedo} to fix` : `${reviewsSent} of ${reviewPlaces.length} sent`,
   };
   const steps = STEPS.filter((item) => item.key !== 'reviews' || view.reviews);
   return (
@@ -1401,7 +1403,7 @@ export function SubmitPage({ token }: { token: string }) {
             ) : null}
           </div>
           {view.reviews && !view.reviews.open ? (
-            <p className="submit-hint">One step is left for later: Google reviews, which opens once you have rendered {view.reviews.opensAtPercent}% of your hours.</p>
+            <p className="submit-hint">One step is left for later: Google reviews, which opens {view.reviews.percent === null ? 'near the end of your internship' : `once you have rendered ${view.reviews.opensAtPercent}% of your hours`}.</p>
           ) : null}
         </section>
       ) : null}

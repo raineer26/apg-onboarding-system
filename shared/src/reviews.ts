@@ -27,7 +27,11 @@ export function newReviewPlaceId(name: string): string {
   return `${slug}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-const GOOGLE_HOST = /^(maps\.app\.goo\.gl|goo\.gl|g\.co|g\.page|share\.google|(?:[a-z]+\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?)$/;
+/**
+ * Google's own addresses only: its short links, and google.com or a country's Google (google.de, google.com.ph,
+ * google.co.uk), plain or under www. or maps. Nothing else: "google.example.ph" is somebody else's site.
+ */
+const GOOGLE_HOST = /^(maps\.app\.goo\.gl|goo\.gl|g\.co|g\.page|share\.google|(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2}))$/;
 
 /**
  * The link as it is kept, when it is a Google Maps link (maps.app.goo.gl, google.com/maps, g.co, share.google);
@@ -50,24 +54,34 @@ export function googleMapsLink(text: string): string | null {
   // On google.com itself only Maps pages count (not Docs, Drive or a search for something else).
   const plainGoogle = /^(?:www\.)?google\./.test(host);
   if (plainGoogle && !/^\/(maps|local)(\/|$)/.test(url.pathname)) return null;
-  if (/^(?!www\.|maps\.)[a-z]+\.google\./.test(host)) return null;
   if (url.pathname === '/' && !url.search) return null;
   url.protocol = 'https:';
   url.hash = '';
+  // A short link is the same review with or without what a phone's Share adds ("?g_st=ic"): kept without it, so the
+  // same link sent twice is recognised.
+  if (host === 'maps.app.goo.gl') url.search = '';
   return url.toString();
 }
 
 /**
  * Where an intern stands on the Google reviews.
- * - asked: the rule is on, there are places, and this current intern has no Certificate of Completion yet
- * - open: asked, and the step can be used on their link page (90% of hours, opened early by HR, or already begun)
+ * - asked: the rule is on, there are places, and this intern has no Certificate of Completion yet and is not a past
+ *   intern (one archived before the rule began)
+ * - open: asked, and the step can be used on their link page (90% of hours, the internship finished with no required
+ *   hours set, opened early by HR, or the intern already sent something)
  * - cleared: nothing holds the certificate back (not asked, or every place verified or waived)
  */
 export function summarizeReviews(input: {
   required: boolean;
   places: readonly ReviewPlace[];
   hasCertificate: boolean;
+  /**
+   * A past intern: archived before the rule began. Archiving someone later does not lift the rule, or archiving,
+   * marking Completed and restoring would get around it.
+   */
   archived: boolean;
+  /** The internship is over by its hours or its end date (for an intern with no required hours set). */
+  finished?: boolean;
   /** Hours rendered of required, 0–100, or null when required hours are not set. */
   percent: number | null;
   openedEarly: boolean;
@@ -77,10 +91,12 @@ export function summarizeReviews(input: {
   const statuses = input.places.map((place) => input.statusOf(place.id));
   const done = statuses.filter((status) => status === 'verified' || status === 'waived').length;
   const total = input.places.length;
-  const begun = statuses.some((status) => status !== 'none');
+  // Something the intern sent keeps the step open; a waiver alone (HR's doing) does not open it.
+  const begun = statuses.some((status) => status === 'sent' || status === 'verified' || status === 'not_found');
+  const byHours = input.percent !== null ? input.percent >= REVIEWS_OPEN_PERCENT : Boolean(input.finished);
   return {
     asked,
-    open: asked && (input.openedEarly || begun || (input.percent !== null && input.percent >= REVIEWS_OPEN_PERCENT)),
+    open: asked && (input.openedEarly || begun || byHours),
     cleared: !asked || done === total,
     done,
     total,

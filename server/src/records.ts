@@ -30,6 +30,7 @@ import {
   endOfOfficeDay,
   formatFullName,
   formatSortName,
+  earnsCertificate,
   hoursProgress,
   internshipStatus,
   isIsoDate,
@@ -465,6 +466,16 @@ export function internsWithCertificate(db: Db): Set<number> {
   );
 }
 
+/** When the Google reviews rule began here (migration 021): interns archived before it are past interns, not asked. */
+export function reviewsSince(db: Db): string {
+  return one<{ value: string }>(db, "SELECT value FROM settings WHERE key = 'reviewsSince'")?.value ?? '';
+}
+
+/** A past intern for the Google reviews rule: archived before it began. */
+export function archivedBeforeReviews(row: { archived_at: string | null }, since: string): boolean {
+  return Boolean(row.archived_at) && (!since || row.archived_at! < since);
+}
+
 /** The intern's Google reviews, one per place in Settings, and where they stand. */
 export function loadReviews(db: Db, row: InternRow, profile: InternProfile, files: Map<number, FileRow>, settings: AppSettings): InternReviews {
   const rows = all<ReviewRow>(db, 'SELECT * FROM intern_reviews WHERE intern_id = :id', { id: row.id });
@@ -473,7 +484,8 @@ export function loadReviews(db: Db, row: InternRow, profile: InternProfile, file
     required: settings.reviewsRequired,
     places: settings.reviewPlaces,
     hasCertificate: row.coc_outside === 1 || Boolean(getIssuedRow(db, row.id, 'coc')),
-    archived: Boolean(row.archived_at),
+    archived: archivedBeforeReviews(row, reviewsSince(db)),
+    finished: earnsCertificate(internshipStatus(profile)),
     percent: hoursProgress(profile).percent,
     openedEarly: Boolean(row.reviews_opened_at),
     statusOf: (placeId) => reviewStatusOf(byPlace.get(placeId)),
@@ -626,6 +638,7 @@ export function listSummaries(db: Db): InternSummary[] {
     reviewRows.get(item.intern_id)!.set(item.place_id, item);
   }
   const certified = internsWithCertificate(db);
+  const since = reviewsSince(db);
   // Suspensions running now or still to come, soonest first.
   const suspensionsOf = new Map<number, Suspension[]>();
   for (const row of all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE ends_on IS NULL OR ends_on >= :today ORDER BY starts_on, id', { today: todayIso() })) {
@@ -681,7 +694,8 @@ export function listSummaries(db: Db): InternSummary[] {
           required: settings.reviewsRequired,
           places: settings.reviewPlaces,
           hasCertificate: certified.has(row.id),
-          archived: Boolean(row.archived_at),
+          archived: archivedBeforeReviews(row, since),
+          finished: earnsCertificate(internshipStatus(profile)),
           percent: hoursProgress(profile).percent,
           openedEarly: Boolean(row.reviews_opened_at),
           statusOf: (placeId) => reviewStatusOf(reviewRows.get(row.id)?.get(placeId)),

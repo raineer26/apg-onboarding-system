@@ -57,9 +57,21 @@ export function storeReview(ctx: AppContext, internId: number, place: ReviewPlac
  * HR's answer on one place: verified (seen on Google Maps), not found (the intern can send again), waived (an admin,
  * with a reason), or undo (back to waiting for HR; a waiver with nothing sent goes back to "not sent").
  */
-export function checkReview(ctx: AppContext, internId: number, place: ReviewPlace, action: ReviewAction, rawNote: unknown, user: HrUser): void {
+export function checkReview(
+  ctx: AppContext,
+  internId: number,
+  place: ReviewPlace,
+  action: ReviewAction,
+  rawNote: unknown,
+  user: HrUser,
+  /** When the review HR looked at was sent: an answer on a screen opened before the intern sent it again is refused. */
+  seenSentAt?: unknown,
+): void {
   const row = rowOf(ctx, internId, place.id);
   const status = reviewStatusOf(row);
+  if ((action === 'verify' || action === 'not_found') && typeof seenSentAt === 'string' && seenSentAt !== (row?.sent_at ?? '')) {
+    throw new HttpError(409, 'The intern sent this review again after you opened the page. Open the intern again and check what they sent now.');
+  }
   const note = str(rawNote ?? '', 200);
   const now = nowIso();
   const set = (next: 'sent' | 'verified' | 'not_found' | 'waived', keptNote: string, checked: boolean) =>
