@@ -10,6 +10,7 @@ import {
   formatHoursMinutes,
   hoursProgress,
   shownEndText,
+  REVIEW_STATUS_LABEL,
   todayIso,
 } from '@apg/shared';
 import { api } from '../api.ts';
@@ -181,6 +182,15 @@ export function PrintSheet({ internId }: { internId: number }) {
                     </tr>
                   );
                 })}
+                {/* Asked for before the Certificate of Completion (or already sent): one line, like the papers above. */}
+                {record.reviews.asked || record.reviews.items.some((item) => item.status !== 'none') ? (
+                  <tr>
+                    <th scope="row">Google reviews</th>
+                    <td>
+                      {record.reviews.items.map((item) => `${item.place.name}: ${REVIEW_STATUS_LABEL[item.status].toLowerCase()}`).join('; ')}
+                    </td>
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </section>

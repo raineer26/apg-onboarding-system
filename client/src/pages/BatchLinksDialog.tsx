@@ -1,6 +1,6 @@
 import { Copy, Download, Link2, Maximize2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, officeDay, reminderMessage, todayIso } from '@apg/shared';
+import { type InternRecord, type InternSummary, formatDateLong, formatDateShort, officeDay, reminderMessage, reviewPlacesToSend, todayIso } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { QrBigView } from '../components/QrBigView.tsx';
@@ -20,9 +20,12 @@ const DAY_CHOICES = [7, 14, 30, 60];
  * to scan straight off the screen (shown big, one after another) or saved as a picture. There is no "copy all": each
  * link is private and goes to that intern only.
  */
-/** Something an intern link collects is still missing: a requirement, or a detail such as the mobile number. */
+/**
+ * Something an intern link collects is still missing: a requirement, a detail such as the mobile number, or (near the
+ * end, once that step is open) a Google review.
+ */
 function owesSomething(intern: InternSummary): boolean {
-  return intern.requirementsComplete < intern.requirementsTotal || intern.detailsMissing > 0;
+  return intern.requirementsComplete < intern.requirementsTotal || intern.detailsMissing > 0 || (intern.reviews.open && intern.reviews.toSend > 0);
 }
 
 export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternSummary[]; scope: string; onClose: () => void }) {
@@ -76,7 +79,13 @@ export function BatchLinksDialog({ interns, scope, onClose }: { interns: InternS
 
   const urlOf = (record: InternRecord) => `${base}/submit/${record.link!.token}`;
   const messageOf = (record: InternRecord) =>
-    reminderMessage({ profile: record.profile, requirements: record.requirements, url: urlOf(record), linkExpiresOn: officeDay(record.link!.expiresAt) });
+    reminderMessage({
+      profile: record.profile,
+      requirements: record.requirements,
+      url: urlOf(record),
+      linkExpiresOn: officeDay(record.link!.expiresAt),
+      reviewsToSend: reviewPlacesToSend(record.reviews),
+    });
 
   const cardOf = (record: InternRecord): QrCard => ({
     text: urlOf(record),

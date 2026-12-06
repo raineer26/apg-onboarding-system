@@ -171,6 +171,8 @@ export function certificateRoutes(ctx: CertifyContext): Router {
       settings: { companyName: settings.companyName, companyAddress: settings.companyAddress },
       signatoryPresets: settings.signatories,
       recipientName: detail ? formatFullName(detail.profile) : row.recipient_name,
+      // Only a first Certificate of Completion waits: an issued one can be changed and issued again.
+      reviewsHold: row.kind === 'completion' ? (detail?.intern.reviewsHold ?? null) : null,
     };
   }
 

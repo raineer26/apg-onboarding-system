@@ -121,7 +121,8 @@ remaining; and a **Pace** card (On track or Behind schedule, and the hours a wor
 
 - **Update hours** takes hours and minutes and the day they were counted *as of*, so hours typed in late do not make an intern look behind.
 - When no end date is set, Onboard **estimates** one from the intern's own pace over their work days and shows it as "(est.)".
-- Once the hours are done, the Pace card becomes **Next step** with **Open in Certify**; after the certificate, **Mark Completed and archive**.
+- Once the hours are done, the Pace card becomes **Next step**: first **Google reviews** while any are unchecked, then **Open in Certify**; after the certificate, **Mark Completed and archive**.
+- A **Google reviews** card lists each place the intern is asked to review, with **Open review**, the **Screenshot**, and who checked it and when (see [Google reviews before the certificate](#google-reviews-before-the-certificate)).
 - Answers an intern sent through their link that differ from the record wait here with **Use** and **Keep**.
 
 **Documents** — the Internship Work Plan and the Certificate of Completion (issued from Certify, uploaded as a signed
@@ -146,10 +147,29 @@ picture for the batch).
 | **1. Your details** | Name, gender (for He/She on the certificate), mobile, email, address, emergency contact, school and course, plus required OJT hours, first day and work days. Every field is checked as they type and again on the server. |
 | **2. Requirements** | Uploads each paper (sent the moment it finishes, with progress and **Try again**), or **Take photos** of a paper document, which become one PDF (up to 10 pages). A paper not ready yet can be marked **I'll send this later**. |
 | **3. Review and submit** | Checks everything at a glance and submits to HR. |
+| **4. Google reviews** | Shown from the start but locked until 90% of the required hours are done (HR can open it early). For each place: opens it in Google Maps, posts an honest review, then pastes the review's own link and adds a screenshot. |
 
 - A link never shows any stored file, expires on a set date (14 days by default, at most 60) and can be turned off at any time.
 - An intern's answer fills the record only where it is empty; where HR already set something else, it waits for HR.
 - What interns do through their links rings the **bell** at the top right of Onboard, per HR account.
+
+### Google reviews before the certificate
+
+HR's rule: before the Certificate of Completion, an intern reviews two places on Google Maps (Alpha Premier Group of
+Companies and Virtual Office Alpha Premier Group by default; the list is in **Settings → Before the Certificate of
+Completion**, where an admin can also switch the rule off).
+
+| Who | What happens |
+| --- | --- |
+| **Intern** | On step 4 of their link, sends each review's link (Google Maps links only) and a screenshot. A review HR could not find can be sent again; a verified one is locked. |
+| **HR (staff or admin)** | On the intern's OJT details tab, opens the link and presses **Verified** or **Not found** (with a few words the intern will read). **Open it now** unlocks the step early for one intern. The same link sent by two interns is flagged. |
+| **Admin** | Can **Waive** a review with a reason (e.g. no Google account). |
+
+Until every place is verified or waived, Onboard and Certify refuse three things: issuing the Certificate of Completion,
+uploading a signed copy of it, and marking the internship **Completed**. Drafts can still be prepared, awards are not
+held, and marking an intern Incomplete or Terminated stays free. Interns who already have a certificate, and past
+(archived) interns, are not asked. Reviews waiting for HR show in **Needs attention**, on the bell, in the reminder
+message and on the print sheet, and stay on the record after archiving.
 
 ### Imports
 
@@ -199,6 +219,7 @@ a type filter and All / Drafts / Issued.
 - **Click any words** on the certificate to change them, make words bold, and see the result live on the template; Undo/Redo and zoom.
 - **Signatories**: tick up to four per certificate; names and roles come from Settings, and can be changed for one certificate only. Signature pictures print only when asked for.
 - **Issue** saves the final PDF. An issued Certificate of Completion lands on the intern's record in Onboard by itself.
+- A Certificate of Completion can be prepared at any time, but **Issue** waits until the intern's Google reviews are checked in Onboard; the editor and the intern picker say how many are done.
 - **Save as template** keeps a certificate's design, wording and signatories (without the person) to start new ones from.
 
 ### Several at once
@@ -237,9 +258,9 @@ Certify shows no internship details, hours or checklists: those stay in Onboard.
 
 | Route | On | Purpose |
 | --- | --- | --- |
-| `GET /api/bridge/interns` | Onboard | Names, employee IDs and roles to pick from |
+| `GET /api/bridge/interns` | Onboard | Names, employee IDs and roles to pick from, and whether Google reviews still hold the certificate |
 | `GET /api/bridge/interns/:id` | Onboard | One intern's profile for a certificate, without contact details |
-| `GET` / `PUT /api/bridge/interns/:id/coc` | Onboard | Read or file the Certificate of Completion PDF on the intern's record |
+| `GET` / `PUT /api/bridge/interns/:id/coc` | Onboard | Read or file the Certificate of Completion PDF on the intern's record (`PUT` answers 409 while Google reviews are unchecked) |
 | `GET /api/bridge/interns/:id/certificates` | Certify | The certificates an intern received, for their Documents tab |
 | `GET /api/bridge/highest-intern-id` | Certify | Keeps Onboard from ever reusing an intern number Certify knows |
 | `/api/auth/state` · `login` · `logout` · `extend` | Certify | Passed through to Onboard's HR sign-in |

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   certificateBundleName,
+  DEFAULT_REVIEW_PLACES,
+  googleMapsLink,
+  reviewsHoldMessage,
+  summarizeReviews,
+  type ReviewStatus,
   checkInternship,
   internshipText,
   internshipUnset,
@@ -560,5 +565,79 @@ describe('the internship on the intern link', () => {
     expect(internshipText('requiredHours', '486.5')).toBe('486.5 h');
     expect(internshipText('startDate', '2026-06-01')).toBe('June 1, 2026');
     expect(internshipText('workDays', 'mon,tue,wed,thu,fri,sat')).toBe('Mon–Sat');
+  });
+});
+
+describe('Google reviews before the Certificate of Completion', () => {
+  it('accepts only Google Maps links, since HR opens them', () => {
+    expect(googleMapsLink('https://maps.app.goo.gl/AbC123')).toBe('https://maps.app.goo.gl/AbC123');
+    expect(googleMapsLink(' maps.app.goo.gl/AbC123?g_st=ic ')).toBe('https://maps.app.goo.gl/AbC123?g_st=ic');
+    expect(googleMapsLink('https://www.google.com/maps/place/Alpha+Premier/@14.58,121.06,17z')).toMatch(/^https:\/\/www\.google\.com\/maps\/place\//);
+    expect(googleMapsLink('https://maps.google.com/?cid=123')).toBe('https://maps.google.com/?cid=123');
+    expect(googleMapsLink('https://g.co/kgs/abc123')).toBe('https://g.co/kgs/abc123');
+    expect(googleMapsLink('https://share.google/abc123')).toBe('https://share.google/abc123');
+    for (const other of [
+      '',
+      'my review',
+      'https://example.com/maps',
+      'https://maps.app.goo.gl.example.com/abc',
+      'https://docs.google.com/document/d/abc',
+      'https://sites.google.com/view/abc',
+      'https://www.google.com/search?q=alpha+premier',
+      'https://goo.gl/abc123',
+      'https://user:pass@maps.app.goo.gl/abc',
+      'https://maps.app.goo.gl/',
+      'javascript:alert(1)',
+    ]) {
+      expect(googleMapsLink(other)).toBeNull();
+    }
+  });
+
+  it('asks current interns without a certificate, opens at 90% of the hours, and clears when every place is checked', () => {
+    const state = (statuses: ReviewStatus[], extra: Partial<Parameters<typeof summarizeReviews>[0]> = {}) =>
+      summarizeReviews({
+        required: true,
+        places: DEFAULT_REVIEW_PLACES,
+        hasCertificate: false,
+        archived: false,
+        percent: 50,
+        openedEarly: false,
+        statusOf: (id) => statuses[DEFAULT_REVIEW_PLACES.findIndex((place) => place.id === id)],
+        ...extra,
+      });
+    expect(state(['none', 'none'])).toEqual({ asked: true, open: false, cleared: false, done: 0, total: 2, toCheck: 0, toSend: 2 });
+    expect(state(['none', 'none'], { percent: 89.9 }).open).toBe(false);
+    expect(state(['none', 'none'], { percent: 90 }).open).toBe(true);
+    expect(state(['none', 'none'], { openedEarly: true }).open).toBe(true);
+    // Once something was sent it stays open, whatever the hours say later.
+    expect(state(['sent', 'none'])).toMatchObject({ open: true, toCheck: 1, toSend: 1, done: 0, cleared: false });
+    expect(state(['verified', 'not_found'], { percent: 100 })).toMatchObject({ done: 1, toSend: 1, cleared: false });
+    expect(state(['verified', 'waived'], { percent: 100 })).toMatchObject({ done: 2, toCheck: 0, toSend: 0, cleared: true });
+    // Not asked: the rule is off, no places, a certificate already on record, or a past intern.
+    for (const exempt of [{ required: false }, { places: [] }, { hasCertificate: true }, { archived: true }]) {
+      expect(state(['none', 'none'], { percent: 100, ...exempt })).toMatchObject({ asked: false, open: false, cleared: true, toCheck: 0, toSend: 0 });
+    }
+    expect(reviewsHoldMessage({ done: 1, total: 2 }, 'Ana')).toBe(
+      "Ana's Google reviews are not verified yet (1 of 2). Check them on the intern's OJT details tab in APG Onboard first.",
+    );
+  });
+
+  it('adds the reviews still to send to the reminder message', () => {
+    const complete = REQUIREMENTS.map((def) => ({
+      key: def.key,
+      submitted: true,
+      originalReceived: true,
+      variant: null,
+      file: { id: 1, originalName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '', uploadedBy: '' },
+      status: 'complete' as const,
+      later: false,
+      receivedOn: null,
+      notNeeded: false,
+    }));
+    const profile = { firstName: 'Ana', phone: '1', school: '1', course: '1', emergencyContactName: '1', requiredHours: 486, startDate: '2026-06-01' };
+    const message = reminderMessage({ profile, requirements: complete, url: 'http://office:4310/submit/abc', linkExpiresOn: '2026-12-20', reviewsToSend: ['Alpha Premier Group of Companies', 'Virtual Office Alpha Premier Group'] });
+    expect(message).toContain('• Google reviews (the link and a screenshot): Alpha Premier Group of Companies, Virtual Office Alpha Premier Group');
+    expect(message).toContain('Please send them on the Google reviews step here: http://office:4310/submit/abc');
+    expect(reminderMessage({ profile, requirements: complete })).toBe('Hi Ana! This is APG HR. Thank you, we have all your internship requirements.');
   });
 });

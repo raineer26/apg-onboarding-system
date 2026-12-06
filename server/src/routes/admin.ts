@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { Router } from 'express';
-import { type AppSettings, type HrUser } from '@apg/shared';
+import { type AppSettings, type HrUser, MAX_REVIEW_PLACES, type ReviewPlace, googleMapsLink, newReviewPlaceId } from '@apg/shared';
 import { destroyUserSessions, hashPassword, parseRole, requireAdmin, toHrUser, validatePassword } from '../auth.ts';
 import type { AppContext } from '../context.ts';
 import { all, nowIso, one, run } from '../db/index.ts';
@@ -69,6 +69,30 @@ export function adminRoutes(ctx: AppContext): Router {
           throw badRequest('Enter a batch number, or leave it empty to ask every batch for scanned copies.', 'scansFromBatch');
         }
         changes.scansFromBatch = number;
+      }
+      // Google reviews before the Certificate of Completion: the rule's switch and the places to review.
+      if ('reviewsRequired' in body) {
+        if (typeof body.reviewsRequired !== 'boolean') throw badRequest('Choose whether the Google reviews are required.', 'reviewsRequired');
+        changes.reviewsRequired = body.reviewsRequired;
+      }
+      if ('reviewPlaces' in body) {
+        const raw = Array.isArray(body.reviewPlaces) ? (body.reviewPlaces as unknown[]) : null;
+        if (!raw) throw badRequest('Send the places to review.', 'reviewPlaces');
+        if (raw.length > MAX_REVIEW_PLACES) throw badRequest(`List at most ${MAX_REVIEW_PLACES} places.`, 'reviewPlaces');
+        const places: ReviewPlace[] = raw.map((entry, index) => {
+          const item = (entry ?? {}) as Record<string, unknown>;
+          const name = str(item.name ?? '', 120);
+          if (!name) throw badRequest(`Type the name of place ${index + 1}.`, 'reviewPlaces');
+          const url = googleMapsLink(typeof item.url === 'string' ? item.url : '');
+          if (!url) throw badRequest(`Paste the Google Maps link of ${name}.`, 'reviewPlaces');
+          // A place keeps its id, so reviews already sent for it stay with it when it is renamed.
+          const id = typeof item.id === 'string' && /^[a-z0-9-]{1,40}$/.test(item.id) ? item.id : newReviewPlaceId(name);
+          return { id, name, url };
+        });
+        if (new Set(places.map((place) => place.id)).size !== places.length || new Set(places.map((place) => place.name.toLowerCase())).size !== places.length) {
+          throw badRequest('Each place once.', 'reviewPlaces');
+        }
+        changes.reviewPlaces = places;
       }
       saveSettings(db, changes);
       logActivity(db, null, currentUser(req).name, 'Changed the settings');

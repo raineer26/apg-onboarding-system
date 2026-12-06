@@ -54,7 +54,8 @@ export class OnboardClient {
   private async json<T>(response: Response): Promise<T> {
     const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
     if (!response.ok) {
-      const status = response.status === 404 || response.status === 400 ? response.status : 502;
+      // 409: Onboard refuses for a reason HR can act on (the intern's Google reviews are not verified yet).
+      const status = response.status === 404 || response.status === 400 || response.status === 409 ? response.status : 502;
       throw new HttpError(status, data?.error ?? `APG Onboard answered with an error (${response.status}).`);
     }
     return data as T;

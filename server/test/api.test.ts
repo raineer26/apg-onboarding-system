@@ -11,6 +11,7 @@ import {
   type AttendanceImportReport,
   type AttentionItem,
   type BatchInfo,
+  type CertifyIntern,
   type InternRecord,
   type InternSummary,
   type NotificationsView,
@@ -160,6 +161,11 @@ describe('HR accounts', () => {
 
 describe('intern records and the checklist', () => {
   let intern: InternRecord;
+
+  // These tests are about records, not the Google reviews rule (on by default): it has its own tests further down.
+  beforeAll(async () => {
+    expect((await agent.put('/api/settings').send({ reviewsRequired: false })).status).toBe(200);
+  });
 
   it('validates and creates a profile', async () => {
     const missing = await agent.post('/api/interns').send({ firstName: 'Ana' });
@@ -1189,5 +1195,200 @@ describe('admins, staff, the activity log and backups', () => {
       await agent.put('/api/backup/settings').send({ folder: '', keep: 14 });
       fs.rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Google reviews before the Certificate of Completion', () => {
+  let id: number;
+  let token: string;
+  let staff: ReturnType<typeof hr>;
+  const key = () => ctx.bridgeKey;
+  const record = async (intern = id) => (await agent.get(`/api/interns/${intern}`)).body as InternRecord;
+  const page = async () => (await request(app).get(`/api/submit/${token}`)).body as SubmissionView;
+  const send = (placeId: string, link: string, screenshot = true, to = token) => {
+    const sending = request(app).put(`/api/submit/${to}/reviews/${placeId}`).field('link', link);
+    return screenshot ? sending.attach('screenshot', photo(20, 30), 'review.png') : sending;
+  };
+  const answer = (who: ReturnType<typeof hr>, placeId: string, body: object) => who.post(`/api/interns/${id}/reviews/${placeId}`).send(body);
+  const attention = async (line: string) =>
+    (((await agent.get('/api/attention')).body as AttentionItem[]).find((item) => item.key === line)?.interns ?? []).find((item) => item.id === id);
+
+  beforeAll(async () => {
+    expect((await agent.put('/api/settings').send({ reviewsRequired: true })).status).toBe(200);
+    const made = await agent.post('/api/interns').send({ firstName: 'Rico', lastName: 'Navarro', requiredHours: 100, completedHours: 50, startDate: '2026-09-01' });
+    id = (made.body as InternRecord).id;
+    token = ((await agent.post(`/api/interns/${id}/link`).send({ days: 7 })).body as InternRecord).link!.token;
+    await agent.post('/api/users').send({ name: 'Reviews Staff', email: 'reviews.staff@example.test', password: 'staff-pass-123' });
+    staff = hr();
+    expect((await staff.post('/api/auth/login').send({ email: 'reviews.staff@example.test', password: 'staff-pass-123' })).status).toBe(200);
+  });
+
+  afterAll(async () => {
+    await agent.put('/api/settings').send({ reviewsRequired: false });
+  });
+
+  it("starts with APG's two places, which Settings can change", async () => {
+    const settings = (await agent.get('/api/settings')).body.settings;
+    expect(settings.reviewsRequired).toBe(true);
+    expect(settings.reviewPlaces.map((place: { name: string }) => place.name)).toEqual(['Alpha Premier Group of Companies', 'Virtual Office Alpha Premier Group']);
+    const notMaps = await agent.put('/api/settings').send({ reviewPlaces: [{ name: 'Head office', url: 'https://example.com/place' }] });
+    expect(notMaps.body).toMatchObject({ field: 'reviewPlaces', error: expect.stringContaining('Google Maps link of Head office') });
+    const tooMany = await agent.put('/api/settings').send({ reviewPlaces: Array.from({ length: 6 }, (_, n) => ({ name: `Place ${n}`, url: 'https://maps.app.goo.gl/abc' })) });
+    expect(tooMany.status).toBe(400);
+    expect((await staff.put('/api/settings').send({ reviewsRequired: false })).status).toBe(403);
+    // A renamed place keeps its id (reviews already sent stay with it); a new one gets its own.
+    const changed = await agent
+      .put('/api/settings')
+      .send({ reviewPlaces: [{ ...settings.reviewPlaces[0], name: 'APG head office' }, settings.reviewPlaces[1], { name: 'Showroom', url: 'maps.app.goo.gl/Show123' }] });
+    expect(changed.body.settings.reviewPlaces).toMatchObject([{ id: 'apg', name: 'APG head office' }, { id: 'virtual-office' }, { name: 'Showroom', url: 'https://maps.app.goo.gl/Show123' }]);
+    expect(changed.body.settings.reviewPlaces[2].id).toMatch(/^showroom-/);
+    expect((await agent.put('/api/settings').send({ reviewPlaces: settings.reviewPlaces })).body.settings.reviewPlaces).toEqual(settings.reviewPlaces);
+  });
+
+  it('shows the step greyed out until 90% of the hours, unless HR opens it', async () => {
+    let view = await page();
+    expect(view.reviews).toMatchObject({ open: false, opensAtPercent: 90, percent: 50 });
+    expect(view.reviews!.places.map((place) => [place.id, place.status])).toEqual([['apg', 'none'], ['virtual-office', 'none']]);
+    const early = await send('apg', 'https://maps.app.goo.gl/RicoApg1');
+    expect(early.status).toBe(400);
+    expect(early.body.error).toMatch(/opens once you have rendered 90% of your hours/);
+    // HR opens it for this intern, and can take that back.
+    const opened = (await agent.post(`/api/interns/${id}/reviews/open`).send({ open: true })).body as InternRecord;
+    expect(opened.reviews).toMatchObject({ asked: true, open: true, openedEarly: true, cleared: false, done: 0, total: 2, toSend: 2 });
+    expect((await page()).reviews!.open).toBe(true);
+    expect(((await agent.post(`/api/interns/${id}/reviews/open`).send({ open: false })).body as InternRecord).reviews.open).toBe(false);
+    expect((await agent.post(`/api/interns/${id}/reviews/open`).send({})).status).toBe(400);
+    // And it opens by itself at 90%.
+    await agent.patch(`/api/interns/${id}`).send({ completedHours: 90 });
+    view = await page();
+    expect(view.reviews).toMatchObject({ open: true, percent: 90 });
+    expect((await record()).reviews.openedEarly).toBe(false);
+  });
+
+  it('takes the link and a screenshot together, and only Google Maps links', async () => {
+    for (const link of ['https://example.com/review', 'https://docs.google.com/document/d/abc', 'https://www.google.com/search?q=apg', 'not a link']) {
+      expect((await send('apg', link)).body.field).toBe('link');
+    }
+    expect((await send('apg', 'https://maps.app.goo.gl/RicoApg1', false)).body).toMatchObject({ field: 'screenshot' });
+    expect((await request(app).put(`/api/submit/${token}/reviews/apg`).field('link', 'https://maps.app.goo.gl/RicoApg1').attach('screenshot', PDF, 'review.pdf')).body.field).toBe('screenshot');
+    expect((await send('nowhere', 'https://maps.app.goo.gl/RicoApg1')).status).toBe(404);
+    const files = uploads().length;
+    const sent = await send('apg', 'maps.app.goo.gl/RicoApg1');
+    expect(sent.status).toBe(200);
+    expect((sent.body as SubmissionView).reviews!.places[0]).toMatchObject({ status: 'sent', link: 'https://maps.app.goo.gl/RicoApg1', screenshotName: 'review.png' });
+    expect(uploads().length).toBe(files + 1);
+    // Sending a review is not a change to what was submitted at the start.
+    expect((sent.body as SubmissionView).changedSinceSubmit).toBe(false);
+    // One review, one place.
+    expect((await send('virtual-office', 'https://maps.app.goo.gl/RicoApg1')).body).toMatchObject({ field: 'link', error: expect.stringContaining('other place') });
+
+    const mine = await record();
+    expect(mine.reviews).toMatchObject({ toCheck: 1, toSend: 1, done: 0 });
+    expect(mine.reviews.items[0]).toMatchObject({ status: 'sent', link: 'https://maps.app.goo.gl/RicoApg1', screenshot: { originalName: 'review.png', mimeType: 'image/png' } });
+    // The screenshot is kept like a requirement scan: HR can open it, and nobody else.
+    expect((await agent.get(`/api/files/${mine.reviews.items[0].screenshot!.id}`)).status).toBe(200);
+    expect((await request(app).get(`/api/files/${mine.reviews.items[0].screenshot!.id}`)).status).toBe(401);
+    // It rings the bell, and the line opens OJT details.
+    const bell = (await agent.get('/api/notifications')).body as NotificationsView;
+    expect(bell.items[0]).toMatchObject({ internId: id, action: 'Sent their Google review of Alpha Premier Group of Companies', opens: 'hours' });
+    const listed = ((await agent.get('/api/interns')).body as InternSummary[]).find((intern) => intern.id === id)!;
+    expect(listed.reviews).toMatchObject({ asked: true, open: true, cleared: false, toCheck: 1, toSend: 1 });
+  });
+
+  it('holds the certificate, a signed copy and Completed until every place is verified or waived', async () => {
+    await agent.patch(`/api/interns/${id}`).send({ completedHours: 100 });
+    // On the strip: under Google reviews, not yet under certificates.
+    expect(await attention('reviews')).toMatchObject({ note: '1 to check, 1 not sent yet' });
+    expect(await attention('certificate')).toBeUndefined();
+
+    const completed = await agent.patch(`/api/interns/${id}`).send({ outcome: 'completed' });
+    expect(completed.body).toMatchObject({ field: 'outcome', error: expect.stringMatching(/Rico's Google reviews are not verified yet \(0 of 2\)/) });
+    expect((await agent.put(`/api/interns/${id}/documents/coc/file`).attach('file', PDF, 'signed.pdf')).status).toBe(400);
+    const fromCertify = await request(app).put(`/api/bridge/interns/${id}/coc`).set('X-APG-Bridge-Key', key()).field('actor', 'Test HR').attach('file', PDF, 'coc.pdf');
+    expect(fromCertify.status).toBe(409);
+    expect(fromCertify.body.error).toMatch(/not verified yet \(0 of 2\)/);
+    const picked = ((await request(app).get('/api/bridge/interns').set('X-APG-Bridge-Key', key())).body as CertifyIntern[]).find((intern) => intern.id === id)!;
+    expect(picked.reviewsHold).toEqual({ done: 0, total: 2 });
+    // Other papers and outcomes are not held.
+    expect((await agent.put(`/api/interns/${id}/documents/work_plan/file`).attach('file', PDF, 'plan.pdf')).status).toBe(200);
+    expect((await record()).documents.find((doc) => doc.key === 'coc')!.file).toBeNull();
+
+    // Staff verify; only admins waive, and a waiver needs a reason.
+    expect((await answer(staff, 'apg', { action: 'shrug' })).status).toBe(400);
+    const verified = (await answer(staff, 'apg', { action: 'verify' })).body as InternRecord;
+    expect(verified.reviews.items[0]).toMatchObject({ status: 'verified', checkedBy: 'Reviews Staff' });
+    expect(verified.reviews).toMatchObject({ done: 1, toCheck: 0, cleared: false });
+    expect((await send('apg', 'https://maps.app.goo.gl/RicoApg2')).body.error).toMatch(/already checked/);
+    expect((await answer(staff, 'virtual-office', { action: 'verify' })).status).toBe(400); // nothing sent yet
+    expect((await answer(staff, 'virtual-office', { action: 'waive', note: 'No Google account' })).status).toBe(403);
+    expect((await answer(agent, 'virtual-office', { action: 'waive' })).body.field).toBe('note');
+
+    // Not found: the intern is told, and sends again (a new link; the screenshot is kept unless they add another).
+    await send('virtual-office', 'https://maps.app.goo.gl/RicoVo1');
+    const missed = (await answer(staff, 'virtual-office', { action: 'not_found', note: "The link opens someone else's review" })).body as InternRecord;
+    expect(missed.reviews.items[1]).toMatchObject({ status: 'not_found', note: "The link opens someone else's review" });
+    expect((await page()).reviews!.places[1]).toMatchObject({ status: 'not_found', note: "The link opens someone else's review" });
+    const again = await send('virtual-office', 'https://maps.app.goo.gl/RicoVo2', false);
+    expect((again.body as SubmissionView).reviews!.places[1]).toMatchObject({ status: 'sent', link: 'https://maps.app.goo.gl/RicoVo2', screenshotName: 'review.png', note: '' });
+
+    // The same link from another intern is pointed out to HR.
+    const other = (await agent.post('/api/interns').send({ firstName: 'Lara', lastName: 'Ocampo', requiredHours: 100, completedHours: 95 })).body as InternRecord;
+    const otherToken = ((await agent.post(`/api/interns/${other.id}/link`).send({ days: 7 })).body as InternRecord).link!.token;
+    expect((await send('virtual-office', 'https://maps.app.goo.gl/RicoVo2', true, otherToken)).status).toBe(200);
+    expect((await record()).reviews.items[1].sameLinkAs).toEqual(['Lara Ocampo']);
+    expect((await record(other.id)).reviews.items[1].sameLinkAs).toEqual(['Rico Navarro']);
+    expect((await agent.delete(`/api/interns/${other.id}`)).status).toBe(204);
+    expect((await record()).reviews.items[1].sameLinkAs).toEqual([]);
+
+    // Waived by an admin: nothing holds the certificate now. Undo puts it back to be checked.
+    const waived = (await answer(agent, 'virtual-office', { action: 'waive', note: 'The review does not show on Google yet' })).body as InternRecord;
+    expect(waived.reviews).toMatchObject({ cleared: true, done: 2 });
+    expect(waived.reviews.items[1]).toMatchObject({ status: 'waived', note: 'The review does not show on Google yet' });
+    expect(await attention('certificate')).toMatchObject({ note: 'Hours done' });
+    expect(await attention('reviews')).toBeUndefined();
+    expect((await answer(staff, 'virtual-office', { action: 'undo' })).status).toBe(403);
+    expect(((await answer(agent, 'virtual-office', { action: 'undo' })).body as InternRecord).reviews.items[1]).toMatchObject({ status: 'sent', note: '', checkedBy: null });
+    expect(((await answer(staff, 'virtual-office', { action: 'verify' })).body as InternRecord).reviews.cleared).toBe(true);
+    expect((await answer(staff, 'virtual-office', { action: 'verify' })).status).toBe(409);
+    const history = ((await agent.get(`/api/interns/${id}/activity`)).body as { action: string }[]).map((entry) => entry.action);
+    expect(history).toEqual(
+      expect.arrayContaining([
+        'Verified the Google review of Alpha Premier Group of Companies',
+        "Could not find the Google review of Virtual Office Alpha Premier Group: The link opens someone else's review",
+        'Waived the Google review of Virtual Office Alpha Premier Group: The review does not show on Google yet',
+        'Took back the waiver for the Google review of Virtual Office Alpha Premier Group',
+      ]),
+    );
+
+    // Now the certificate goes through, and so does Completed.
+    const issued = await request(app).put(`/api/bridge/interns/${id}/coc`).set('X-APG-Bridge-Key', key()).field('actor', 'Test HR').attach('file', PDF, 'coc.pdf');
+    expect(issued.status).toBe(200);
+    expect((await agent.patch(`/api/interns/${id}`).send({ outcome: 'completed' })).status).toBe(200);
+    // With the certificate on record the intern is no longer asked, and what was checked stays on the record.
+    const after = await record();
+    expect(after.reviews).toMatchObject({ asked: false, cleared: true });
+    expect(after.reviews.items.map((item) => item.status)).toEqual(['verified', 'verified']);
+    expect((await page()).reviews).toBeNull();
+  });
+
+  it('asks only current interns without a certificate, and nobody while the rule is off', async () => {
+    const make = async (firstName: string, extra: object = {}) => ((await agent.post('/api/interns').send({ firstName, lastName: 'Salazar', requiredHours: 100, completedHours: 100, ...extra })).body as InternRecord).id;
+    const [held, given, past] = [await make('Held'), await make('Given'), await make('Past')];
+    expect((await record(held)).reviews).toMatchObject({ asked: true, open: true, cleared: false });
+    // A certificate given before the system, and a record in Past interns, are not asked.
+    expect((await agent.put(`/api/interns/${given}/documents/coc/outside`).send({})).status).toBe(200);
+    expect((await record(given)).reviews).toMatchObject({ asked: false, cleared: true });
+    expect((await agent.patch(`/api/interns/${given}`).send({ outcome: 'completed' })).status).toBe(200);
+    expect((await agent.patch(`/api/interns/${past}`).send({ archived: true })).status).toBe(200);
+    expect((await record(past)).reviews.asked).toBe(false);
+    // Incomplete and Terminated are never held.
+    expect((await agent.patch(`/api/interns/${held}`).send({ outcome: 'terminated' })).status).toBe(200);
+    expect((await agent.patch(`/api/interns/${held}`).send({ outcome: '' })).status).toBe(200);
+    expect((await agent.patch(`/api/interns/${held}`).send({ outcome: 'completed' })).status).toBe(400);
+    // Switched off in Settings, nothing is held.
+    expect((await agent.put('/api/settings').send({ reviewsRequired: false })).status).toBe(200);
+    expect((await record(held)).reviews).toMatchObject({ asked: false, cleared: true });
+    expect((await agent.patch(`/api/interns/${held}`).send({ outcome: 'completed' })).status).toBe(200);
+    for (const intern of [held, given, past, id]) expect((await agent.delete(`/api/interns/${intern}`)).status).toBe(204);
   });
 });

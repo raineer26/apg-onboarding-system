@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import type { CertifyIntern, CertifyInternDetail, CompletionSlot, InternSummary } from '@apg/shared';
+import { type CertifyIntern, type CertifyInternDetail, type CompletionSlot, type InternSummary, reviewsHoldMessage } from '@apg/shared';
 import { storeIssuedDocument } from '../actions.ts';
 import { type AppContext, upload } from '../context.ts';
 import { all } from '../db/index.ts';
 import { HttpError, badRequest, handle, idParam, notFound, str } from '../http.ts';
-import { getInternRow, listSummaries, rowToProfile } from '../records.ts';
+import { getInternRow, listSummaries, reviewsHold, rowToProfile } from '../records.ts';
 import { type FileRow, toFileInfo } from '../storage.ts';
 
 /**
@@ -67,6 +67,8 @@ function toCertifyIntern(summary: InternSummary, coc: CompletionSlot | undefined
     department: summary.department,
     archived: summary.archived,
     coc: coc ?? null,
+    // While set, Certify does not issue this intern's Certificate of Completion (Onboard refuses it too, below).
+    reviewsHold: summary.reviews.asked && !summary.reviews.cleared ? { done: summary.reviews.done, total: summary.reviews.total } : null,
   };
 }
 
@@ -135,6 +137,9 @@ export function bridgeRoutes(ctx: AppContext, bridgeKey: string): Router {
       internOr404(id);
       const actor = str(req.body?.actor, 80);
       if (!actor) throw badRequest('Say who issued it.');
+      // The rule lives here, so no way of issuing gets around it.
+      const hold = reviewsHold(ctx.db, id);
+      if (hold) throw new HttpError(409, reviewsHoldMessage(hold, hold.firstName));
       storeIssuedDocument(ctx, id, 'coc', req.file, `${actor} (Certify)`, 'generated');
       res.json(completionSlots(ctx, id).get(id) ?? null);
     }),

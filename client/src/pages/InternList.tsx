@@ -17,6 +17,7 @@ import {
   type InternshipStatus,
   REQUIREMENTS,
   type RequirementCell,
+  earnsCertificate,
   formatHoursCompact,
   hoursProgress,
   monthName,
@@ -69,6 +70,7 @@ const REQUIREMENT_OPTIONS: { value: string; label: string }[] = [
   { value: 'complete', label: 'All complete' },
   { value: 'scan', label: 'Scanned copy missing' },
   { value: 'physical', label: 'Physical copy missing' },
+  { value: 'reviews', label: 'Google reviews to finish' },
 ];
 
 const GROUP_OPTIONS = [
@@ -111,6 +113,8 @@ function matches(intern: InternSummary, f: Filters, today: string): boolean {
   if ((f.req === 'scan' || f.req === 'physical') && intern.outcome) return false;
   if (f.req === 'scan' && !intern.requirements.some((cell) => cell.scan === false)) return false;
   if (f.req === 'physical' && !intern.requirements.some((cell) => cell.physical === false)) return false;
+  // As Needs attention counts them: reviews sent and waiting for HR, or still owed by an intern whose hours are done.
+  if (f.req === 'reviews' && !(intern.reviews.asked && !intern.reviews.cleared && (intern.reviews.toCheck > 0 || earnsCertificate(intern.internshipStatus)))) return false;
   if (f.req.startsWith('missing:')) {
     const cell = intern.requirements.find((item) => item.key === f.req.slice(8));
     if (!cell || cell.status === 'complete') return false;
@@ -387,7 +391,9 @@ export function InternList() {
     (Object.keys(DEFAULTS) as (keyof Filters)[]).every((key) => LAYOUT_KEYS.has(key) || filters[key] === (changes[key] ?? DEFAULTS[key]));
   const attentionFilter: AttentionKey | null = onlyFilter({ req: 'physical' })
     ? 'physical'
-    : onlyFilter({ req: 'scan' })
+    : onlyFilter({ req: 'reviews' })
+      ? 'reviews'
+      : onlyFilter({ req: 'scan' })
       ? 'scan'
       : onlyFilter({ internship: 'behind' })
         ? 'behind'
@@ -425,8 +431,9 @@ export function InternList() {
           onAction={(key) => {
             if (key === 'certificate') return window.location.assign(appUrl('certify', '/'));
             // Pressing the count that is already on shows everyone again.
-            if (key === attentionFilter) update(key === 'physical' || key === 'scan' ? { req: 'any' } : { internship: 'any' });
+            if (key === attentionFilter) update(key === 'physical' || key === 'scan' || key === 'reviews' ? { req: 'any' } : { internship: 'any' });
             else if (key === 'physical') quick({ req: 'physical' });
+            else if (key === 'reviews') quick({ req: 'reviews' });
             else if (key === 'scan') quick({ req: 'scan' });
             else if (key === 'behind') quick({ internship: 'behind' });
             else if (key === 'ending') quick({ internship: 'ending' });

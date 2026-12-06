@@ -1,4 +1,4 @@
-import { Award, CalendarClock, CircleCheck, FileWarning, Hourglass, Link2, ScanLine } from 'lucide-react';
+import { Award, CalendarClock, CircleCheck, FileWarning, Hourglass, Link2, ScanLine, Star } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AttentionItem, AttentionKey } from '@apg/shared';
 import { api } from '../api.ts';
@@ -22,6 +22,12 @@ const LINES: Record<AttentionKey, Line> = {
     title: (n) => `${n} finished ${n === 1 ? 'intern has' : 'interns have'} no certificate yet`,
     short: (n) => (n === 1 ? 'needs a certificate' : 'need certificates'),
     action: 'Press to open APG Certify',
+  },
+  reviews: {
+    icon: <Star aria-hidden />,
+    title: (n) => `${n} ${n === 1 ? 'intern has' : 'interns have'} Google reviews to finish before the certificate`,
+    short: (n) => (n === 1 ? 'has Google reviews to finish' : 'have Google reviews to finish'),
+    action: 'Press to list them',
   },
   physical: {
     icon: <FileWarning aria-hidden />,

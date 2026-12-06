@@ -1,6 +1,6 @@
 import { CircleCheck, Copy, Download, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, officeDay, reminderMessage } from '@apg/shared';
+import { type ActivityEntry, type InternRecord, formatDateLong, missingDetails, missingItems, officeDay, reminderMessage, reviewPlacesToSend } from '@apg/shared';
 import { api, errorMessage } from '../api.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
 import { Pager, usePaging } from '../components/Pager.tsx';
@@ -78,7 +78,7 @@ function ReminderMessage({
   textRef: RefObject<HTMLTextAreaElement>;
 }) {
   // Each missing requirement, plus one line for any details still empty: the same lines as the message.
-  const missing = missingItems(record.requirements).length + (missingDetails(record.profile).length ? 1 : 0);
+  const missing = missingItems(record.requirements).length + (missingDetails(record.profile).length ? 1 : 0) + (reviewPlacesToSend(record.reviews).length ? 1 : 0);
   return (
     <div className="reminder">
       <div className="reminder-head">
@@ -128,7 +128,9 @@ export function LinkDialog({
   const active = Boolean(link && !link.revoked && !link.expired);
   const base = linkBase(settings?.linkBaseUrl);
   const url = link ? `${base}/submit/${link.token}` : '';
-  const initialMessage = link ? reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: officeDay(link.expiresAt) }) : '';
+  const initialMessage = link
+    ? reminderMessage({ profile: record.profile, requirements: record.requirements, url, linkExpiresOn: officeDay(link.expiresAt), reviewsToSend: reviewPlacesToSend(record.reviews) })
+    : '';
   const [message, setMessage] = useState(initialMessage);
   useEffect(() => setMessage(initialMessage), [initialMessage]);
   const messageRef = useRef<HTMLTextAreaElement>(null);

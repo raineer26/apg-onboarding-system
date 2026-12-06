@@ -88,7 +88,7 @@ export function NotificationBell() {
   function openItem(item: NotificationItem) {
     setOpen(false);
     // An internship answer that differs from the record opens on OJT details, where it is shown with Use and Keep.
-    if (item.internId) navigate(`/interns/${item.internId}${item.proposal ? '?tab=hours' : ''}`);
+    if (item.internId) navigate(`/interns/${item.internId}${item.proposal || item.opens === 'hours' ? '?tab=hours' : ''}`);
   }
 
   const unseen = view?.unseen ?? 0;

@@ -586,7 +586,13 @@ function DocumentRow({
             />
           </p>
         ) : doc.file ? null : (
-          <p className="doc-hint">{busy ? 'Uploading…' : meta.hint}</p>
+          <p className="doc-hint">
+            {busy
+              ? 'Uploading…'
+              : isCoc && record.reviews.asked && !record.reviews.cleared
+                ? `Waits for the Google reviews on OJT details (${record.reviews.done} of ${record.reviews.total} checked).`
+                : meta.hint}
+          </p>
         )}
       </div>
       <div className="doc-actions">
@@ -978,6 +984,8 @@ export function InternRecordPage({ internId }: { internId: number }) {
 
   const record = result.data;
   const documentCount = record.documents.filter((doc) => doc.file).length;
+  // On OJT details: internship answers from the link that differ from the record, and Google reviews sent for checking.
+  const toCheck = record.proposals.length + record.reviews.toCheck;
   const currentTab: RecordTab = tab.tab === 'documents' || tab.tab === 'hours' ? tab.tab : 'requirements';
 
   return (
@@ -1067,7 +1075,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
               }}
               options={[
                 { value: 'requirements', label: 'Requirements' },
-                { value: 'hours', label: `OJT details${record.proposals.length ? ` · ${record.proposals.length} to check` : ''}` },
+                { value: 'hours', label: `OJT details${toCheck ? ` · ${toCheck} to check` : ''}` },
                 { value: 'documents', label: `Documents${documentCount ? ` · ${documentCount}` : ''}` },
               ]}
             />
@@ -1081,7 +1089,7 @@ export function InternRecordPage({ internId }: { internId: number }) {
           {currentTab === 'documents' ? (
             <DocumentsPanel record={record} onRecord={setData} onView={setViewing} />
           ) : currentTab === 'hours' ? (
-            <HoursPanel record={record} onRecord={setData} editing={editingHours} onEditDone={() => setEditingHours(false)} />
+            <HoursPanel record={record} onRecord={setData} onView={setViewing} editing={editingHours} onEditDone={() => setEditingHours(false)} />
           ) : (
             <RequirementsPanel record={record} onRecord={setData} onView={setViewing} />
           )}

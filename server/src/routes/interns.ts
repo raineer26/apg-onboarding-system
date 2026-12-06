@@ -18,6 +18,7 @@ import {
   formatDateLong,
   internshipText,
   internshipValue,
+  reviewsHoldMessage,
 } from '@apg/shared';
 import {
   deleteIntern,
@@ -52,11 +53,13 @@ import {
   logActivity,
   openProposals,
   parseProfile,
+  reviewsHold,
   revokeLink,
   rowToProfile,
   touchIntern,
   updateIntern,
 } from '../records.ts';
+import { checkReview, isReviewAction } from '../reviews.ts';
 
 const ALL_FIELDS = Object.keys(EMPTY_PROFILE) as ProfileField[];
 
@@ -128,6 +131,11 @@ export function internRoutes(ctx: AppContext): Router {
       const changes = parseProfile(req.body, ALL_FIELDS);
       checkDates({ ...before, ...changes });
       checkEmployeeId(db, changes.employeeId, id);
+      // Completed waits for the Google reviews, like the Certificate of Completion itself.
+      if (changes.outcome === 'completed' && before.outcome !== 'completed') {
+        const hold = reviewsHold(db, id);
+        if (hold) throw badRequest(reviewsHoldMessage(hold, hold.firstName), 'outcome');
+      }
       // Work days are a list, so compare by value.
       const changed = (Object.keys(changes) as ProfileField[]).filter((field) => JSON.stringify(changes[field]) !== JSON.stringify(before[field]));
       // New hours come with the day they were counted up to: the one HR gave (not in the future), or today.
@@ -418,7 +426,11 @@ export function internRoutes(ctx: AppContext): Router {
       const user = currentUser(req);
       const id = idParam(req);
       getInternRow(db, id);
-      const undoId = storeIssuedDocument(ctx, id, documentKeyParam(req.params.key), req.file, user.name, 'uploaded');
+      const key = documentKeyParam(req.params.key);
+      // A signed Certificate of Completion waits for the Google reviews, like one issued in Certify.
+      const hold = key === 'coc' ? reviewsHold(db, id) : null;
+      if (hold) throw badRequest(reviewsHoldMessage(hold, hold.firstName));
+      const undoId = storeIssuedDocument(ctx, id, key, req.file, user.name, 'uploaded');
       res.json({ ...loadRecord(db, id), undoId });
     }),
   );
@@ -431,6 +443,47 @@ export function internRoutes(ctx: AppContext): Router {
       getInternRow(db, id);
       const undoId = removeIssuedDocument(ctx, id, documentKeyParam(req.params.key), user.name);
       res.json({ ...loadRecord(db, id), undoId });
+    }),
+  );
+
+  // --- Google reviews before the Certificate of Completion ---------------------------------------------------------
+
+  /** Opens the Google reviews step on the intern's link page before they reach 90% of their hours (or closes it again). */
+  router.post(
+    '/interns/:id/reviews/open',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      const row = getInternRow(db, id);
+      const open = (req.body as { open?: unknown } | undefined)?.open;
+      if (typeof open !== 'boolean') throw badRequest('Say whether to open the step.');
+      if (!loadRecord(db, id).reviews.asked) throw badRequest('Google reviews are not asked of this intern.');
+      if (open !== Boolean(row.reviews_opened_at)) {
+        run(db, 'UPDATE interns SET reviews_opened_at = :at, reviews_opened_by = :by, updated_at = :now WHERE id = :id', {
+          at: open ? nowIso() : null,
+          by: open ? user.name : null,
+          now: nowIso(),
+          id,
+        });
+        logActivity(db, id, user.name, open ? 'Opened the Google reviews step on the intern link early' : 'Took back the early opening of the Google reviews step');
+      }
+      res.json(loadRecord(db, id));
+    }),
+  );
+
+  /** HR's answer on one place's review: verify, not_found, waive (admins, with a reason) or undo. */
+  router.post(
+    '/interns/:id/reviews/:placeId',
+    handle((req, res) => {
+      const user = currentUser(req);
+      const id = idParam(req);
+      getInternRow(db, id);
+      const body = (req.body ?? {}) as { action?: unknown; note?: unknown };
+      if (!isReviewAction(body.action)) throw badRequest('Choose Verified, Not found, Waive or Undo.');
+      const item = loadRecord(db, id).reviews.items.find((entry) => entry.place.id === req.params.placeId);
+      if (!item) throw notFound('That place is no longer on the list in Settings.');
+      checkReview(ctx, id, item.place, body.action, body.note, user);
+      res.json(loadRecord(db, id));
     }),
   );
 

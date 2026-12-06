@@ -20,6 +20,7 @@ import {
   plainText,
   printedSignatories,
   resolveSignatories,
+  reviewsHoldMessage,
   tidyName,
   todayIso,
   unresolvedPlaceholders,
@@ -503,6 +504,10 @@ export async function issueCertificate(ctx: CertifyContext, id: number, actor: s
   const row = getCertificateRow(ctx.db, id);
   const detail = await internDetail(ctx, row.intern_id);
   if (row.intern_id && !detail) throw badRequest('This intern is no longer in APG Onboard, so the certificate cannot be issued.');
+  // A Certificate of Completion waits for the intern's Google reviews. Onboard keeps the rule and refuses the file too.
+  if (row.kind === 'completion' && detail?.intern.reviewsHold) {
+    throw badRequest(reviewsHoldMessage(detail.intern.reviewsHold, detail.profile.firstName));
+  }
   const { pdf, fileName, texts, signatories, templateKey, name } = await renderCertificate(ctx, row, false, detail);
   const missing = unresolvedPlaceholders(texts);
   if (missing.length) {

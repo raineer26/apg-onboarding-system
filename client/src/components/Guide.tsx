@@ -1,4 +1,4 @@
-import { Award, CircleHelp, ClipboardCheck, Compass, Link2, ListOrdered, type LucideIcon, Timer, UserPlus } from 'lucide-react';
+import { Award, CircleHelp, ClipboardCheck, Compass, Link2, ListOrdered, type LucideIcon, Star, Timer, UserPlus } from 'lucide-react';
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from '../router.tsx';
 import { Dialog } from './Dialog.tsx';
@@ -12,7 +12,7 @@ export interface GuideStep {
   text: string;
 }
 
-/** APG Onboard's five steps, from a new intern to their certificate. */
+/** APG Onboard's six steps, from a new intern to their certificate. */
 const ONBOARD_STEPS: GuideStep[] = [
   {
     icon: UserPlus,
@@ -35,9 +35,14 @@ const ONBOARD_STEPS: GuideStep[] = [
     text: 'On the OJT details tab, press "Update hours" to record the hours rendered so far.',
   },
   {
+    icon: Star,
+    title: 'Check the Google reviews',
+    text: 'Near the end of their hours, the intern sends a link and a screenshot of each Google review through their link. On the OJT details tab, open each review and press "Verified".',
+  },
+  {
     icon: Award,
     title: 'Make the certificate',
-    text: 'When the hours are done, open the Documents tab and press "Open in Certify". Check the text, then press "Issue certificate": it comes back to the Documents tab by itself.',
+    text: 'When the hours are done and the reviews are checked, open the Documents tab and press "Open in Certify". Check the text, then press "Issue certificate": it comes back to the Documents tab by itself.',
   },
 ];
 

@@ -21,6 +21,8 @@ export interface ReminderInput {
   url?: string | null;
   /** YYYY-MM-DD the link stops working. */
   linkExpiresOn?: string | null;
+  /** Places whose Google review the intern can send now and has not (the step is open on their link page). */
+  reviewsToSend?: readonly string[];
 }
 
 /** Profile details still empty that the intern can fill in on their page. */
@@ -48,22 +50,29 @@ export function missingItems(requirements: readonly RequirementState[]): string[
 }
 
 /** A ready-to-send chat or text message listing what is still missing. HR can edit it before sending. */
-export function reminderMessage({ profile, requirements, url, linkExpiresOn }: ReminderInput): string {
+export function reminderMessage({ profile, requirements, url, linkExpiresOn, reviewsToSend = [] }: ReminderInput): string {
   const items = missingItems(requirements);
   const details = missingDetails(profile);
   const name = profile.firstName.trim() || 'there';
   const lines: string[] = [];
-  if (items.length === 0 && details.length === 0) {
+  if (items.length === 0 && details.length === 0 && reviewsToSend.length === 0) {
     lines.push(`Hi ${name}! This is APG HR. Thank you, we have all your internship requirements.`);
     return lines.join('\n');
   }
   lines.push(`Hi ${name}! This is APG HR. To complete your internship requirements, we still need:`);
   for (const item of items) lines.push(`• ${item}`);
   if (details.length) lines.push(`• Your details: ${details.join(', ')}`);
+  // Asked before the Certificate of Completion: a review of each place, with its link and a screenshot.
+  if (reviewsToSend.length) lines.push(`• Google ${reviewsToSend.length === 1 ? 'review' : 'reviews'} (the link and a screenshot): ${reviewsToSend.join(', ')}`);
   lines.push('');
-  const needsUpload = items.some((item) => /scanned copy|soft copy/.test(item)) || details.length > 0;
+  const filesOrDetails = items.some((item) => /scanned copy|soft copy/.test(item)) || details.length > 0;
+  const needsUpload = filesOrDetails || reviewsToSend.length > 0;
   if (url && needsUpload) {
-    lines.push(`Please upload the files and fill in your details here: ${url}`);
+    lines.push(
+      filesOrDetails
+        ? `Please upload the files and fill in your details here: ${url}`
+        : `Please send ${reviewsToSend.length === 1 ? 'it' : 'them'} on the Google reviews step here: ${url}`,
+    );
     if (linkExpiresOn) lines.push(`(This private link works until ${formatDateLong(linkExpiresOn)}. Please don't share it.)`);
   }
   if (items.some((item) => item.includes('physical copy'))) lines.push('Please also hand the physical copies to the HR office.');

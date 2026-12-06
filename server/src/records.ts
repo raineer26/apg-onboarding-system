@@ -9,6 +9,7 @@ import {
   type InternOutcome,
   type InternProfile,
   type InternRecord,
+  type InternReviews,
   type InternSummary,
   ISSUED_DOCUMENTS,
   type IssuedDocument,
@@ -21,11 +22,15 @@ import {
   type RequirementCell,
   type RequirementKey,
   type RequirementState,
+  type ReviewPlace,
+  type ReviewStatus,
   type Suspension,
+  MAX_REVIEW_PLACES,
   dayList,
   endOfOfficeDay,
   formatFullName,
   formatSortName,
+  hoursProgress,
   internshipStatus,
   isIsoDate,
   missingDetails,
@@ -34,6 +39,7 @@ import {
   requirementDone,
   requirementStatus,
   scansNeededFor,
+  summarizeReviews,
   tidyWorkDays,
   todayIso,
 } from '@apg/shared';
@@ -130,6 +136,9 @@ export interface InternRow {
   submitted_at: string | null;
   /** The day the hours rendered were counted up to. */
   hours_as_of: string | null;
+  /** When HR opened the Google reviews step before the intern reached 90% of their hours (and who did). */
+  reviews_opened_at: string | null;
+  reviews_opened_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -387,7 +396,8 @@ export function loadRecord(db: Db, id: number): InternRecord {
   const files = new Map(
     all<FileRow>(db, 'SELECT * FROM files WHERE intern_id = :id', { id }).map((file) => [file.id, file]),
   );
-  const scansNeeded = scansNeededFor(profile.batch, getSettings(db).scansFromBatch);
+  const settings = getSettings(db);
+  const scansNeeded = scansNeededFor(profile.batch, settings.scansFromBatch);
   const requirements = buildRequirements(
     all<RequirementRow>(db, 'SELECT * FROM intern_requirements WHERE intern_id = :id', { id }),
     files,
@@ -418,7 +428,96 @@ export function loadRecord(db: Db, id: number): InternRecord {
     scansNeeded,
     suspensions: all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE intern_id = :id ORDER BY starts_on DESC, id DESC', { id }).map(toSuspension),
     proposals: openProposals(db, id),
+    reviews: loadReviews(db, row, profile, files, settings),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Google reviews before the Certificate of Completion (shared/reviews.ts has the rule)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface ReviewRow {
+  intern_id: number;
+  place_id: string;
+  link: string;
+  file_id: number | null;
+  status: string;
+  sent_at: string | null;
+  checked_at: string | null;
+  checked_by: string | null;
+  note: string;
+  updated_at: string;
+}
+
+const REVIEW_STATUSES: readonly ReviewStatus[] = ['sent', 'verified', 'not_found', 'waived'];
+
+export function reviewStatusOf(row: ReviewRow | undefined): ReviewStatus {
+  return row && REVIEW_STATUSES.includes(row.status as ReviewStatus) ? (row.status as ReviewStatus) : 'none';
+}
+
+/** Interns with a Certificate of Completion on record: issued, uploaded as a signed copy, or given outside the system. */
+export function internsWithCertificate(db: Db): Set<number> {
+  return new Set(
+    all<{ intern_id: number }>(
+      db,
+      "SELECT intern_id FROM issued_documents WHERE doc_key = 'coc' UNION SELECT id AS intern_id FROM interns WHERE coc_outside = 1",
+    ).map((item) => item.intern_id),
+  );
+}
+
+/** The intern's Google reviews, one per place in Settings, and where they stand. */
+export function loadReviews(db: Db, row: InternRow, profile: InternProfile, files: Map<number, FileRow>, settings: AppSettings): InternReviews {
+  const rows = all<ReviewRow>(db, 'SELECT * FROM intern_reviews WHERE intern_id = :id', { id: row.id });
+  const byPlace = new Map(rows.map((item) => [item.place_id, item]));
+  const summary = summarizeReviews({
+    required: settings.reviewsRequired,
+    places: settings.reviewPlaces,
+    hasCertificate: row.coc_outside === 1 || Boolean(getIssuedRow(db, row.id, 'coc')),
+    archived: Boolean(row.archived_at),
+    percent: hoursProgress(profile).percent,
+    openedEarly: Boolean(row.reviews_opened_at),
+    statusOf: (placeId) => reviewStatusOf(byPlace.get(placeId)),
+  });
+  // The same link from someone else: a review is one person's, so HR is told who else sent it.
+  const links = [...new Set(rows.map((item) => item.link).filter(Boolean))];
+  const twins = links.length
+    ? all<{ link: string; first_name: string; last_name: string }>(
+        db,
+        `SELECT r.link, i.first_name, i.last_name FROM intern_reviews r JOIN interns i ON i.id = r.intern_id
+          WHERE r.intern_id != :id AND r.link IN (${links.map((_, index) => `:l${index}`).join(', ')})`,
+        { id: row.id, ...Object.fromEntries(links.map((link, index) => [`l${index}`, link])) },
+      )
+    : [];
+  return {
+    ...summary,
+    openedEarly: Boolean(row.reviews_opened_at),
+    items: settings.reviewPlaces.map((place) => {
+      const item = byPlace.get(place.id);
+      const file = item?.file_id ? files.get(item.file_id) : undefined;
+      return {
+        place,
+        status: reviewStatusOf(item),
+        link: item?.link ?? '',
+        screenshot: file ? toFileInfo(file) : null,
+        sentAt: item?.sent_at ?? null,
+        checkedAt: item?.checked_at ?? null,
+        checkedBy: item?.checked_by ?? null,
+        note: item?.note ?? '',
+        sameLinkAs: item?.link ? twins.filter((twin) => twin.link === item.link).map((twin) => `${twin.first_name} ${twin.last_name}`.trim()) : [],
+      };
+    }),
+  };
+}
+
+/**
+ * Set while the intern's Google reviews hold their Certificate of Completion back (and being marked Completed): how
+ * many places are verified or waived, of how many. Null when nothing holds it (see summarizeReviews).
+ */
+export function reviewsHold(db: Db, internId: number): { done: number; total: number; firstName: string } | null {
+  const row = getInternRow(db, internId);
+  const profile = rowToProfile(row);
+  const reviews = loadReviews(db, row, profile, new Map(), getSettings(db));
+  return reviews.asked && !reviews.cleared ? { done: reviews.done, total: reviews.total, firstName: profile.firstName } : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -518,7 +617,15 @@ export function listSummaries(db: Db): InternSummary[] {
       'SELECT f.* FROM files f JOIN intern_requirements r ON r.file_id = f.id',
     ).map((file) => [file.id, file]),
   );
-  const scansFromBatch = getSettings(db).scansFromBatch;
+  const settings = getSettings(db);
+  const scansFromBatch = settings.scansFromBatch;
+  // Google reviews: each intern's rows, and who already has a Certificate of Completion (they are not asked).
+  const reviewRows = new Map<number, Map<string, ReviewRow>>();
+  for (const item of all<ReviewRow>(db, 'SELECT * FROM intern_reviews')) {
+    if (!reviewRows.has(item.intern_id)) reviewRows.set(item.intern_id, new Map());
+    reviewRows.get(item.intern_id)!.set(item.place_id, item);
+  }
+  const certified = internsWithCertificate(db);
   // Suspensions running now or still to come, soonest first.
   const suspensionsOf = new Map<number, Suspension[]>();
   for (const row of all<SuspensionRow>(db, 'SELECT * FROM suspensions WHERE ends_on IS NULL OR ends_on >= :today ORDER BY starts_on, id', { today: todayIso() })) {
@@ -570,6 +677,15 @@ export function listSummaries(db: Db): InternSummary[] {
         suspensions: suspensionsOf.get(row.id) ?? [],
         linkOpenUntil: openLinks.get(row.id) ?? null,
         detailsMissing: missingDetails(profile).length,
+        reviews: summarizeReviews({
+          required: settings.reviewsRequired,
+          places: settings.reviewPlaces,
+          hasCertificate: certified.has(row.id),
+          archived: Boolean(row.archived_at),
+          percent: hoursProgress(profile).percent,
+          openedEarly: Boolean(row.reviews_opened_at),
+          statusOf: (placeId) => reviewStatusOf(reviewRows.get(row.id)?.get(placeId)),
+        }),
       };
     })
     .sort((a, b) => a.sortName.localeCompare(b.sortName));
@@ -649,8 +765,25 @@ export function getSettings(db: Db): AppSettings {
   for (const row of all<{ key: string; value: string }>(db, 'SELECT key, value FROM settings')) {
     if (row.key === 'companyName' || row.key === 'companyAddress' || row.key === 'linkBaseUrl' || row.key === 'hrContact') settings[row.key] = row.value;
     else if (row.key === 'scansFromBatch') settings.scansFromBatch = /^\d{1,4}$/.test(row.value) && Number(row.value) > 0 ? Number(row.value) : null;
+    else if (row.key === 'reviewsRequired') settings.reviewsRequired = row.value !== 'false' && row.value !== '0';
+    else if (row.key === 'reviewPlaces') settings.reviewPlaces = parseReviewPlaces(row.value);
   }
   return settings;
+}
+
+/** The places to review as saved in Settings (anything malformed is left out). */
+function parseReviewPlaces(text: string): ReviewPlace[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is ReviewPlace => Boolean(item) && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.url === 'string' && Boolean(item.id && item.name && item.url))
+    .slice(0, MAX_REVIEW_PLACES)
+    .map((item) => ({ id: item.id, name: item.name, url: item.url }));
 }
 
 export function saveSettings(db: Db, changes: Partial<AppSettings>): void {

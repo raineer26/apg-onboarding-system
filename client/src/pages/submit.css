@@ -66,9 +66,26 @@
 .submit-steps .is-done .submit-steps-sub { color: var(--success); }
 .submit-steps .is-current .submit-steps-sub { color: var(--gold-bright); }
 .submit-steps-short { display: none; }
+/* Four steps when Google reviews is asked: the last one is there from the start, dimmed with a lock until it opens. */
+.submit-steps.has-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.submit-steps .is-locked .submit-steps-dot { color: var(--quiet); border-color: rgba(255, 255, 255, .16); border-style: dashed; }
+.submit-steps .is-locked .submit-steps-dot svg { width: 14px; height: 14px; stroke-width: 2; }
+.submit-steps .is-locked:not(.is-current) .submit-steps-label { color: var(--quiet); }
 @media (max-width: 479px) {
   .submit-steps-long { display: none; }
   .submit-steps-short { display: inline; }
+}
+/* With four steps the short names come in earlier, a little smaller, so all four fit on a phone. */
+@media (max-width: 599px) {
+  .submit-steps.has-4 .submit-steps-long { display: none; }
+  .submit-steps.has-4 .submit-steps-short { display: inline; }
+  .submit-steps.has-4 .submit-steps-label { font-size: .75rem; }
+  .submit-steps.has-4 .submit-steps-sub { font-size: .6875rem; }
+}
+/* On a phone, room for "Requirements" in a quarter of the row. */
+@media (max-width: 479px) {
+  .submit-steps.has-4 button { padding-left: 0; padding-right: 0; }
+  .submit-steps.has-4 .submit-steps-label { font-size: .6875rem; letter-spacing: -.01em; }
 }
 .submit-shell .submit-banner { margin-bottom: 16px; }
 
@@ -230,6 +247,20 @@ body:has(.submit-actions) .toast-region { bottom: calc(92px + env(safe-area-inse
 .submit-review-list dd { margin: 0; color: var(--ink); font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
 .submit-review-missing { color: var(--danger); font-weight: 500; }
 .submit-review-waiting { color: var(--quiet); font-weight: 400; }
+
+/* --- Step 4: Google reviews: one card per place, with three small numbered asks --------------------------------- */
+.submit-reqs.is-locked .submit-req { opacity: .6; border-style: dashed; }
+.submit-reqs.is-locked .submit-req-icon { color: var(--quiet); background: none; border-color: rgba(255, 255, 255, .16); }
+.submit-shell .notice.submit-locked { color: var(--muted); }
+.submit-review-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: review-step; }
+.submit-review-steps > li { display: grid; gap: 8px; min-width: 0; counter-increment: review-step; }
+.submit-review-step-label { display: flex; align-items: baseline; gap: 8px; color: var(--ink); font-size: .8125rem; font-weight: 600; line-height: 1.4; }
+.submit-review-step-label::before { content: counter(review-step); flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--gold-bright); border: 1px solid rgba(198, 162, 84, .45); border-radius: 50%; font-size: .6875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.submit-review-card .submit-req-file strong { white-space: normal; overflow-wrap: anywhere; }
+/* The link box, like the boxes on the details step: 16px text so a phone does not zoom in, tall enough to tap. */
+.submit-shell .submit-review-steps .input { height: 48px; padding: 0 14px; background-color: rgba(0, 0, 0, .32); border-radius: 10px; font-size: 1rem; scroll-margin: 96px 0 120px; }
+.submit-shell .submit-review-steps .input[aria-invalid="true"] { background-color: rgba(239, 170, 146, .05); }
+.submit-shell .submit-review-steps .input::placeholder { color: #85827a; }
 @media (min-width: 640px) {
   .submit-review-list > div { grid-template-columns: 180px minmax(0, 1fr); align-items: baseline; gap: 16px; }
 }

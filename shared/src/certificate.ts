@@ -712,6 +712,11 @@ export interface CertificateEditorData {
   settings: CertificateSettings;
   signatoryPresets: SignatoryPreset[];
   recipientName: string;
+  /**
+   * A Certificate of Completion only: set while the intern's Google reviews hold it back (verified, of how many).
+   * It can be prepared meanwhile; issuing waits.
+   */
+  reviewsHold: { done: number; total: number } | null;
 }
 
 /** What a certificate is called in lists: "Best in Listing · October 2026", "Mr. and Ms. APG", "Certificate of Completion". */

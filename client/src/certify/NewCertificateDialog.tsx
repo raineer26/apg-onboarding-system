@@ -374,6 +374,12 @@ export function NewCertificateDialog({ onClose, starter, copyFrom, onBatchDone }
                       <span className="intern-option-name">{intern.fullName}</span>
                       {intern.employeeId ? <span className="employee-id tabular">{intern.employeeId}</span> : null}
                       {kind === 'completion' && intern.coc ? <span className="status is-success">Has one</span> : null}
+                      {/* It can be prepared, but issuing waits for the intern's Google reviews (checked in Onboard). */}
+                      {kind === 'completion' && !intern.coc && intern.reviewsHold ? (
+                        <span className="status is-warning" title="It can be prepared now; issuing waits until the reviews are checked in Onboard">
+                          Google reviews {intern.reviewsHold.done} of {intern.reviewsHold.total}
+                        </span>
+                      ) : null}
                     </label>
                   );
                 })}

@@ -132,6 +132,8 @@ describe('certificates for interns kept in Onboard', () => {
   let completionId: number;
 
   beforeAll(async () => {
+    // These tests are about certificates, not the Google reviews rule (on by default): it has its own test below.
+    expect((await hrOnboard.put('/api/settings').send({ reviewsRequired: false })).status).toBe(200);
     const res = await hrOnboard.post('/api/interns').send({
       firstName: 'Ana',
       middleName: 'Lopez',
@@ -226,6 +228,63 @@ describe('certificates for interns kept in Onboard', () => {
     expect(shown.status).toBe(200);
     expect(shown.body.subarray(0, 5).toString()).toBe('%PDF-');
     expect(uploads()).toHaveLength(0);
+  });
+
+  it("holds a Certificate of Completion until the intern's Google reviews are checked in Onboard", async () => {
+    expect((await hrOnboard.put('/api/settings').send({ reviewsRequired: true })).status).toBe(200);
+    try {
+      const rico = (
+        await hrOnboard.post('/api/interns').send({
+          firstName: 'Rico',
+          lastName: 'Navarro',
+          gender: 'male',
+          school: 'Sample State University',
+          course: 'BS Accountancy',
+          department: 'Finance',
+          employeeId: 'APG-2026-140',
+          requiredHours: 100,
+          completedHours: 100,
+          startDate: '2026-06-01',
+          endDate: '2026-09-30',
+        })
+      ).body as InternRecord;
+      // Ana already has her certificate, so she is not held; Rico is.
+      const picker = (await hr.get('/api/interns')).body as { id: number; reviewsHold: unknown }[];
+      expect(picker.find((item) => item.id === rico.id)!.reviewsHold).toEqual({ done: 0, total: 2 });
+      expect(picker.find((item) => item.id === intern.id)!.reviewsHold).toBeNull();
+
+      // It can be prepared; the editor says why it cannot be issued yet.
+      const made = await hr.post('/api/certificates').send({ internId: rico.id, kind: 'completion' });
+      expect(made.status).toBe(201);
+      const editor = await hr.get(`/api/certificates/${made.body.id}`);
+      expect(editor.body.reviewsHold).toEqual({ done: 0, total: 2 });
+      const draft = { issueDate: '2026-10-01', overrides: {}, signatories: editor.body.draft.signatories };
+      const refused = await hr.post(`/api/certificates/${made.body.id}/issue`).send(draft);
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/Rico's Google reviews are not verified yet \(0 of 2\)/);
+      const several = await hr.post('/api/certificates/batch-save').send({ ids: [made.body.id] });
+      expect(several.body.results).toMatchObject([{ ok: false, error: expect.stringContaining('Google reviews are not verified yet') }]);
+      expect(((await hrOnboard.get(`/api/interns/${rico.id}`)).body as InternRecord).documents.find((doc) => doc.key === 'coc')!.file).toBeNull();
+      // An award is not held.
+      const award = await hr.post('/api/certificates').send({ internId: rico.id, kind: 'best_listing' });
+      expect((await hr.post(`/api/certificates/${award.body.id}/issue`).send({ issueDate: '2026-11-01', awardPeriod: 'October 2026', overrides: {} })).status).toBe(200);
+
+      // Checked in Onboard (here: waived by an admin), and it goes through.
+      for (const place of ['apg', 'virtual-office']) {
+        expect((await hrOnboard.post(`/api/interns/${rico.id}/reviews/${place}`).send({ action: 'waive', note: 'No Google account' })).status).toBe(200);
+      }
+      expect((await hr.get(`/api/certificates/${made.body.id}`)).body.reviewsHold).toBeNull();
+      const issued = await hr.post(`/api/certificates/${made.body.id}/issue`).send(draft);
+      expect(issued.status).toBe(200);
+      expect(issued.body.certificate.status).toBe('saved');
+      // Issued, it can be changed and issued again without asking anything more.
+      expect((await hr.post(`/api/certificates/${made.body.id}/issue`).send({ ...draft, overrides: { title: 'CERTIFICATE' } })).status).toBe(200);
+      for (const id of [made.body.id, award.body.id]) await hr.delete(`/api/certificates/${id}`);
+      purgeTrash(ctx, Date.now() + 31 * 60_000); // nothing of this test stays behind for the ones that count files
+      await hrOnboard.delete(`/api/interns/${rico.id}`);
+    } finally {
+      await hrOnboard.put('/api/settings').send({ reviewsRequired: false });
+    }
   });
 
   it('shows a signed copy uploaded in Onboard as the issued certificate', async () => {

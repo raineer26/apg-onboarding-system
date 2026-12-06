@@ -9,11 +9,14 @@ import {
   type InternRecord,
   PROFILE_FIELD_LABELS,
   REQUIREMENTS,
+  REVIEWS_OPEN_PERCENT,
   type SubmissionView,
   checkInternDetails,
   checkInternship,
   dayList,
   getRequirement,
+  googleMapsLink,
+  hoursProgress,
   internshipText,
   internshipUnset,
   internshipValue,
@@ -39,6 +42,7 @@ import {
   rowToProfile,
   updateIntern,
 } from '../records.ts';
+import { storeReview } from '../reviews.ts';
 
 /** A field's name inside a sentence: "school", "required OJT hours". */
 const inSentence = (field: InternEditableField | InternInternshipField) => PROFILE_FIELD_LABELS[field].toLowerCase().replace('ojt', 'OJT');
@@ -95,7 +99,7 @@ export function submitRoutes(ctx: AppContext): Router {
     if (!submittedAt) return false;
     const last = one<{ at: string | null }>(
       db,
-      "SELECT MAX(created_at) AS at FROM activity WHERE intern_id = :id AND actor = :actor AND action NOT LIKE 'Submitted%'",
+      "SELECT MAX(created_at) AS at FROM activity WHERE intern_id = :id AND actor = :actor AND action NOT LIKE 'Submitted%' AND action NOT LIKE 'Sent their Google review%'",
       { id: internId, actor: INTERN_ACTOR },
     )?.at;
     return Boolean(last && last > submittedAt);
@@ -133,6 +137,24 @@ export function submitRoutes(ctx: AppContext): Router {
         uploadedAt: item.file?.uploadedAt ?? null,
         later: item.later,
       })),
+      // The Google reviews step: there from the start, greyed out until it opens (90% of the hours, or HR opens it).
+      reviews: record.reviews.asked
+        ? {
+            open: record.reviews.open,
+            opensAtPercent: REVIEWS_OPEN_PERCENT,
+            percent: hoursProgress(record.profile).percent,
+            places: record.reviews.items.map((item) => ({
+              id: item.place.id,
+              name: item.place.name,
+              url: item.place.url,
+              status: item.status,
+              link: item.link,
+              screenshotName: item.screenshot?.originalName ?? null,
+              sentAt: item.sentAt,
+              note: item.status === 'not_found' ? item.note : '',
+            })),
+          }
+        : null,
     };
   }
 
@@ -328,6 +350,41 @@ export function submitRoutes(ctx: AppContext): Router {
       if (!isRequirementKey(req.params.key)) throw notFound('Unknown requirement.');
       const variant = typeof req.body?.variant === 'string' && req.body.variant ? req.body.variant : undefined;
       storeRequirementFile(ctx, internId, req.params.key, req.file, INTERN_ACTOR, variant);
+      res.json(view(internId, expiresAt));
+    }),
+  );
+
+  /**
+   * A Google review of one place: its own link on Google Maps (Share review) and a screenshot, sent together. It then
+   * waits for HR, who opens the link. Sending again replaces what was sent, until HR has verified or waived it.
+   */
+  router.put(
+    '/submit/:token/reviews/:placeId',
+    (req, res, next) => {
+      try {
+        internFromLink(req);
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
+    upload.single('screenshot'),
+    handle((req, res) => {
+      const { internId, expiresAt } = internFromLink(req);
+      const reviews = loadRecord(db, internId).reviews;
+      const item = reviews.asked ? reviews.items.find((entry) => entry.place.id === req.params.placeId) : undefined;
+      if (!item) throw notFound('That place is not on your list.');
+      if (!reviews.open) throw new HttpError(400, `This step opens once you have rendered ${REVIEWS_OPEN_PERCENT}% of your hours.`);
+      if (item.status === 'verified' || item.status === 'waived') throw new HttpError(400, 'HR has already checked this one.');
+      const link = googleMapsLink(typeof req.body?.link === 'string' ? req.body.link : '');
+      if (!link) {
+        throw new HttpError(400, 'Paste the link from Google Maps: open your review, press Share, then copy the link.', 'link');
+      }
+      if (reviews.items.some((other) => other.place.id !== item.place.id && other.link === link)) {
+        throw new HttpError(400, 'That is the link you sent for the other place. Each review has its own link.', 'link');
+      }
+      if (!req.file && !item.screenshot) throw new HttpError(400, 'Add a screenshot of your review.', 'screenshot');
+      storeReview(ctx, internId, item.place, link, req.file, INTERN_ACTOR);
       res.json(view(internId, expiresAt));
     }),
   );

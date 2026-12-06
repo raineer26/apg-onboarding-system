@@ -80,6 +80,12 @@ Goal: two apps that run apart and talk only through a small API. HR sees two app
   `data/bridge.key` (made on Onboard's first start, read by Certify): `GET /api/bridge/interns` (names, employee
   IDs and role only, to pick from; no hours, school or dates),
   `GET /api/bridge/interns/:id` (profile without contact details), `GET` and `PUT /api/bridge/interns/:id/coc`.
+- **Google reviews hold (added 2026-12-06):** Onboard owns the rule that a Certificate of Completion waits for the
+  intern's Google reviews (table `intern_reviews`, migration 020; rule in `shared/src/reviews.ts`). The bridge's intern
+  list and detail carry `reviewsHold` (`{ done, total }`, or null when nothing holds), which Certify shows in the
+  picker and the editor and checks before issuing; `PUT …/coc` answers 409 with the reason if the reviews are not
+  checked, so the rule holds even if Certify's own check is skipped. When interns move to Keystone, the review rows
+  and this hold move with the intern record.
 - **Sign-in:** Certify passes `/api/auth/state|login|logout|extend` through to Onboard with only the `apg_session`
   cookie, and checks each request's sign-in with Onboard (cached 15 seconds). A sign-in also carries the app key and
   the browser's address (`X-APG-Client-Address`), so Onboard's wrong-password limit counts each browser instead of

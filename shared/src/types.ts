@@ -317,6 +317,8 @@ export interface InternSummary {
   linkOpenUntil: string | null;
   /** How many details an intern link asks for are still blank (mobile number, school, course, emergency contact). */
   detailsMissing: number;
+  /** Where the intern stands on the Google reviews asked for before their Certificate of Completion. */
+  reviews: ReviewsSummary;
 }
 
 /** A batch with how many interns are in it (all, and those not archived). */
@@ -353,6 +355,66 @@ export interface InternRecord {
   suspensions: Suspension[];
   /** Internship details the intern sent through their link that differ from the record and wait for HR. */
   proposals: ProfileProposal[];
+  /** The Google reviews asked for before the Certificate of Completion, one per place in Settings. */
+  reviews: InternReviews;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Google reviews before the Certificate of Completion (see reviews.ts)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A place interns review on Google Maps (Settings). */
+export interface ReviewPlace {
+  id: string;
+  name: string;
+  /** Its Google Maps link, opened from the intern's link page. */
+  url: string;
+}
+
+/**
+ * - none: nothing sent yet
+ * - sent: the intern sent the review's link and a screenshot; HR has yet to check
+ * - verified: HR saw the review on Google Maps
+ * - not_found: HR could not find it; the intern can send again
+ * - waived: an admin let it go, with a reason
+ */
+export type ReviewStatus = 'none' | 'sent' | 'verified' | 'not_found' | 'waived';
+
+export interface ReviewsSummary {
+  /** The rule is on and applies to this intern (a current intern with no Certificate of Completion yet). */
+  asked: boolean;
+  /** Asked, and the step can be used on their link page. */
+  open: boolean;
+  /** Nothing holds the certificate back: not asked, or every place verified or waived. */
+  cleared: boolean;
+  /** Places verified or waived, of `total`. */
+  done: number;
+  total: number;
+  /** Sent by the intern and waiting for HR. */
+  toCheck: number;
+  /** Still to send (nothing yet, or HR could not find it). */
+  toSend: number;
+}
+
+export interface InternReview {
+  place: ReviewPlace;
+  status: ReviewStatus;
+  /** The review's own link on Google Maps, as the intern sent it. */
+  link: string;
+  screenshot: FileInfo | null;
+  sentAt: string | null;
+  checkedAt: string | null;
+  checkedBy: string | null;
+  /** Why it was waived, or what HR told the intern when it was not found. */
+  note: string;
+  /** Other interns who sent this very link (a review can only be one person's). */
+  sameLinkAs: string[];
+}
+
+export interface InternReviews extends ReviewsSummary {
+  /** HR opened the step before the intern reached 90% of their hours. */
+  openedEarly: boolean;
+  items: InternReview[];
 }
 
 /** One person from an attendance system backup, and what importing them would do here. */
@@ -498,6 +560,8 @@ export interface NotificationItem {
   unseen: boolean;
   /** When the intern sent an internship detail that differs from the record: HR can use it or keep theirs from the bell. */
   proposal?: ProfileProposal | null;
+  /** The record tab this line is about, when it is not the first one (a Google review opens OJT details). */
+  opens?: 'hours';
 }
 
 export interface NotificationsView {
@@ -567,7 +631,7 @@ export interface SchoolEntry extends SchoolContact {
 }
 
 /** One line of the "Needs attention" panel on the Interns page. */
-export type AttentionKey = 'certificate' | 'physical' | 'scan' | 'links' | 'behind' | 'ending';
+export type AttentionKey = 'certificate' | 'reviews' | 'physical' | 'scan' | 'links' | 'behind' | 'ending';
 
 export interface AttentionItem {
   key: AttentionKey;
@@ -601,6 +665,8 @@ export interface CompletionSlot {
  */
 export interface CertifyIntern extends Pick<InternSummary, 'id' | 'fullName' | 'sortName' | 'employeeId' | 'department' | 'archived'> {
   coc: CompletionSlot | null;
+  /** Set while the intern's Google reviews hold their Certificate of Completion back: how many are verified, of how many. */
+  reviewsHold: { done: number; total: number } | null;
 }
 
 /** A certificate an intern received, as Onboard lists it on their Documents tab (from Certify). */
@@ -675,7 +741,17 @@ export interface AppSettings {
   scansFromBatch: number | null;
   /** How interns reach HR (a mobile number, an email): shown when an intern link no longer works. Empty: not shown. */
   hrContact: string;
+  /** The places interns review on Google Maps before their Certificate of Completion. */
+  reviewPlaces: ReviewPlace[];
+  /** While on, a Certificate of Completion (and marking an internship Completed) waits for the reviews. */
+  reviewsRequired: boolean;
 }
+
+/** APG's two Google Maps listings, pre-filled; Settings can change them. */
+export const DEFAULT_REVIEW_PLACES: ReviewPlace[] = [
+  { id: 'apg', name: 'Alpha Premier Group of Companies', url: 'https://maps.app.goo.gl/qcqDj1kpntvsDbKV9' },
+  { id: 'virtual-office', name: 'Virtual Office Alpha Premier Group', url: 'https://maps.app.goo.gl/5StH5ytsiw39Jetf6' },
+];
 
 const APG_NAME = 'Alpha Premier Group of Companies OPC';
 const APG_ADDRESS =
@@ -687,6 +763,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   linkBaseUrl: '',
   scansFromBatch: null,
   hrContact: '',
+  reviewPlaces: DEFAULT_REVIEW_PLACES,
+  reviewsRequired: true,
 };
 
 export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
@@ -695,6 +773,8 @@ export const SETTINGS_LABELS: Record<keyof AppSettings, string> = {
   linkBaseUrl: 'Link address',
   scansFromBatch: 'Scanned copies start with Batch',
   hrContact: 'HR contact for interns',
+  reviewPlaces: 'Places to review on Google Maps',
+  reviewsRequired: 'Google reviews before the Certificate of Completion',
 };
 
 /** APG Certify's settings: what certificates print besides the person's own details. */
@@ -734,6 +814,28 @@ export interface SubmissionView {
     /** "I'll send this later" is ticked. */
     later: boolean;
   }[];
+  /**
+   * The Google reviews step, or null when this intern is not asked for them. While `open` is false the step shows
+   * greyed out: it opens at `opensAtPercent` of the required hours (or when HR opens it).
+   */
+  reviews: {
+    open: boolean;
+    opensAtPercent: number;
+    /** Hours rendered of required, 0–100, or null when required hours are not set. */
+    percent: number | null;
+    places: {
+      id: string;
+      name: string;
+      url: string;
+      status: ReviewStatus;
+      link: string;
+      /** The screenshot's file name (the picture itself is never sent back). */
+      screenshotName: string | null;
+      sentAt: string | null;
+      /** What HR said when the review was not found. */
+      note: string;
+    }[];
+  } | null;
 }
 
 export interface ApiErrorBody {

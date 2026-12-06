@@ -759,8 +759,14 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={blocked || issuing}
-            title={blocked ? 'Fix the items listed beside the certificate first' : undefined}
+            disabled={blocked || issuing || Boolean(data.reviewsHold)}
+            title={
+              blocked
+                ? 'Fix the items listed beside the certificate first'
+                : data.reviewsHold
+                  ? "Waits for the intern's Google reviews to be checked in Onboard"
+                  : undefined
+            }
             onClick={() => (inRecord ? setConfirmReplace(true) : void issue())}
           >
             <FileCheck2 aria-hidden />
@@ -879,6 +885,15 @@ function Editor({ initial }: { initial: CertificateEditorData }) {
               </button>
             ) : null}
           </div>
+          {data.reviewsHold ? (
+            <div className="notice is-warning" role="status">
+              <TriangleAlert />
+              <span>
+                Google reviews not verified yet ({data.reviewsHold.done} of {data.reviewsHold.total}). You can prepare this certificate, but it can be issued only once the
+                reviews are checked on the intern's <a href={appUrl('onboard', `/interns/${certificate.internId}?tab=hours`)}>OJT details in Onboard</a>.
+              </span>
+            </div>
+          ) : null}
           {missing.length || unnamed.length ? (
             <div className="notice is-warning">
               <TriangleAlert />

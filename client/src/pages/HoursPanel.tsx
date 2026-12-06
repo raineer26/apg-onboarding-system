@@ -1,6 +1,7 @@
 import { Archive, Award, Gauge, Hourglass } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  type FileInfo,
   type InternRecord,
   formatDateShort,
   formatHoursMinutes,
@@ -15,6 +16,7 @@ import { api, errorMessage } from '../api.ts';
 import { HelpTip } from '../components/HelpTip.tsx';
 import { useConfirm } from '../components/Dialog.tsx';
 import { ProposalNotices } from '../components/ProfileProposals.tsx';
+import { GoogleReviewsCard } from './GoogleReviewsCard.tsx';
 import { InternshipStatusText } from '../components/ui.tsx';
 import { useToast } from '../toasts.tsx';
 
@@ -222,11 +224,14 @@ function OjtFacts({ record }: { record: InternRecord }) {
 export function HoursPanel({
   record,
   onRecord,
+  onView,
   editing,
   onEditDone,
 }: {
   record: InternRecord;
   onRecord: (record: InternRecord) => void;
+  /** Opens a stored file (a review's screenshot) in the record's viewer. */
+  onView: (viewing: { file: FileInfo; title: string }) => void;
   editing: boolean;
   onEditDone: () => void;
 }) {
@@ -370,6 +375,24 @@ export function HoursPanel({
               </>
             )}
           </div>
+        ) : progress.done && record.reviews.asked && !record.reviews.cleared ? (
+          // Hours done, but the Google reviews come first: the certificate waits for them (see the card below).
+          <div className="hours-card hours-pace-card is-done">
+            <div className="hours-card-head">
+              <span className="hours-kicker">
+                <Award aria-hidden />
+                Next step
+              </span>
+              <span className={`status ${record.reviews.toCheck ? 'is-warning' : 'is-muted'}`}>
+                {record.reviews.toCheck ? `${record.reviews.toCheck} to check` : 'Waiting for the intern'}
+              </span>
+            </div>
+            <span className="hours-big is-text">Google reviews</span>
+            <span className="hours-small">
+              {record.reviews.done} of {record.reviews.total} checked. The Certificate of Completion can be prepared in APG Certify once every review below is
+              verified or waived.
+            </span>
+          </div>
         ) : progress.done ? (
           // Hours done: the card turns into the next step.
           <div className="hours-card hours-pace-card is-done">
@@ -421,6 +444,7 @@ export function HoursPanel({
           </div>
         )}
       </div>
+      <GoogleReviewsCard record={record} onRecord={onRecord} onView={onView} />
     </section>
   );
 }

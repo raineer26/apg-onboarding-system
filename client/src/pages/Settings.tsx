@@ -1,6 +1,6 @@
-import { Award, History, KeyRound, Save, ShieldCheck, UserPlus } from 'lucide-react';
+import { Award, History, KeyRound, Plus, Save, ShieldCheck, UserPlus } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { type ActivityLogPage, type AppSettings, HR_ROLES, type HrRole, type HrUser, SETTINGS_LABELS } from '@apg/shared';
+import { type ActivityLogPage, type AppSettings, HR_ROLES, type HrRole, type HrUser, MAX_REVIEW_PLACES, REVIEWS_OPEN_PERCENT, SETTINGS_LABELS } from '@apg/shared';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { appUrl } from '../apps.ts';
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx';
@@ -250,7 +250,8 @@ export function SettingsPage() {
   const lanAddresses = settingsLoad.result.state === 'ready' ? settingsLoad.result.data.lanAddresses : [];
 
   // What is saved, to show "Save changes" only where something was changed.
-  const comparable = (settings: AppSettings) => JSON.stringify([settings.companyName, settings.hrContact, settings.linkBaseUrl, settings.scansFromBatch]);
+  const comparable = (settings: AppSettings) =>
+    JSON.stringify([settings.companyName, settings.hrContact, settings.linkBaseUrl, settings.scansFromBatch, settings.reviewsRequired, settings.reviewPlaces]);
   const [saved, setSaved] = useState<AppSettings | null>(null);
   useEffect(() => {
     if (settingsLoad.result.state === 'ready') setSaved(settingsLoad.result.data.settings);
@@ -262,6 +263,14 @@ export function SettingsPage() {
   const detailsChanged = changed((settings) => [settings.companyName, settings.hrContact]);
   const linkChanged = changed((settings) => settings.linkBaseUrl);
   const scansChanged = changed((settings) => settings.scansFromBatch);
+  const reviewsChanged = changed((settings) => [settings.reviewsRequired, settings.reviewPlaces]);
+  // One place to review: change its name or link, or take it off the list.
+  const setPlace = (index: number, change: { name?: string; url?: string } | null) =>
+    setValues((current) =>
+      current
+        ? { ...current, reviewPlaces: change ? current.reviewPlaces.map((place, at) => (at === index ? { ...place, ...change } : place)) : current.reviewPlaces.filter((_, at) => at !== index) }
+        : current,
+    );
   const saveBar = (show: boolean) =>
     show ? (
       <div className="panel-save">
@@ -467,6 +476,78 @@ export function SettingsPage() {
                   )}
                 </div>
                 {saveBar(scansChanged)}
+              </section>
+              <section className="panel" aria-labelledby="review-settings">
+                <div className="panel-head">
+                  <h2 id="review-settings">Before the Certificate of Completion</h2>
+                  <span className="panel-meta">Google reviews</span>
+                </div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    form="settings-form"
+                    checked={values.reviewsRequired}
+                    onChange={(event) => setValues((current) => (current ? { ...current, reviewsRequired: event.target.checked } : current))}
+                  />
+                  <span>Interns review these places on Google Maps first</span>
+                </label>
+                <p className="field-hint review-settings-hint">
+                  While this is on, a Certificate of Completion cannot be issued or uploaded, and an internship cannot be marked Completed, until HR has verified (or an admin
+                  has waived) the intern's review of each place. The step opens on the intern's link at {REVIEWS_OPEN_PERCENT}% of their hours. Interns who already have a
+                  certificate, and past interns, are not asked.
+                </p>
+                <div className="review-places" role="group" aria-label={SETTINGS_LABELS.reviewPlaces}>
+                  {values.reviewPlaces.map((place, index) => (
+                    <div className="review-place" key={place.id || index}>
+                      <div className="field">
+                        <label htmlFor={`review-place-name-${index}`}>Place {index + 1}</label>
+                        <input
+                          id={`review-place-name-${index}`}
+                          form="settings-form"
+                          className="input"
+                          value={place.name}
+                          maxLength={120}
+                          placeholder="Name, as on Google Maps"
+                          onChange={(event) => setPlace(index, { name: event.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`review-place-url-${index}`}>Its Google Maps link</label>
+                        <input
+                          id={`review-place-url-${index}`}
+                          form="settings-form"
+                          className="input"
+                          value={place.url}
+                          inputMode="url"
+                          placeholder="https://maps.app.goo.gl/…"
+                          onChange={(event) => setPlace(index, { url: event.target.value })}
+                        />
+                      </div>
+                      <button type="button" className="btn btn-text btn-small" onClick={() => setPlace(index, null)} aria-label={`Remove ${place.name || `place ${index + 1}`}`}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {values.reviewPlaces.length === 0 ? <p className="field-hint">No places listed, so no reviews are asked for.</p> : null}
+                </div>
+                {error?.field === 'reviewPlaces' || error?.field === 'reviewsRequired' ? (
+                  <span className="field-error" role="alert">
+                    {error.message}
+                  </span>
+                ) : null}
+                {values.reviewPlaces.length < MAX_REVIEW_PLACES ? (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-small"
+                      onClick={() => setValues((current) => (current ? { ...current, reviewPlaces: [...current.reviewPlaces, { id: '', name: '', url: '' }] } : current))}
+                    >
+                      <Plus aria-hidden />
+                      Add a place
+                    </button>
+                  </div>
+                ) : null}
+                {saveBar(reviewsChanged)}
               </section>
               <p className="settings-group-label">IT setup</p>
             <section className="panel" aria-labelledby="link-settings">

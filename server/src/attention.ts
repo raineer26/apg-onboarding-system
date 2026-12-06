@@ -39,8 +39,21 @@ export function attentionItems(db: Db, today = todayIso()): AttentionItem[] {
     'certificate',
     'danger',
     current
-      .filter((intern) => earnsCertificate(intern.internshipStatus) && !issued.has(intern.id))
+      // Ready for Certify: their Google reviews (when asked) are verified or waived.
+      .filter((intern) => earnsCertificate(intern.internshipStatus) && !issued.has(intern.id) && intern.reviews.cleared)
       .map((intern) => ({ id: intern.id, name: intern.fullName, note: intern.internshipStatus === 'completed' ? 'Marked Completed' : 'Hours done' })),
+  );
+  // Google reviews: sent and waiting for HR, or still to come from an intern whose hours are done.
+  push(
+    'reviews',
+    'warning',
+    current
+      .filter((intern) => intern.reviews.asked && !intern.reviews.cleared && (intern.reviews.toCheck > 0 || earnsCertificate(intern.internshipStatus)))
+      .map((intern) => ({
+        id: intern.id,
+        name: intern.fullName,
+        note: [intern.reviews.toCheck ? `${intern.reviews.toCheck} to check` : '', intern.reviews.toSend ? `${intern.reviews.toSend} not sent yet` : ''].filter(Boolean).join(', '),
+      })),
   );
   push(
     'physical',

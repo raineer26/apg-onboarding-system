@@ -63,6 +63,8 @@ export function notificationRoutes(ctx: AppContext): Router {
         createdAt: row.created_at,
         unseen: row.id > seen && row.created_at >= since,
         proposal: proposals.get(row.id) ?? null,
+        // A Google review is checked on OJT details; so is an internship answer that differs from the record.
+        ...(row.action.startsWith('Sent their Google review') || proposals.has(row.id) ? { opens: 'hours' as const } : {}),
       }));
       const view: NotificationsView = { unseen, items };
       res.json(view);

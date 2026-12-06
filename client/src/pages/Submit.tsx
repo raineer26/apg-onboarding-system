@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, CircleCheck, Clock, FileText, Info, LockKeyhole, Pencil, Send, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, CircleAlert, CircleCheck, Clock, ExternalLink, FileText, Info, LockKeyhole, MapPin, Pencil, Send, Upload } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ACCEPT_ATTRIBUTE,
@@ -11,12 +11,14 @@ import {
   PROFILE_FIELD_LABELS,
   REQUIREMENTS,
   type RequirementDefinition,
+  type ReviewStatus,
   SUFFIX_OPTIONS,
   type SubmissionView,
   checkInternDetails,
   checkInternship,
   formatDateLong,
   formatHours,
+  googleMapsLink,
   internshipText,
   todayIso,
   officeDay,
@@ -30,7 +32,7 @@ import { WorkDaysPicker } from '../components/WorkDaysPicker.tsx';
 import { useToast } from '../toasts.tsx';
 import './submit.css';
 
-type Step = 'details' | 'requirements' | 'review' | 'done';
+type Step = 'details' | 'requirements' | 'review' | 'reviews' | 'done';
 /** Everything on the details step: personal and school details, then the internship (hours, start date, work days). */
 type FormField = InternEditableField | InternInternshipField;
 type Values = Record<FormField, string>;
@@ -870,39 +872,299 @@ function ReviewStep({ token, view, onView, onEdit }: { token: string; view: Subm
   );
 }
 
+// --- Step 4: Google reviews (before the Certificate of Completion) ----------------------------------------------
+
+type ReviewPlaceView = NonNullable<SubmissionView['reviews']>['places'][number];
+
+/** How a place's review stands, in the intern's words. */
+const REVIEW_PILL: Record<ReviewStatus, { text: string; className: string }> = {
+  none: { text: 'Not sent yet', className: '' },
+  sent: { text: 'Sent to HR', className: ' is-sent' },
+  verified: { text: 'Checked by HR', className: ' is-sent' },
+  not_found: { text: 'HR could not find it', className: ' is-later' },
+  waived: { text: 'Not needed', className: ' is-sent' },
+};
+
+/**
+ * One place to review: open it on Google Maps, then send the review's own link and a screenshot together. While the
+ * step is still locked the card shows what will be asked, greyed out.
+ */
+function ReviewCard({ token, place, locked, onView }: { token: string; place: ReviewPlaceView; locked: boolean; onView: (view: SubmissionView) => void }) {
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const settled = place.status === 'verified' || place.status === 'waived';
+  const [editing, setEditing] = useState(place.status === 'none' || place.status === 'not_found');
+  const [link, setLink] = useState(place.status === 'not_found' ? place.link : '');
+  const [shot, setShot] = useState<{ blob: Blob; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [errors, setErrors] = useState<{ link?: string; screenshot?: string; form?: string }>({});
+  const pill = REVIEW_PILL[place.status];
+  const id = `review-${place.id}`;
+
+  async function pick(file: File) {
+    setErrors((current) => ({ ...current, screenshot: undefined }));
+    try {
+      // Made smaller like the photos of papers, so it sends quickly on a phone.
+      const blob = await shrinkPhoto(file);
+      const smaller = blob.size < file.size;
+      setShot({ blob: smaller ? blob : file, name: smaller ? `${file.name.replace(/\.[^.]+$/, '') || 'review'}.jpg` : file.name });
+    } catch {
+      setErrors((current) => ({ ...current, screenshot: 'That file could not be opened as a picture. Use a screenshot (JPG or PNG).' }));
+    }
+  }
+
+  async function send() {
+    const next: typeof errors = {};
+    if (!link.trim()) next.link = 'Paste the link to your review.';
+    else if (!googleMapsLink(link)) next.link = 'That is not a Google Maps link. On your review, tap Share, then copy the link.';
+    if (!shot && !place.screenshotName) next.screenshot = 'Add a screenshot of your review.';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    const form = new FormData();
+    form.append('link', link.trim());
+    if (shot) form.append('screenshot', shot.blob, shot.name);
+    setBusy(true);
+    setProgress(0);
+    try {
+      onView(await uploadWithProgress<SubmissionView>(`/submit/${token}/reviews/${place.id}`, form, { onProgress: setProgress }));
+      toast(`Your review of ${place.name} was sent to HR.`);
+    } catch (error) {
+      const field = error instanceof ApiError ? error.field : undefined;
+      setErrors(field === 'link' || field === 'screenshot' ? { [field]: errorMessage(error) } : { form: errorMessage(error) });
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  return (
+    <div className={`submit-req submit-review-card${place.status === 'none' ? '' : place.status === 'not_found' ? ' is-later' : ' is-sent'}`}>
+      <div className="submit-req-head">
+        <span className="submit-req-icon" aria-hidden>
+          {locked ? <LockKeyhole /> : place.status === 'none' ? <MapPin /> : place.status === 'not_found' ? <CircleAlert /> : <Check />}
+        </span>
+        <h3>{place.name}</h3>
+        {locked ? <span className="submit-pill">Opens later</span> : <span className={`submit-pill${busy ? ' is-busy' : pill.className}`}>{busy ? 'Sending…' : pill.text}</span>}
+      </div>
+      <div className="submit-req-body">
+        {locked ? (
+          <p className="submit-hint">You will post a review of this place on Google Maps, then send its link and a screenshot here.</p>
+        ) : settled ? (
+          <p className="submit-hint">{place.status === 'verified' ? 'HR has checked your review. Thank you.' : 'HR marked this one as not needed.'}</p>
+        ) : !editing ? (
+          <>
+            <p className="submit-req-file">
+              <FileText aria-hidden />
+              <span>
+                <strong>{place.link}</strong>
+                <span>
+                  {place.sentAt ? `Sent ${formatTimestamp(place.sentAt)}` : 'Sent'}
+                  {place.screenshotName ? `, with ${place.screenshotName}` : ''}. HR will open the link to check it.
+                </span>
+              </span>
+            </p>
+            <div className="submit-req-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => {
+                  setLink(place.link);
+                  setEditing(true);
+                }}
+              >
+                <Pencil aria-hidden />
+                Change what I sent
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {place.status === 'not_found' ? (
+              <div className="notice is-error" role="alert">
+                <CircleAlert />
+                <span>HR could not find this review{place.note ? `: ${place.note}` : ''}. Check the link and send it again.</span>
+              </div>
+            ) : null}
+            <ol className="submit-review-steps">
+              <li>
+                <span className="submit-review-step-label">Post your review on Google Maps</span>
+                <div className="submit-req-actions">
+                  <a className="btn btn-outline" href={place.url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink aria-hidden />
+                    Open in Google Maps
+                  </a>
+                </div>
+              </li>
+              <li>
+                <label className="submit-review-step-label" htmlFor={`${id}-link`}>
+                  Paste the link to your review
+                </label>
+                <input
+                  id={`${id}-link`}
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder="https://maps.app.goo.gl/…"
+                  value={link}
+                  disabled={busy}
+                  aria-invalid={Boolean(errors.link)}
+                  aria-describedby={`${id}-link-help`}
+                  onChange={(event) => {
+                    setLink(event.target.value);
+                    setErrors((current) => ({ ...current, link: undefined, form: undefined }));
+                  }}
+                />
+                <span id={`${id}-link-help`}>
+                  {errors.link ? <FieldError message={errors.link} /> : <span className="submit-hint">On your review, tap Share, then Copy link.</span>}
+                </span>
+              </li>
+              <li>
+                <span className="submit-review-step-label" id={`${id}-shot-label`}>
+                  Add a screenshot of your review
+                </span>
+                <div className="submit-req-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => fileRef.current?.click()} disabled={busy} aria-describedby={`${id}-shot-help`}>
+                    <Upload aria-hidden />
+                    {shot || place.screenshotName ? 'Change screenshot' : 'Add screenshot'}
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    hidden
+                    accept="image/*"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) void pick(file);
+                    }}
+                  />
+                </div>
+                <span id={`${id}-shot-help`}>
+                  {errors.screenshot ? (
+                    <FieldError message={errors.screenshot} />
+                  ) : shot ? (
+                    <span className="submit-hint">Ready to send: {shot.name}</span>
+                  ) : place.screenshotName ? (
+                    <span className="submit-hint">Already sent: {place.screenshotName}. Add another only to replace it.</span>
+                  ) : null}
+                </span>
+              </li>
+            </ol>
+            {busy && progress !== null ? (
+              <div className="submit-progress">
+                <div className="submit-progress-bar" role="progressbar" aria-label={`Sending your review of ${place.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+                  <span style={{ width: `${Math.max(4, Math.round(progress * 100))}%` }} />
+                </div>
+                <span className="submit-progress-text">{progress < 1 ? `Sending… ${Math.round(progress * 100)}%` : 'Sent. HR is saving it…'}</span>
+              </div>
+            ) : null}
+            {errors.form ? (
+              <p className="field-error" role="alert">
+                {errors.form}
+              </p>
+            ) : null}
+            <div className="submit-req-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void send()} disabled={busy}>
+                <Send aria-hidden />
+                {busy ? 'Sending…' : place.status === 'sent' ? 'Send again' : 'Send to HR'}
+              </button>
+              {place.status === 'sent' ? (
+                <button type="button" className="btn btn-text" onClick={() => setEditing(false)} disabled={busy}>
+                  Cancel
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReviewsStep({ token, view, onView, onBack }: { token: string; view: SubmissionView; onView: (view: SubmissionView) => void; onBack: () => void }) {
+  const reviews = view.reviews!;
+  const sent = reviews.places.filter((place) => place.status !== 'none' && place.status !== 'not_found').length;
+  return (
+    <div className="submit-step">
+      {reviews.open ? null : (
+        <div className="notice submit-locked" role="status">
+          <LockKeyhole />
+          <span>
+            This step opens once you have rendered {reviews.opensAtPercent}% of your required hours
+            {reviews.percent !== null ? ` (you are at ${Math.floor(reviews.percent)}% now)` : ''}. Nothing is needed here yet.
+          </span>
+        </div>
+      )}
+      <div className={`submit-reqs${reviews.open ? '' : ' is-locked'}`}>
+        {reviews.places.map((place) => (
+          // Its status changing (sent, not found) starts the card afresh.
+          <ReviewCard key={`${place.id}:${place.status}:${place.sentAt ?? ''}`} token={token} place={place} locked={!reviews.open} onView={onView} />
+        ))}
+      </div>
+      {reviews.open ? (
+        <div className="notice">
+          <Info />
+          <span>HR opens each link on Google Maps to check it. Your Certificate of Completion follows once they have.</span>
+        </div>
+      ) : null}
+      <div className="submit-actions">
+        <button type="button" className="btn btn-outline submit-actions-back" onClick={onBack}>
+          <ArrowLeft aria-hidden />
+          Back
+        </button>
+        <span className={`submit-actions-note is-count tabular${sent === reviews.places.length ? ' is-done' : ''}`}>
+          {reviews.open ? `${sent} of ${reviews.places.length} sent` : 'Opens later'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // --- The page --------------------------------------------------------------------------------------------------
 
-/** The three steps. `short` replaces `label` on narrow phones, where the three full names do not fit side by side. */
+/**
+ * The steps. `short` replaces `label` on narrow phones, where the full names do not fit side by side. Google reviews
+ * comes last and only for interns asked for them: it is there from the start, locked until near the end.
+ */
 const STEPS: { key: Exclude<Step, 'done'>; label: string; short: string }[] = [
   { key: 'details', label: 'Your details', short: 'Details' },
   { key: 'requirements', label: 'Requirements', short: 'Requirements' },
-  { key: 'review', label: 'Review and submit', short: 'Review' },
+  { key: 'review', label: 'Review and submit', short: 'Submit' },
+  { key: 'reviews', label: 'Google reviews', short: 'Reviews' },
 ];
 
-/** Three numbered dots on a line, each with its name and where it stands; tap one to go to that step. */
+/** Numbered dots on a line, each with its name and where it stands; tap one to go to that step. */
 function Stepper({ step, view, onGo }: { step: Step; view: SubmissionView; onGo: (step: Step) => void }) {
   const detailsOk = Object.keys(checkInternDetails(view.profile)).length === 0 && detailsInternshipOk(view);
   const sent = view.requirements.filter((item) => item.fileName).length;
   const later = view.requirements.filter((item) => !item.fileName && item.later).length;
+  const reviewPlaces = view.reviews?.places ?? [];
+  const reviewsSent = reviewPlaces.filter((place) => place.status !== 'none' && place.status !== 'not_found').length;
+  const reviewsRedo = reviewPlaces.filter((place) => place.status === 'not_found').length;
   const done: Record<Exclude<Step, 'done'>, boolean> = {
     details: detailsOk,
     requirements: sent + later === view.requirements.length,
     review: Boolean(view.submittedAt) && !view.changedSinceSubmit,
+    reviews: Boolean(view.reviews?.open) && reviewsSent === reviewPlaces.length,
   };
   const sub: Record<Exclude<Step, 'done'>, string> = {
     details: detailsOk ? 'Saved' : 'To fill in',
     requirements: later ? `${sent} sent · ${later} later` : `${sent} of ${view.requirements.length} sent`,
-    review: view.submittedAt ? (view.changedSinceSubmit ? 'Changed since' : 'Submitted') : 'Last step',
+    review: view.submittedAt ? (view.changedSinceSubmit ? 'Changed since' : 'Submitted') : view.reviews ? 'To submit' : 'Last step',
+    reviews: !view.reviews?.open ? `Opens at ${view.reviews?.opensAtPercent ?? 90}%` : reviewsRedo ? `${reviewsRedo} to fix` : `${reviewsSent} of ${reviewPlaces.length} sent`,
   };
+  const steps = STEPS.filter((item) => item.key !== 'reviews' || view.reviews);
   return (
-    <ol className="submit-steps">
-      {STEPS.map((item, index) => {
+    <ol className={`submit-steps${steps.length === 4 ? ' has-4' : ''}`}>
+      {steps.map((item, index) => {
         const current = step === item.key || (step === 'done' && item.key === 'review');
+        const locked = item.key === 'reviews' && !view.reviews?.open;
         return (
-          <li key={item.key} className={`${current ? 'is-current' : ''}${done[item.key] ? ' is-done' : ''}`}>
+          <li key={item.key} className={`${current ? 'is-current' : ''}${done[item.key] ? ' is-done' : ''}${locked ? ' is-locked' : ''}`}>
             <button type="button" onClick={() => onGo(item.key)} aria-current={current ? 'step' : undefined}>
               <span className="submit-steps-dot" aria-hidden>
-                {done[item.key] ? <Check /> : index + 1}
+                {done[item.key] ? <Check /> : locked ? <LockKeyhole /> : index + 1}
               </span>
               <span className="submit-steps-label">
                 <span className="submit-steps-long">{item.label}</span>
@@ -945,7 +1207,9 @@ export function SubmitPage({ token }: { token: string }) {
         setView(data);
         // Pick up where they left off.
         const detailsOk = Object.keys(checkInternDetails(data.profile)).length === 0 && detailsInternshipOk(data);
-        setStep(data.submittedAt && !data.changedSinceSubmit ? 'done' : detailsOk ? 'requirements' : 'details');
+        // Back near the end of the internship, with the first part long submitted: straight to the reviews still to send.
+        const reviewsToSend = Boolean(data.reviews?.open) && data.reviews!.places.some((place) => place.status === 'none' || place.status === 'not_found');
+        setStep(data.submittedAt && !data.changedSinceSubmit ? (reviewsToSend ? 'reviews' : 'done') : detailsOk ? 'requirements' : 'details');
       })
       .catch((err) => setFailure({ status: err instanceof ApiError ? err.status : 0, message: errorMessage(err) }));
   }, [token, attempt]);
@@ -1102,6 +1366,15 @@ export function SubmitPage({ token }: { token: string }) {
         </Panel>
       ) : null}
 
+      {step === 'reviews' && view.reviews ? (
+        <Panel
+          title="Google reviews"
+          intro="Before your Certificate of Completion, share your own experience in a review of each place on Google Maps. Then send each review's link and a screenshot here."
+        >
+          <ReviewsStep token={token} view={view} onView={setView} onBack={() => go('review')} />
+        </Panel>
+      ) : null}
+
       {step === 'done' ? (
         <section className="panel submit-panel submit-message is-success" aria-live="polite">
           <span className="submit-message-icon" aria-hidden>
@@ -1121,7 +1394,15 @@ export function SubmitPage({ token }: { token: string }) {
             <button type="button" className="btn btn-outline" onClick={() => go(sent === view.requirements.length ? 'details' : 'requirements')}>
               {sent === view.requirements.length ? 'Change my details' : 'Send the other files'}
             </button>
+            {view.reviews?.open ? (
+              <button type="button" className="btn btn-outline" onClick={() => go('reviews')}>
+                Google reviews
+              </button>
+            ) : null}
           </div>
+          {view.reviews && !view.reviews.open ? (
+            <p className="submit-hint">One step is left for later: Google reviews, which opens once you have rendered {view.reviews.opensAtPercent}% of your hours.</p>
+          ) : null}
         </section>
       ) : null}
     </div>
